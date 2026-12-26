@@ -34,7 +34,7 @@ scan() {
   local found
   found=$(grep -rnIoP 'gh[pousr]_(?!test|TEST)[A-Za-z0-9_]{16,}|github_pat_(?!test|TEST)[A-Za-z0-9_]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----\s*$|\bAKIA[0-9A-Z]{16}\b' "$1") || [ $? = 1 ] || fail "nie udało się przeszukać kodu" # 1 = nic nie znaleziono, 2 = błąd.
   [ -z "$found" ] || fail "w kodzie jest coś, co wygląda na token albo klucz:"$'\n'"$(cut -c1-120 <<< "$found")"
-  found=$(find "$1" \( -type d \( -name bin -o -name obj -o -name .git -o -name .vs \) \) -o -name '*.user' -o -name '*.pdb' -o -name 'ustawienia.json' | head)
+  found=$(find "$1" \( -type d \( -name bin -o -name obj -o -name .git -o -name .vs -o -name dane -o -name dane.nowe \) \) -o -name '*.user' -o -name '*.pdb' -o -name 'ustawienia.json' | head)
   [ -z "$found" ] || fail "w archiwum są zbędne pliki:"$'\n'"$found"
 }
 

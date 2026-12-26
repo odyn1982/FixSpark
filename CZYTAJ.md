@@ -83,7 +83,7 @@ Listę modeli i treść promptów zmienisz w Ustawieniach.
 
 ## Gdzie są dane
 
-W folderze `%AppData%\FixSpark` (wklej to w pasek adresu Eksploratora plików):
+W folderze `dane` obok `FixSpark.exe`:
 
 | | |
 |---|---|
@@ -92,12 +92,16 @@ W folderze `%AppData%\FixSpark` (wklej to w pasek adresu Eksploratora plików):
 | `szkic` | niedokończone zgłoszenie |
 | `zgloszenia` | kopia listy na czas bez internetu |
 
-Po przeniesieniu na inny komputer tokeny trzeba wkleić jeszcze raz.
+- Wersja 1.0 trzymała dane w `%AppData%\FixSpark`. Pierwsze uruchomienie nowszej przenosi je do `dane`, razem z tokenami i czekającymi zgłoszeniami. Stary folder zostaje jako zapas pod nazwą `FixSpark-przeniesione-…` i nie jest już używany.
+- Program przenosisz razem z folderem `dane`. Na innym komputerze albo koncie Windows tokeny trzeba wkleić jeszcze raz.
+- W folderze, w którym nie możesz zapisywać plików, np. w Program Files, FixSpark powie o tym i użyje `%AppData%\FixSpark`.
+- Każde konto Windows powinno mieć własną kopię FixSparka. Inne konta na komputerze mogą zajrzeć do folderu `dane`, jeśli leży w miejscu dostępnym dla wszystkich. Tokenów i tak nie odczytają.
+- Nową wersję wypakuj w miejsce starej, a folder `dane` zostaw.
 
 ## Usuwanie programu
 
 1. Zamknij FixSpark. Sprawdź wcześniej, czy żadne zgłoszenie nie czeka na wysłanie.
-2. Usuń plik `FixSpark.exe` i folder `%AppData%\FixSpark`.
+2. Usuń plik `FixSpark.exe` i folder `dane`. Po starszej wersji mogły zostać w `%AppData%` foldery, których nazwa zaczyna się od `FixSpark`.
 3. Na GitHubie usuń token: Settings → Developer settings → Personal access tokens → Fine-grained tokens.
 
 W rejestrze Windows zostaje jeden wpis `HKEY_CURRENT_USER\Software\FixSpark`. Możesz go usunąć, ale w niczym nie przeszkadza. Zgłoszenia na GitHubie zostają.
