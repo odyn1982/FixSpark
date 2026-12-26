@@ -13,6 +13,12 @@ public sealed record ReportResult(string Id, int? Number, string? Url, string? E
     /// <see cref="ReportQueue.AllowPublic"/> i wyślij jeszcze raz.
     /// </summary>
     public bool NeedsConsent { get; init; }
+
+    /// <summary>
+    /// Nie da się sprawdzić, czy zgłoszenie już powstało w poprzednim repozytorium. Po „Wyślij mimo to” wywołaj
+    /// <see cref="ReportQueue.AllowResend"/> i wyślij jeszcze raz.
+    /// </summary>
+    public bool NeedsResendConsent { get; init; }
 }
 
 /// <summary>
@@ -42,7 +48,9 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
     private readonly GitHubClient _gitHub = new(http, time);
     private readonly SemaphoreSlim _sending = new(1);
     private readonly ConcurrentDictionary<string, ReportResult> _created = [];
-    private readonly Dictionary<string, DateTimeOffset> _uncertain = [];
+
+    // Czym wysłano niepewne zgłoszenie. Tylko w pamięci, bo token nie może trafić do kolejki na dysku.
+    private readonly Dictionary<string, RepositoryAccess> _sentWith = [];
 
     /// <summary>
     /// Wysyła jedno zgłoszenie. Błąd jest w wyniku i w kolejce, a nie w wyjątku.
@@ -70,33 +78,40 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
         return results;
     }
 
-    /// <summary>Wysyła czekające zgłoszenia od razu i potem co 5 minut, aż do przerwania.</summary>
-    /// <param name="finished">Dostaje wyniki każdej próby, w której coś czekało. Wywoływane poza wątkiem okna.</param>
-    public async Task KeepSendingAsync(Action<IReadOnlyList<ReportResult>> finished, CancellationToken cancellationToken)
+    /// <summary>
+    /// Wysyła czekające zgłoszenia od razu i potem co 5 minut, aż do przerwania.
+    /// Całość działa w tle, nigdy w wątku, który wywołał tę metodę.
+    /// </summary>
+    /// <param name="finished">
+    /// Dostaje wyniki każdej próby, w której coś czekało. Wywoływane w tle, więc okno musi samo przejść do swojego wątku.
+    /// Wyjątek stąd jest pomijany i nie zatrzymuje następnych prób.
+    /// </param>
+    public Task KeepSendingAsync(Action<IReadOnlyList<ReportResult>> finished, CancellationToken cancellationToken) =>
+        Task.Run(() => RepeatAsync(finished, cancellationToken), CancellationToken.None);
+
+    private async Task RepeatAsync(Action<IReadOnlyList<ReportResult>> finished, CancellationToken cancellationToken)
     {
         try
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                IReadOnlyList<ReportResult> results = [];
                 try
                 {
-                    results = await SendWaitingAsync(cancellationToken).ConfigureAwait(false);
+                    var results = await SendWaitingAsync(cancellationToken).ConfigureAwait(false);
+                    if (results.Count > 0)
+                    {
+                        finished(results);
+                    }
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                catch (Exception) when (!cancellationToken.IsCancellationRequested)
                 {
-                    // Folder kolejki jest chwilowo niedostępny; następna próba za 5 minut.
-                }
-
-                if (results.Count > 0)
-                {
-                    finished(results);
+                    // Np. folder kolejki jest chwilowo niedostępny albo zawiódł odbiorca wyników; następna próba za 5 minut.
                 }
 
                 await Task.Delay(RetryEvery, _time, cancellationToken).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (Exception) when (cancellationToken.IsCancellationRequested)
         {
             // Zamykanie programu.
         }
@@ -138,7 +153,11 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
                 // Powód i tak jest w wyniku.
             }
 
-            return new ReportResult(id, null, null, error) { NeedsConsent = ex is SendException { NeedsConsent: true } };
+            return new ReportResult(id, null, null, error)
+            {
+                NeedsConsent = ex is SendException { NeedsConsent: true },
+                NeedsResendConsent = ex is SendException { NeedsResendConsent: true },
+            };
         }
         finally
         {
@@ -152,29 +171,30 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
         var settings = config();
         var program = FindProgram(settings, report);
         var issues = Access(program.IssuesRepository, program.IssuesToken, "zgłoszenia", program);
-        var files = program.SeparateFiles ? Access(program.FilesRepository, program.FilesToken, "zdjęcia i pliki", program) : issues;
-
         var issuesInfo = await _gitHub.GetRepositoryAsync(issues, cancellationToken).ConfigureAwait(false);
+        if (queued.Uncertain is { } attempt)
+        {
+            var found = attempt.RepositoryId == issuesInfo.Id
+                ? await FindIssueAsync(issues, report, issuesInfo.ServerTime, cancellationToken).ConfigureAwait(false)
+                : await FindInPreviousAsync(settings, report, attempt, issues, cancellationToken).ConfigureAwait(false);
+            if (found is not null)
+            {
+                return found;
+            }
+
+            WaitAfter(report.Id, attempt);
+        }
+
         if (!issuesInfo.HasIssues)
         {
             throw new SendException($"W repozytorium „{issues}” są wyłączone Issues. Włącz je w ustawieniach repozytorium na GitHubie.");
         }
 
-        if (queued.IssueUncertain)
-        {
-            if (await FindIssueAsync(issues, report, issuesInfo.ServerTime, cancellationToken).ConfigureAwait(false) is { } found)
-            {
-                return found;
-            }
-
-            if (_uncertain.TryGetValue(report.Id, out var attempt) && _time.GetUtcNow() - attempt < UncertainPause)
-            {
-                throw new SendException("Poprzednia próba była przed chwilą i GitHub mógł jeszcze nie pokazać zgłoszenia. Spróbuj ponownie za minutę.");
-            }
-        }
-
-        var hasFiles = report.Attachments.Count > 0;
-        var filesInfo = hasFiles && files != issues ? await _gitHub.GetRepositoryAsync(files, cancellationToken).ConfigureAwait(false) : issuesInfo;
+        var hasFiles = report.Attachments.Any(file => queued.Sent.All(sent => sent.FileName != file.FileName));
+        var files = hasFiles && program.SeparateFiles
+            ? Access(program.FilesRepository, program.FilesToken, "zdjęcia i pliki", program)
+            : issues;
+        var filesInfo = files != issues ? await _gitHub.GetRepositoryAsync(files, cancellationToken).ConfigureAwait(false) : issuesInfo;
         foreach (var (access, info) in new[] { (issues, issuesInfo), (files, filesInfo) })
         {
             if (info.IsArchived)
@@ -192,9 +212,82 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
             };
         }
 
-        var sent = await SendFilesAsync(queued, files, filesInfo, filesInfo.Id == issuesInfo.Id, cancellationToken).ConfigureAwait(false);
-        return await CreateIssueAsync(settings, report, issues, sent, cancellationToken).ConfigureAwait(false);
+        // W repozytorium ze zgłoszeniami któregokolwiek programu może być jego kod, więc pliki nie idą tam na gałąź domyślną.
+        var ownBranch = filesInfo.Id == issuesInfo.Id || settings.Programs.Any(other => IsRepository(other, files.Name));
+        var sentFiles = await SendFilesAsync(queued, files, filesInfo, ownBranch, cancellationToken).ConfigureAwait(false);
+        return await CreateIssueAsync(settings, report, issues, issuesInfo.Id, sentFiles, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Szuka zgłoszenia w repozytorium, do którego poszła niepewna próba, gdy program ma już inne.
+    /// Używa tokenu programu, który ma tam zgłoszenia, albo tego samego, którym je wysłano. Innego tokenu tam nie wysyła.
+    /// </summary>
+    /// <exception cref="SendException">Nie da się tego sprawdzić; decyduje osoba.</exception>
+    private async Task<ReportResult?> FindInPreviousAsync(
+        AppConfig settings, Report report, UncertainIssue attempt, RepositoryAccess current, CancellationToken cancellationToken)
+    {
+        var tokens = settings.Programs
+            .Where(program => IsRepository(program, attempt.Repository))
+            .Select(program => program.IssuesToken?.Trim() ?? "")
+            .ToList();
+        if (_sentWith.TryGetValue(report.Id, out var sender) && sender.Token == current.Token
+            && string.Equals(Owner(sender.Name), Owner(current.Name), StringComparison.OrdinalIgnoreCase))
+        {
+            tokens.Add(current.Token);
+        }
+
+        if (ProgramProfile.ParseRepository(attempt.Repository) is { } name)
+        {
+            foreach (var token in tokens.Where(GitHubClient.IsToken).Distinct())
+            {
+                var previous = new RepositoryAccess(name, token);
+                try
+                {
+                    var info = await _gitHub.GetRepositoryAsync(previous, cancellationToken).ConfigureAwait(false);
+                    if (info.Id == attempt.RepositoryId)
+                    {
+                        return await FindIssueAsync(previous, report, info.ServerTime, cancellationToken).ConfigureAwait(false);
+                    }
+                }
+                catch (GitHubException ex) when (ex.Status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                    or HttpStatusCode.NotFound or HttpStatusCode.Gone or HttpStatusCode.Redirect)
+                {
+                    // Może inny program ma token, który to repozytorium widzi.
+                }
+            }
+        }
+
+        throw new SendException($"Nie da się sprawdzić, czy zgłoszenie powstało już w „{attempt.Repository}”.") { NeedsResendConsent = true };
+
+        static string Owner(string repository) => repository.Split('/')[0];
+    }
+
+    /// <summary>Przerywa, gdy od niepewnej próby nie minęła minuta.</summary>
+    private void WaitAfter(string id, UncertainIssue attempt)
+    {
+        var now = _time.GetUtcNow();
+        if (attempt.At > now)
+        {
+            // Zegar był ustawiony naprzód. Minuta liczy się od teraz.
+            MarkUncertain(id, attempt with { At = now });
+        }
+
+        if (now - attempt.At < UncertainPause)
+        {
+            throw new SendException("Poprzednia próba była przed chwilą i GitHub mógł jeszcze nie pokazać zgłoszenia. Spróbuj ponownie za minutę.");
+        }
+    }
+
+    private void MarkUncertain(string id, UncertainIssue attempt)
+    {
+        if (!queue.MarkUncertain(id, attempt))
+        {
+            throw new SendException("Nie udało się zapisać stanu zgłoszenia, więc nie zostało wysłane.");
+        }
+    }
+
+    private static bool IsRepository(ProgramProfile program, string name) =>
+        string.Equals(ProgramProfile.ParseRepository(program.IssuesRepository), name, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Program usunięty i dodany od nowa ma inny identyfikator, dlatego liczy się też nazwa.</summary>
     private static ProgramProfile FindProgram(AppConfig settings, Report report) =>
@@ -401,11 +494,11 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
     }
 
     private async Task<ReportResult> CreateIssueAsync(
-        AppConfig settings, Report report, RepositoryAccess repository, IReadOnlyList<SentAttachment> sent, CancellationToken cancellationToken)
+        AppConfig settings, Report report, RepositoryAccess repository, long repositoryId, IReadOnlyList<SentAttachment> sent,
+        CancellationToken cancellationToken)
     {
         var type = await FindTypeAsync(repository, report.Kind, cancellationToken).ConfigureAwait(false);
-        var shared = settings.Programs.Count(program =>
-            string.Equals(ProgramProfile.ParseRepository(program.IssuesRepository), repository.Name, StringComparison.OrdinalIgnoreCase)) > 1;
+        var shared = settings.Programs.Count(program => IsRepository(program, repository.Name)) > 1;
         var body = new Dictionary<string, object>
         {
             ["title"] = ReportText.Title(report),
@@ -417,27 +510,28 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
             body["type"] = type;
         }
 
-        if (!queue.MarkUncertain(report.Id))
-        {
-            throw new SendException("Nie udało się zapisać stanu zgłoszenia, więc nie zostało wysłane.");
-        }
-
         while (true)
         {
-            _uncertain[report.Id] = _time.GetUtcNow();
+            MarkUncertain(report.Id, Attempt());
+            _sentWith[report.Id] = repository;
             GitHubReply reply;
             try
             {
                 reply = await _gitHub.SendAsync(HttpMethod.Post, repository, "/issues", Json(body), cancellationToken).ConfigureAwait(false);
             }
-            catch (GitHubException ex) when (ex.Status is null || (int)ex.Status >= 500)
+            catch (OperationCanceledException)
             {
-                _uncertain[report.Id] = _time.GetUtcNow();
+                Update(() => queue.MarkUncertain(report.Id, Attempt()));
+                throw;
+            }
+            catch (GitHubException ex) when (ex.Status is null || !IsRefusal(ex.Status.Value))
+            {
+                Update(() => queue.MarkUncertain(report.Id, Attempt()));
                 throw new SendException($"Nie wiadomo, czy GitHub przyjął zgłoszenie. {ex.Message} Przy następnej próbie FixSpark najpierw to sprawdzi.");
             }
             catch (GitHubException)
             {
-                _uncertain.Remove(report.Id);
+                Update(() => queue.ClearUncertain(report.Id));
                 throw;
             }
 
@@ -446,20 +540,46 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
                 return created;
             }
 
-            if ((int)reply.Status < 400)
+            if (!IsRefusal(reply.Status))
             {
+                Update(() => queue.MarkUncertain(report.Id, Attempt()));
                 throw new SendException("GitHub odpowiedział inaczej niż zwykle. Przy następnej próbie FixSpark sprawdzi, czy zgłoszenie już jest.");
             }
 
-            _uncertain.Remove(report.Id);
-
-            // Odmowa oznacza, że Issue nie powstało. Etykiety i typ są mniej ważne niż samo zgłoszenie.
-            if (reply.Status == HttpStatusCode.UnprocessableEntity && (body.Remove("labels") || body.Remove("type")))
+            // Etykiety i typ są mniej ważne niż samo zgłoszenie. Najpierw rodzaj idzie jako etykieta, potem odpadają wszystkie.
+            if (reply.Status == HttpStatusCode.UnprocessableEntity)
             {
-                continue;
+                if (body.Remove("type"))
+                {
+                    body["labels"] = ReportText.Labels(report, shared, kindAsLabel: true);
+                    continue;
+                }
+
+                if (body.Remove("labels"))
+                {
+                    continue;
+                }
             }
 
+            Update(() => queue.ClearUncertain(report.Id));
             throw GitHubClient.Refused(reply, repository, GitHubClient.IssuesPermission);
+        }
+
+        UncertainIssue Attempt() => new(repository.Name, repositoryId, _time.GetUtcNow());
+
+        // Odmowa oznacza, że Issue na pewno nie powstało.
+        static bool IsRefusal(HttpStatusCode status) => (int)status is >= 400 and < 500 and not 408;
+
+        // Gdy zapis się nie uda, zostaje wcześniejszy ślad niepewnej próby, więc drugie Issue i tak nie powstanie bez sprawdzenia.
+        static void Update(Func<bool> change)
+        {
+            try
+            {
+                change();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
         }
     }
 
@@ -499,5 +619,7 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
     private sealed class SendException(string message) : Exception(message)
     {
         public bool NeedsConsent { get; init; }
+
+        public bool NeedsResendConsent { get; init; }
     }
 }

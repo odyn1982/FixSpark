@@ -7,9 +7,12 @@ namespace FixSpark.Core;
 
 /// <summary>Zgłoszenie czekające na wysłanie.</summary>
 /// <param name="Sent">Pliki, które są już w repozytorium; ponowna próba ich nie wysyła.</param>
-/// <param name="IssueUncertain">Czy poprzednia próba mogła utworzyć Issue, choć odpowiedź nie dotarła.</param>
+/// <param name="Uncertain">Próba, która mogła utworzyć Issue, choć odpowiedź nie dotarła; null, gdy takiej nie było.</param>
 /// <param name="LastError">Powód, dla którego zgłoszenie czeka.</param>
-public sealed record QueuedReport(Report Report, IReadOnlyList<SentAttachment> Sent, bool IssueUncertain, string? LastError);
+public sealed record QueuedReport(Report Report, IReadOnlyList<SentAttachment> Sent, UncertainIssue? Uncertain, string? LastError);
+
+/// <summary>Gdzie i kiedy mogło powstać Issue, którego numeru nie znamy.</summary>
+public sealed record UncertainIssue(string Repository, long RepositoryId, DateTimeOffset At);
 
 /// <summary>Niewysłane zgłoszenie z poprzedniego uruchomienia.</summary>
 /// <param name="MissingFiles">Nazwy plików, których nie udało się zachować.</param>
@@ -104,7 +107,7 @@ public sealed partial class ReportQueue
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
-                Write(new QueuedReport(WithoutSecrets(report) with { Attachments = attachments }, [], false, null));
+                Write(new QueuedReport(WithoutSecrets(report) with { Attachments = attachments }, [], null, null));
             }
             catch
             {
@@ -147,9 +150,20 @@ public sealed partial class ReportQueue
             Sent = [.. queued.Sent.Where(sent => sent.FileName != attachment.FileName), attachment],
         });
 
-    /// <summary>Zapamiętuje, że Issue mogło już powstać. Wywołaj przed wysłaniem Issue.</summary>
+    /// <summary>Zapamiętuje, że Issue mogło już powstać, i gdzie. Wywołaj przed każdym wysłaniem Issue.</summary>
     /// <returns>Fałsz = nic nie zostało zapisane i Issue nie wolno wysłać, bo mogłoby powstać dwa razy.</returns>
-    public bool MarkUncertain(string id) => Change(id, queued => queued with { IssueUncertain = true });
+    public bool MarkUncertain(string id, UncertainIssue attempt) => Change(id, queued => queued with { Uncertain = attempt });
+
+    /// <summary>Zapamiętuje, że ostatnia próba na pewno nie utworzyła Issue, bo GitHub odmówił.</summary>
+    /// <returns>Fałsz, gdy zgłoszenia nie ma w kolejce albo nie da się go odczytać; nic nie zostało zapisane.</returns>
+    public bool ClearUncertain(string id) => Change(id, queued => queued with { Uncertain = null });
+
+    /// <summary>
+    /// „Wyślij mimo to”: osoba godzi się wysłać zgłoszenie, choć nie da się sprawdzić, czy już powstało.
+    /// Zobacz <see cref="ReportResult.NeedsResendConsent"/>.
+    /// </summary>
+    /// <returns>Fałsz, gdy zgłoszenia nie ma w kolejce albo nie da się go odczytać; nic nie zostało zapisane.</returns>
+    public bool AllowResend(string id) => ClearUncertain(id);
 
     /// <summary>Zapamiętuje powód, dla którego zgłoszenie dalej czeka.</summary>
     /// <returns>Fałsz, gdy zgłoszenia nie ma w kolejce albo nie da się go odczytać; nic nie zostało zapisane.</returns>
@@ -318,7 +332,8 @@ public sealed partial class ReportQueue
             var limit = DateTime.UtcNow.AddDays(-1);
             foreach (var path in Directory.GetDirectories(_queue))
             {
-                if (Directory.GetFiles(path, "*.json").Length == 0
+                if (IdPattern().IsMatch(Path.GetFileName(path))
+                    && Directory.GetFiles(path, "*.json").Length == 0
                     && Directory.GetFileSystemEntries(path, "*", SearchOption.AllDirectories).Append(path)
                         .All(entry => File.GetLastWriteTimeUtc(entry) < limit))
                 {
@@ -341,7 +356,9 @@ public sealed partial class ReportQueue
     {
         try
         {
-            return ParseReport(File.ReadAllText(Path.Combine(_queue, id, ReportName))) is { } queued && queued.Report.Id == id
+            // Folder o innej nazwie, np. „kopia”, nie jest zgłoszeniem z tej kolejki; zostaje na dysku.
+            return IdPattern().IsMatch(id)
+                && ParseReport(File.ReadAllText(Path.Combine(_queue, id, ReportName))) is { } queued && queued.Report.Id == id
                 ? queued
                 : null;
         }

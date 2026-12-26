@@ -35,6 +35,10 @@ public sealed class ReportSenderTests : IDisposable
 
     private QueuedReport Waiting() => Assert.Single(_queue.Waiting());
 
+    /// <summary>Niepewna próba sprzed godziny.</summary>
+    private void MarkUncertain(string id, string repository = "ktos/repo", int repositoryId = 1) =>
+        Assert.True(_queue.MarkUncertain(id, new(repository, repositoryId, _time.Now.AddHours(-1))));
+
     private void AssertWaits(ReportResult result, string reason)
     {
         Assert.Null(result.Number);
@@ -195,7 +199,7 @@ public sealed class ReportSenderTests : IDisposable
         await Add();
 
         AssertWaits(await Send(), "Nie wiadomo");
-        Assert.True(Waiting().IssueUncertain);
+        Assert.NotNull(Waiting().Uncertain);
         _gitHub.Issues[0]["state"] = state;
         for (var i = 0; i < 205; i++)
         {
@@ -217,7 +221,7 @@ public sealed class ReportSenderTests : IDisposable
     public async Task Next_page_is_the_one_github_points_to_and_only_on_its_own_host()
     {
         await Add();
-        _queue.MarkUncertain("abc123");
+        MarkUncertain("abc123");
         var next = "https://api.github.com/repos/ktos/repo/issues?after=KURSOR";
         _gitHub.Before = request => (request.Method, request.Path) switch
         {
@@ -228,7 +232,7 @@ public sealed class ReportSenderTests : IDisposable
         Assert.Equal(1, (await Send()).Number);
 
         await Add(Sample.Report("nowe"));
-        _queue.MarkUncertain("nowe");
+        MarkUncertain("nowe");
         next = "https://example.com/issues?after=KURSOR";
         Assert.NotNull((await _sender.SendAsync("nowe", default)).Error);
         Assert.All(_gitHub.Requests, request => Assert.Equal("api.github.com", request.Host));
@@ -248,7 +252,7 @@ public sealed class ReportSenderTests : IDisposable
     public async Task Only_issues_count_as_found(bool isPullRequest, int number)
     {
         await Add();
-        _queue.MarkUncertain("abc123");
+        MarkUncertain("abc123");
         _gitHub.AddIssue(ReportText.Marker("abc123"))["pull_request"] = isPullRequest ? new JsonObject() : null;
 
         Assert.Equal(number, (await Send()).Number);
@@ -258,7 +262,7 @@ public sealed class ReportSenderTests : IDisposable
     public async Task Failed_search_posts_nothing()
     {
         await Add();
-        _queue.MarkUncertain("abc123");
+        MarkUncertain("abc123");
         foreach (var status in new[] { 403, 404, 500, 200 })
         {
             _gitHub.Before = request => request.Path.EndsWith("/issues", StringComparison.Ordinal) ? FakeGitHub.Reply(status, "x") : null;
@@ -272,7 +276,7 @@ public sealed class ReportSenderTests : IDisposable
     public async Task Clock_set_ahead_searches_all_issues()
     {
         await Add(Sample.Report() with { CreatedAt = _gitHub.Now.AddDays(30) });
-        _queue.MarkUncertain("abc123");
+        MarkUncertain("abc123");
         _gitHub.AddIssue(ReportText.Marker("abc123"));
 
         Assert.Equal(1, (await Send()).Number);
@@ -406,7 +410,7 @@ public sealed class ReportSenderTests : IDisposable
     public async Task Removed_program_keeps_its_report_and_says_why()
     {
         var program = Same();
-        await Add();
+        await Add(files: Sample.File("a.txt", "a"));
 
         _config = _config with { Programs = [Same("inny") with { Name = "Inny" }] };
         AssertWaits(await Send(), "„Mój program” nie ma już na liście");
@@ -416,9 +420,10 @@ public sealed class ReportSenderTests : IDisposable
         AssertWaits(await Send(), "niedozwolone znaki");
         _config = _config with { Programs = [program with { IssuesRepository = "repo" }] };
         AssertWaits(await Send(), "Popraw repozytorium");
-        _config = _config with { Programs = [program with { SeparateFiles = true, FilesRepository = "ktos/pliki" }] };
-        AssertWaits(await Send(), "Brakuje tokenu");
         Assert.Empty(_gitHub.Requests);
+        _config = _config with { Programs = [program with { SeparateFiles = true, FilesRepository = "ktos/pliki" }] };
+        AssertWaits(await Send(), "Brakuje tokenu do repozytorium „ktos/pliki”");
+        Assert.Empty(_gitHub.Writes);
 
         // Program dodany od nowa pod tą samą nazwą ma inny identyfikator.
         _config = _config with { Programs = [Same("nowy")] };
@@ -437,7 +442,7 @@ public sealed class ReportSenderTests : IDisposable
 
         _gitHub.Before = _ => FakeGitHub.Reply(503, "Unavailable");
         AssertWaits(await Send(), "503");
-        Assert.False(Waiting().IssueUncertain);
+        Assert.Null(Waiting().Uncertain);
 
         _gitHub.Before = null;
         Assert.Equal(1, Assert.Single(await _sender.SendWaitingAsync(default)).Number);
@@ -476,12 +481,17 @@ public sealed class ReportSenderTests : IDisposable
         Assert.Equal(1, (await Send()).Number);
 
         var posts = _gitHub.Sent("POST", "/issues").ToList();
-        Assert.Equal(2, posts.Count);
-        Assert.Equal("Bug", (string?)posts[1].Json["type"]);
+        Assert.Equal(3, posts.Count);
+        Assert.Equal("Bug", (string?)posts[0].Json["type"]);
+        Assert.Null(posts[1].Json["type"]);
+        Assert.Null(posts[2].Json["type"]);
 
         _gitHub.Before = request => request.Method == "POST" && request.Json["type"] is not null ? FakeGitHub.Reply(422, "x") : null;
         await Add(Sample.Report("nowe"));
         Assert.Equal(2, (await _sender.SendAsync("nowe", default)).Number);
+        Assert.Equal(
+            ["dotyczy: Interfejs", "serwis: Sklep", "model: Claude", "bug"],
+            _gitHub.Sent("POST", "/issues").Last().Json["labels"]!.AsArray().Select(label => (string)label!));
 
         _gitHub.Before = request => request.Method == "POST" ? FakeGitHub.Reply(422, "Zły tytuł") : null;
         await Add(Sample.Report("trzecie"));
@@ -728,6 +738,301 @@ public sealed class ReportSenderTests : IDisposable
         Assert.NotNull(rounds[0].Single().Error);
         Assert.Equal(1, rounds[1].Single().Number);
         Assert.Equal([TimeSpan.FromMinutes(5)], _time.Waits);
+    }
+
+    [Fact]
+    public async Task Restart_does_not_shorten_the_wait_after_a_lost_answer()
+    {
+        LoseTheAnswerOnce("POST", "/issues");
+        await Add();
+        Assert.NotNull((await Send()).Error);
+        Assert.Equal(new UncertainIssue("ktos/repo", 1, _time.Now), Waiting().Uncertain);
+        _gitHub.HideIssues = true; // lista jeszcze nie pokazuje nowego zgłoszenia
+
+        _time.Now += TimeSpan.FromSeconds(5);
+        AssertWaits(await Sender().SendAsync("abc123", default), "minut");
+        _time.Now += TimeSpan.FromSeconds(56);
+        _gitHub.HideIssues = false;
+
+        Assert.Equal(1, (await Sender().SendAsync("abc123", default)).Number);
+        Assert.Single(_gitHub.Sent("POST", "/issues"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Wait_counts_from_the_end_of_a_long_attempt(bool cancelledByPerson)
+    {
+        using var stop = new CancellationTokenSource();
+        _gitHub.After = request =>
+        {
+            if (request.Method == "POST")
+            {
+                _time.Now += TimeSpan.FromSeconds(70);
+                if (cancelledByPerson)
+                {
+                    stop.Cancel();
+                }
+
+                throw new OperationCanceledException();
+            }
+        };
+        await Add();
+        if (cancelledByPerson)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _sender.SendAsync("abc123", stop.Token));
+        }
+        else
+        {
+            Assert.NotNull((await Send()).Error);
+        }
+
+        _gitHub.HideIssues = true;
+        _time.Now += TimeSpan.FromSeconds(5);
+
+        AssertWaits(await Sender().SendAsync("abc123", default), "minut");
+        Assert.Single(_gitHub.Writes);
+    }
+
+    [Fact]
+    public async Task Attempt_from_the_future_waits_one_minute_from_now()
+    {
+        await Add();
+        _queue.MarkUncertain("abc123", new("ktos/repo", 1, _time.Now.AddDays(3)));
+
+        AssertWaits(await Send(), "minut");
+        _time.Now += TimeSpan.FromSeconds(59);
+        AssertWaits(await Send(), "minut");
+        _time.Now += TimeSpan.FromSeconds(1);
+        Assert.Equal(1, (await Send()).Number);
+    }
+
+    /// <summary>Program przechodzi z „ktos/repo” do „ktos/nowe”, gdy odpowiedź na pierwsze wysłanie zginęła.</summary>
+    private async Task ChangeRepositoryAfterALostAnswer(ProgramProfile changed)
+    {
+        _gitHub.Repositories["ktos/nowe"] = FakeGitHub.Repository(3);
+        LoseTheAnswerOnce("POST", "/issues");
+        await Add();
+        Assert.NotNull((await Send()).Error);
+        _config = _config with { Programs = [changed] };
+        _gitHub.Requests.Clear();
+    }
+
+    [Fact]
+    public async Task Changed_repository_finds_the_issue_in_the_old_one()
+    {
+        await ChangeRepositoryAfterALostAnswer(Same() with { IssuesRepository = "ktos/nowe" });
+
+        var result = await Send();
+
+        Assert.Equal("https://github.com/ktos/repo/issues/1", result.Url);
+        Assert.Empty(_gitHub.Writes);
+        Assert.Empty(_queue.Waiting());
+    }
+
+    [Fact]
+    public async Task Old_repository_is_searched_with_the_token_of_its_own_program()
+    {
+        await ChangeRepositoryAfterALostAnswer(Same() with { IssuesRepository = "ktos/nowe", IssuesToken = "ghp_testnowy" });
+        _config = _config with { Programs = [.. _config.Programs, Same("p2") with { Name = "Inny", IssuesRepository = "KTOS/repo", IssuesToken = "ghp_testinny" }] };
+
+        Assert.Equal(1, (await Sender().SendAsync("abc123", default)).Number);
+
+        Assert.All(_gitHub.Requests, request =>
+            Assert.Equal(request.Path.StartsWith("/repos/ktos/nowe", StringComparison.Ordinal) ? "ghp_testnowy" : "ghp_testinny", request.Token));
+    }
+
+    [Fact]
+    public async Task Nothing_in_the_old_repository_sends_to_the_new_one()
+    {
+        await ChangeRepositoryAfterALostAnswer(Same() with { IssuesRepository = "ktos/nowe" });
+        _gitHub.Issues.Clear();
+        AssertWaits(await Send(), "minut");
+        _time.Now += TimeSpan.FromMinutes(1);
+
+        Assert.Equal("https://github.com/ktos/nowe/issues/1", (await Send()).Url);
+    }
+
+    [Theory]
+    [InlineData("inny token")]
+    [InlineData("inny właściciel")]
+    [InlineData("po restarcie")]
+    [InlineData("401")]
+    [InlineData("403")]
+    [InlineData("404")]
+    [InlineData("nowe repozytorium pod starą nazwą")]
+    public async Task Unreadable_old_repository_waits_for_the_person(string reason)
+    {
+        var changed = Same() with { IssuesRepository = "ktos/nowe" };
+        await ChangeRepositoryAfterALostAnswer(reason switch
+        {
+            "inny token" => changed with { IssuesToken = "ghp_testnowy" },
+            "inny właściciel" => changed with { IssuesRepository = "firma/nowe" },
+            _ => changed,
+        });
+        _gitHub.Repositories["firma/nowe"] = FakeGitHub.Repository(4);
+        _time.Now += TimeSpan.FromHours(1);
+        if (int.TryParse(reason, out var status))
+        {
+            _gitHub.Before = request => request.Path.StartsWith("/repos/ktos/repo", StringComparison.Ordinal) ? FakeGitHub.Reply(status, "x") : null;
+        }
+        else if (reason.StartsWith("nowe", StringComparison.Ordinal))
+        {
+            _gitHub.Repositories["ktos/repo"] = FakeGitHub.Repository(9);
+        }
+
+        var sender = reason == "po restarcie" ? Sender() : _sender;
+        var result = await sender.SendAsync("abc123", default);
+
+        AssertWaits(result, "Nie da się sprawdzić, czy zgłoszenie powstało już w „ktos/repo”.");
+        Assert.True(result.NeedsResendConsent);
+        Assert.Empty(_gitHub.Writes);
+        if (reason.StartsWith("inny", StringComparison.Ordinal) || reason == "po restarcie")
+        {
+            Assert.Empty(_gitHub.Sent("GET", "/repos/ktos/repo"));
+        }
+
+        Assert.True(_queue.AllowResend("abc123"));
+        Assert.False(_queue.AllowResend("brak"));
+        Assert.Contains("/nowe/issues/2", (await sender.SendAsync("abc123", default)).Url);
+        Assert.Single(_gitHub.Sent("POST", "/issues"));
+    }
+
+    [Fact]
+    public async Task Renamed_repository_is_still_the_same_one()
+    {
+        await ChangeRepositoryAfterALostAnswer(Same() with { IssuesRepository = "ktos/po-zmianie", IssuesToken = "ghp_testnowy" });
+        _gitHub.Repositories["ktos/po-zmianie"] = FakeGitHub.Repository(1);
+        _gitHub.Repositories.Remove("ktos/repo");
+
+        Assert.Equal(1, (await Sender().SendAsync("abc123", default)).Number);
+        Assert.Empty(_gitHub.Writes);
+    }
+
+    [Theory]
+    [InlineData(403, false)]
+    [InlineData(422, false)]
+    [InlineData(429, false)]
+    [InlineData(408, true)]
+    [InlineData(503, true)]
+    public async Task Definite_refusal_neither_searches_nor_waits(int status, bool uncertain)
+    {
+        await Add();
+        _gitHub.Before = request => request.Method == "POST" ? FakeGitHub.Reply(status, "x") : null;
+        Assert.NotNull((await Send()).Error);
+        Assert.Equal(uncertain, Waiting().Uncertain is not null);
+        _gitHub.Before = null;
+        if (uncertain)
+        {
+            return;
+        }
+
+        Assert.Equal(1, (await Sender().SendAsync("abc123", default)).Number);
+        Assert.DoesNotContain(_gitHub.Requests, request => request.Method == "GET" && request.Path.EndsWith("/issues", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Files_repository_is_needed_only_for_files_still_to_send()
+    {
+        _config = _config with { Programs = [Sample.Profile() with { FilesToken = null }] };
+        await Add();
+        Assert.Equal(1, (await Send()).Number);
+
+        await Add(Sample.Report("nowe"), Sample.File("a.txt", "a"));
+        MarkUncertain("nowe");
+        _gitHub.AddIssue(ReportText.Marker("nowe"));
+        Assert.Equal(2, (await _sender.SendAsync("nowe", default)).Number);
+
+        await Add(Sample.Report("trzecie"), Sample.File("a.txt", "a"));
+        _queue.MarkSent("trzecie", new("a.txt", "https://github.com/x", false));
+        Assert.Equal(3, (await _sender.SendAsync("trzecie", default)).Number);
+    }
+
+    [Fact]
+    public async Task Files_in_the_repository_of_another_program_go_to_the_separate_branch()
+    {
+        _config = _config with { Programs = [Sample.Profile(), Same("p2") with { Name = "Inny", IssuesRepository = "KTOS/pliki" }] };
+        await Add(files: Sample.File("a.txt", "a"));
+
+        Assert.Null((await Send()).Error);
+
+        Assert.Equal([$"ktos/pliki:zgloszenia-pliki:{Folder}a.txt"], _gitHub.Files.Keys);
+    }
+
+    [Fact]
+    public async Task Longer_and_longer_breaks_end_only_after_a_successful_write()
+    {
+        await Add();
+        _gitHub.Before = request => request.Method == "POST" ? FakeGitHub.Reply(403, "You have exceeded a secondary rate limit") : null;
+
+        AssertWaits(await Send(), "14:11");
+        _time.Now += TimeSpan.FromMinutes(1);
+        AssertWaits(await Send(), "14:13");
+        _time.Now += TimeSpan.FromMinutes(2);
+        _gitHub.Before = null;
+        Assert.Equal(1, (await Send()).Number);
+
+        await Add(Sample.Report("nowe"));
+        _gitHub.Before = _ => FakeGitHub.Reply(429, "x");
+        Assert.Contains("14:14", (await _sender.SendAsync("nowe", default)).Error);
+    }
+
+    [Fact]
+    public async Task Failing_receiver_does_not_stop_the_retries_and_runs_off_the_callers_thread()
+    {
+        await Add();
+        _gitHub.Before = _ => throw new HttpRequestException("x");
+        using var stop = new CancellationTokenSource();
+        var rounds = 0;
+        var thread = 0;
+        using var started = new ManualResetEventSlim();
+        var sender = new ReportSender(
+            new HttpClient(_gitHub),
+            _queue,
+            () =>
+            {
+                Interlocked.CompareExchange(ref thread, Environment.CurrentManagedThreadId, 0);
+                started.Set();
+                return _config;
+            },
+            _time);
+
+        var loop = sender.KeepSendingAsync(
+            _ =>
+            {
+                if (++rounds == 2)
+                {
+                    stop.Cancel();
+                }
+
+                throw new InvalidOperationException("okno zamknięte");
+            },
+            stop.Token);
+        Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
+        Assert.NotEqual(Environment.CurrentManagedThreadId, thread);
+        await loop;
+
+        Assert.Equal(2, rounds);
+    }
+
+    [Fact]
+    public async Task Folder_with_a_wrong_name_does_not_stop_the_others()
+    {
+        await Add();
+        var wrong = Path.Combine(_folder.Path, "kolejka", "abc123 kopia");
+        Directory.CreateDirectory(wrong);
+        File.WriteAllText(
+            Path.Combine(wrong, "zgloszenie.json"),
+            File.ReadAllText(Path.Combine(_folder.Path, "kolejka", "abc123", "zgloszenie.json")).Replace("\"abc123\"", "\"abc123 kopia\""));
+        var empty = Directory.CreateDirectory(Path.Combine(_folder.Path, "kolejka", "moje notatki")).FullName;
+        Directory.SetLastWriteTimeUtc(empty, DateTime.UtcNow.AddDays(-5));
+
+        Assert.Equal(1, Assert.Single(await _sender.SendWaitingAsync(default)).Number);
+
+        var queue = new ReportQueue(_folder.Path);
+        Assert.Empty(queue.Waiting());
+        Assert.Equal([wrong], queue.Unreadable());
+        Assert.True(Directory.Exists(empty));
     }
 
     [Fact]

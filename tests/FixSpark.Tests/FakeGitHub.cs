@@ -35,6 +35,9 @@ internal sealed class FakeGitHub : HttpMessageHandler
 
     public List<JsonObject> Issues { get; } = [];
 
+    /// <summary>Lista zgłoszeń jeszcze nie pokazuje najnowszych.</summary>
+    public bool HideIssues { get; set; }
+
     /// <summary>Typy zgłoszeń; null = repozytorium ich nie ma (404).</summary>
     public JsonArray? Types { get; set; }
 
@@ -161,21 +164,22 @@ internal sealed class FakeGitHub : HttpMessageHandler
                     : Reply(422, "Reference already exists");
             case ("GET", "/issues"):
                 var page = int.Parse(System.Web.HttpUtility.ParseQueryString(request.Query)["page"] ?? "1");
-                return Json(200, new JsonArray([.. Issues.AsEnumerable().Reverse().Skip((page - 1) * 100).Take(100).Select(issue => issue.DeepClone())]));
+                return Json(200, new JsonArray([.. Issues.AsEnumerable().Reverse().Where(issue => !HideIssues && (int)issue["repository_id"]! == (int)repository["id"]!).Skip((page - 1) * 100).Take(100).Select(issue => issue.DeepClone())]));
             case ("POST", "/issues"):
-                return Json(201, AddIssue((string)request.Json["body"]!).DeepClone());
+                return Json(201, AddIssue((string)request.Json["body"]!, repository: name).DeepClone());
             default:
                 return Reply(404, "Not Found");
         }
     }
 
-    public JsonObject AddIssue(string? body, string state = "open")
+    public JsonObject AddIssue(string? body, string state = "open", string repository = "ktos/repo")
     {
         var number = Issues.Count + 1;
         var issue = new JsonObject
         {
             ["number"] = number,
-            ["html_url"] = $"https://github.com/ktos/repo/issues/{number}",
+            ["html_url"] = $"https://github.com/{repository}/issues/{number}",
+            ["repository_id"] = (int)Repositories[repository]["id"]!,
             ["body"] = body,
             ["state"] = state,
         };

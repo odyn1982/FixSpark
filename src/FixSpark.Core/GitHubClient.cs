@@ -190,7 +190,7 @@ public sealed partial class GitHubClient(HttpClient http, TimeProvider? time = n
     internal async Task<GitHubReply> SendAsync(
         HttpMethod method, RepositoryAccess repository, Uri address, byte[]? json, CancellationToken cancellationToken)
     {
-        if (!TokenPattern().IsMatch(repository.Token))
+        if (!IsToken(repository.Token))
         {
             throw new GitHubException($"Token do repozytorium „{repository}” ma niedozwolone znaki. Wklej go jeszcze raz w Ustawieniach.");
         }
@@ -231,15 +231,22 @@ public sealed partial class GitHubClient(HttpClient http, TimeProvider? time = n
                     throw new GitHubException($"GitHub ma chwilowy kłopot (kod {Code(reply)}). Spróbuj później.", reply.Status);
                 }
 
-                lock (_pausing)
+                // Odczyty mogą działać, gdy zapisy są jeszcze wstrzymane, więc dopiero udany zapis kończy wydłużanie przerw.
+                if (method != HttpMethod.Get && response.IsSuccessStatusCode)
                 {
-                    _pauses.Remove(repository.Token);
+                    lock (_pausing)
+                    {
+                        _pauses.Remove(repository.Token);
+                    }
                 }
 
                 return reply;
             }
         }
     }
+
+    /// <summary>Czy tekst nadaje się na token: bez odstępów i znaków spoza klawiatury angielskiej.</summary>
+    internal static bool IsToken(string token) => TokenPattern().IsMatch(token);
 
     /// <summary>Zamienia odmowę na komunikat dla osoby.</summary>
     /// <param name="permission">Uprawnienie, bez którego GitHub odpowiada 403 albo 404.</param>

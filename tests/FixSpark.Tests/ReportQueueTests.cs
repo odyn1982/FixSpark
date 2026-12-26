@@ -10,6 +10,8 @@ public sealed class ReportQueueTests : IDisposable
 
     private ReportQueue Queue() => new(_folder.Path);
 
+    private static readonly UncertainIssue Attempt = new("ktos/repo", 7, new(2026, 12, 26, 14, 10, 5, TimeSpan.Zero));
+
     private string ReportFolder(string id) => Path.Combine(_folder.Path, "kolejka", id);
 
     [Fact]
@@ -18,16 +20,19 @@ public sealed class ReportQueueTests : IDisposable
         var report = Sample.Report() with { Kind = ReportKind.Idea, Description = "Zażółć „gęślą”\njaźń" };
         await Queue().AddAsync(report, [Sample.File("zrzut-1.png", "obraz", true), Sample.File("ż.txt", "plik")], default);
         Queue().MarkSent("abc123", new("zrzut-1.png", "https://github.com/x", true));
-        Assert.True(Queue().MarkUncertain("abc123"));
+        Assert.True(Queue().MarkUncertain("abc123", Attempt));
         Queue().MarkFailed("abc123", "Brak internetu");
 
         var waiting = Assert.Single(Queue().Waiting());
 
         Assert.Equivalent(report with { Attachments = [new("zrzut-1.png", 5, true), new("ż.txt", 4, false)] }, waiting.Report, strict: true);
         Assert.Equal([new("zrzut-1.png", "https://github.com/x", true)], waiting.Sent);
-        Assert.True(waiting.IssueUncertain);
+        Assert.Equal(Attempt, waiting.Uncertain);
         Assert.Equal("Brak internetu", waiting.LastError);
         Assert.Equal("plik", Sample.Read(Queue().OpenAttachment("abc123", "ż.txt")));
+
+        Assert.True(Queue().ClearUncertain("abc123"));
+        Assert.Null(Assert.Single(Queue().Waiting()).Uncertain);
 
         Queue().Remove("abc123");
         Assert.Empty(Queue().Waiting());
@@ -148,7 +153,7 @@ public sealed class ReportQueueTests : IDisposable
 
         Assert.Equal("dobre", Assert.Single(Queue().Waiting()).Report.Id);
         Assert.Equal(4, Queue().Unreadable().Count);
-        Assert.False(Queue().MarkUncertain("puste"));
+        Assert.False(Queue().MarkUncertain("puste", Attempt));
         Assert.True(File.Exists(Path.Combine(ReportFolder("puste"), "zgloszenie.json")));
     }
 
@@ -156,7 +161,7 @@ public sealed class ReportQueueTests : IDisposable
     public void Marking_a_missing_report_says_so()
     {
         Assert.False(Queue().MarkFailed("abc123", "x"));
-        Assert.False(Queue().MarkUncertain("abc123"));
+        Assert.False(Queue().MarkUncertain("abc123", Attempt));
         Assert.False(Queue().MarkSent("abc123", new("a.txt", "https://github.com/x", false)));
         Queue().Remove("abc123");
         Assert.Empty(Queue().Waiting());
