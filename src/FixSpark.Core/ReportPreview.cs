@@ -11,11 +11,13 @@ public sealed record PreviewText(string Name, string Text)
 /// <param name="Target">Repozytorium na zgłoszenia.</param>
 /// <param name="Files">Dokąd idą zdjęcia i pliki; null, gdy ich nie ma.</param>
 /// <param name="PublicWarning">Co zobaczy każdy; null, gdy nic.</param>
+/// <param name="PublicNote">To samo w jednym wierszu.</param>
 /// <param name="Attachments">Zdjęcia i pliki dodane przez osobę, z rozmiarem.</param>
 public sealed record ReportPreview(
     string Target,
     string? Files,
     string? PublicWarning,
+    string? PublicNote,
     string Title,
     string Kind,
     string Labels,
@@ -37,6 +39,7 @@ public sealed record ReportPreview(
             repository,
             prepared.Count == 0 ? null : filesRepository + (ownBranch ? $", gałąź „{ReportSender.FilesBranch}”" : ""),
             PublicParts.Warning(SendingViewModel.PublicPartOf(report, repositories), unknown),
+            PublicParts.Note(SendingViewModel.PublicPartOf(report, repositories)),
             ReportText.Title(report),
             report.Kind == ReportKind.Bug
                 ? "Błąd (typ „Bug”, a gdy repozytorium nie ma typów, etykieta „bug”)"

@@ -52,6 +52,14 @@ internal static class PublicParts
         _ => null,
     };
 
+    /// <summary>To samo w jednym krótkim wierszu.</summary>
+    public static string? Note(PublicPart part) => part switch
+    {
+        PublicPart.None => null,
+        PublicPart.Files => "Repozytorium na pliki publiczne: zdjęcia i pliki zobaczy każdy.",
+        _ => "Repozytorium publiczne: zgłoszenie zobaczy każdy.",
+    };
+
     /// <summary>Gdzie są pliki, gdy publiczne są tylko zgłoszenia. Bez kropki.</summary>
     public static string FilesElsewhere(PublicPart unknown) => unknown.HasFlag(PublicPart.Files)
         ? "Zdjęcia i pliki idą do osobnego repozytorium, a nie wiadomo, czy ono jest prywatne"

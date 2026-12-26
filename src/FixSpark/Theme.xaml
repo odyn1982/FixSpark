@@ -85,6 +85,17 @@
     <Setter Property="local:FieldNames.Field" Value="{Binding Target, RelativeSource={RelativeSource Self}}" />
   </Style>
 
+  <!-- Długi dymek zawija się zamiast wychodzić poza ekran. -->
+  <Style TargetType="ToolTip">
+    <Setter Property="ContentTemplate">
+      <Setter.Value>
+        <DataTemplate>
+          <TextBlock MaxWidth="460" Text="{Binding}" TextWrapping="Wrap" />
+        </DataTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <!-- Ramki z komunikatami; kolor zawsze idzie w parze ze słowami. -->
   <Style x:Key="InfoBox" TargetType="Border">
     <Setter Property="Background" Value="{StaticResource AccentSoftBrush}" />

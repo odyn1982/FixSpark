@@ -120,9 +120,7 @@
                   </Style>
                 </TextBlock.Style>
               </TextBlock>
-              <Border Margin="0,8,0,0" Style="{StaticResource DangerBox}" Visibility="{Binding PublicWarning, Converter={StaticResource Shown}}">
-                <TextBlock Style="{StaticResource DangerText}" Text="{Binding PublicWarning}" />
-              </Border>
+              <TextBlock Margin="0,8,0,0" Style="{StaticResource Hint}" Text="{Binding PublicNote}" ToolTip="{Binding PublicWarning}" AutomationProperties.HelpText="{Binding PublicWarning}" Visibility="{Binding PublicNote, Converter={StaticResource Shown}}" />
 
               <Grid>
                 <Grid.ColumnDefinitions>

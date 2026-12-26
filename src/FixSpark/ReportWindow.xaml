@@ -154,9 +154,7 @@
             </StackPanel>
           </Grid>
           <TextBlock Margin="0,6,0,0" Style="{StaticResource WarningText}" Text="{Binding Missing}" Visibility="{Binding Missing, Converter={StaticResource Shown}}" />
-          <Border Margin="0,10,0,0" Style="{StaticResource DangerBox}" Visibility="{Binding PublicWarning, Converter={StaticResource Shown}}">
-            <TextBlock Style="{StaticResource DangerText}" Text="{Binding PublicWarning}" />
-          </Border>
+          <TextBlock Margin="0,8,0,0" Style="{StaticResource Hint}" Text="{Binding PublicNote}" ToolTip="{Binding PublicWarning}" AutomationProperties.HelpText="{Binding PublicWarning}" Visibility="{Binding PublicNote, Converter={StaticResource Shown}}" />
           <!-- Pola bez listy znikają, a pozostałe zajmują całą szerokość. -->
           <UniformGrid Margin="-10,0" Rows="1">
             <StackPanel Margin="10,0" Visibility="{Binding HasAreas, Converter={StaticResource Shown}}">

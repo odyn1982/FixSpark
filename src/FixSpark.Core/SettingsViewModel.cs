@@ -147,12 +147,14 @@ public sealed partial class ProgramEditor : ObservableObject
     public partial bool IsCheckGood { get; private set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(PublicWarning))]
+    [NotifyPropertyChangedFor(nameof(PublicWarning), nameof(PublicNote))]
     private partial PublicPart Public { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PublicWarning))]
     private partial PublicPart Unknown { get; set; }
+
+    public string? PublicNote => PublicParts.Note(Public);
 
     /// <summary>Co zobaczy każdy w internecie; null, gdy nic.</summary>
     public string? PublicWarning => PublicParts.Warning(Public, Unknown) is { } warning ? $"{warning} FixSpark zapyta o zgodę przed wysłaniem." : null;

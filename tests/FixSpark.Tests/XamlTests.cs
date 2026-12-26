@@ -211,7 +211,7 @@ public sealed partial class XamlTests
 
     [Theory]
     [InlineData("SettingsWindow", "HasWaitingData")]
-    [InlineData("ReportWindow", "PublicWarning")]
+    [InlineData("ReportWindow", "PublicNote")]
     [InlineData("MainWindow", "CanStop")]
     public void Window_shows(string name, string property) =>
         Assert.Contains(Load(name).Descendants().Attributes(), attribute => attribute.Value.Contains("{Binding " + property));
@@ -373,6 +373,20 @@ public sealed partial class XamlTests
             Assert.All(others, other => Assert.Equal("False", (string?)other.Attribute("IsHitTestVisible")));
         });
         Assert.Contains(Load("Theme").Elements(Ui + "Style"), style => (string?)style.Attribute("TargetType") == "GridSplitter");
+    }
+
+    /// <summary>O zgodę FixSpark pyta przy wysyłaniu. Stały czerwony napis tylko drażni, więc jest jeden szary wiersz, a całość w dymku.</summary>
+    [Theory]
+    [InlineData("ReportWindow")]
+    [InlineData("PreviewWindow")]
+    [InlineData("SettingsWindow")]
+    public void Public_repository_is_mentioned_calmly(string name)
+    {
+        var note = Assert.Single(Load(name).Descendants(), e => (string?)e.Attribute("Text") == "{Binding PublicNote}");
+        Assert.Equal("{StaticResource Hint}", (string?)note.Attribute("Style"));
+        Assert.Equal("{Binding PublicWarning}", (string?)note.Attribute("ToolTip"));
+        Assert.Equal("{Binding PublicWarning}", (string?)note.Attribute("AutomationProperties.HelpText"));
+        Assert.DoesNotContain(Load(name).Descendants(), e => (string?)e.Attribute("Text") == "{Binding PublicWarning}");
     }
 
     /// <summary>Ta sama rzecz ma wszędzie jedną nazwę: „prompt AI”.</summary>

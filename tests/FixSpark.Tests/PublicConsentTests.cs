@@ -175,6 +175,7 @@ public sealed class PublicConsentTests
         MakePublic(desk, "ktos/pliki");
         var report = await desk.TypedAsync();
         Assert.StartsWith("Repozytorium na pliki jest publiczne", report.PublicWarning);
+        Assert.Equal("Repozytorium na pliki publiczne: zdjęcia i pliki zobaczy każdy.", report.PublicNote);
         await report.PreviewCommand.ExecuteAsync(null);
         Assert.Null(desk.Dialogs.Preview!.PublicWarning);
         desk.Clipboard.Content = [Sample.File("a.txt", "x")];

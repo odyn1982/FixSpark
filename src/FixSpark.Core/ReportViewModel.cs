@@ -198,13 +198,15 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
 
     /// <summary>Które repozytorium programu jest publiczne.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsPublic), nameof(PublicWarning))]
+    [NotifyPropertyChangedFor(nameof(IsPublic), nameof(PublicWarning), nameof(PublicNote))]
     public partial PublicPart Public { get; private set; }
 
     public bool IsPublic => Public != PublicPart.None;
 
     /// <summary>Czerwone ostrzeżenie; null, gdy nic nie jest publiczne.</summary>
     public string? PublicWarning => PublicParts.Warning(Public, Unknown);
+
+    public string? PublicNote => PublicParts.Note(Public);
 
     /// <summary>Repozytorium, którego nie udało się sprawdzić. Nie wolno nazwać go prywatnym.</summary>
     [ObservableProperty]
