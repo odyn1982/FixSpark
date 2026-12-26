@@ -20,23 +20,28 @@ public sealed partial class AiPromptViewModel : ObservableObject
 {
     private const string BrainstormSkill = "brainstorming";
 
+    // Przy wielu zgłoszeniach polecenie ma miliony znaków, więc przy pisaniu składa się dopiero po chwili bez klawiszy.
+    private static readonly TimeSpan TypingDelay = TimeSpan.FromMilliseconds(300);
+
     private readonly AppSettings _settings;
-    private readonly ProgramProfile _program;
-    private readonly IReadOnlyList<(IssueItem Issue, IReadOnlyList<string> Comments)> _issues;
     private readonly IClipboardText _clipboard;
     private readonly string? _note;
+    private readonly TimeProvider _time;
+    private readonly AiPromptIssues _prepared;
+    private CancellationTokenSource? _typing;
     private bool _isFilling = true;
 
-    /// <param name="program">Program wszystkich zgłoszeń.</param>
+    /// <param name="issues">Z <see cref="AiPrompt.Prepare"/>; przy wielu zgłoszeniach warto je przygotować w tle.</param>
     /// <param name="note">Czego nie udało się dołączyć; null, gdy jest wszystko.</param>
     public AiPromptViewModel(
-        AppSettings settings, ProgramProfile program, IReadOnlyList<(IssueItem Issue, IReadOnlyList<string> Comments)> issues, IClipboardText clipboard, string? note = null)
+        AppSettings settings, AiPromptIssues issues, IClipboardText clipboard, string? note = null, TimeProvider? time = null)
     {
-        (_settings, _program, _issues, _clipboard, _note) = (settings, program, issues, clipboard, note);
-        IsIdea = AiPrompt.IsIdea(issues.Select(issue => issue.Issue));
+        (_settings, _prepared, _clipboard, _note) = (settings, issues, clipboard, note);
+        _time = time ?? TimeProvider.System;
+        IsIdea = AiPrompt.IsIdea(Issues.Select(issue => issue.Issue));
 
         var config = settings.Current;
-        var assigned = issues.Select(issue => issue.Issue.AiModel).Distinct(StringComparer.OrdinalIgnoreCase).ToList() is [{ } only] ? only : null;
+        var assigned = Issues.Select(issue => issue.Issue.AiModel).Distinct(StringComparer.OrdinalIgnoreCase).ToList() is [{ } only] ? only : null;
         var chosen = assigned ?? config.LastAiModel;
         chosen = string.IsNullOrEmpty(chosen) ? ReportViewModel.None : chosen;
         chosen = config.AiModels.FirstOrDefault(model => IssueItem.IsSame(model.Name, chosen))?.Name ?? chosen;
@@ -45,9 +50,9 @@ public sealed partial class AiPromptViewModel : ObservableObject
         Fill();
     }
 
-    public string Heading => _issues.Count == 1
-        ? $"Polecenie dla AI – zgłoszenie #{_issues[0].Issue.Number}"
-        : $"Polecenie dla AI – zgłoszenia {string.Join(", ", _issues.Select(issue => $"#{issue.Issue.Number}"))}";
+    public string Heading => Issues.Count == 1
+        ? $"Polecenie dla AI – zgłoszenie #{Issues[0].Issue.Number}"
+        : $"Polecenie dla AI – zgłoszenia {string.Join(", ", Issues.Select(issue => $"#{issue.Issue.Number}"))}";
 
     /// <summary>Pomysł albo zadanie; tylko wtedy jest pole „Zacznij od burzy mózgów”.</summary>
     public bool IsIdea { get; }
@@ -94,6 +99,8 @@ public sealed partial class AiPromptViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IsError { get; private set; }
 
+    private IReadOnlyList<(IssueItem Issue, IReadOnlyList<string> Comments)> Issues => _prepared.Issues;
+
     private AiModel? ModelSettings => _settings.Current.AiModels.FirstOrDefault(model => IssueItem.IsSame(model.Name, Model));
 
     partial void OnModelChanged(string value)
@@ -104,9 +111,9 @@ public sealed partial class AiPromptViewModel : ObservableObject
         }
     }
 
-    partial void OnThinkingChanged(string value) => Build();
+    partial void OnThinkingChanged(string value) => BuildLater();
 
-    partial void OnExtraChanged(string value) => Build();
+    partial void OnExtraChanged(string value) => BuildLater();
 
     partial void OnBrainstormChanged(bool value)
     {
@@ -165,8 +172,34 @@ public sealed partial class AiPromptViewModel : ObservableObject
 
     private bool IsSameChoice(AiChoice choice) => choice.IsIdea == IsIdea && IssueItem.IsSame(choice.Model, Model);
 
+    private async void BuildLater()
+    {
+        if (_isFilling || IsEdited)
+        {
+            return;
+        }
+
+        _typing?.Cancel();
+        var typing = _typing = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(TypingDelay, _time, typing.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return; // Był następny klawisz albo podgląd jest już złożony.
+        }
+
+        if (!typing.IsCancellationRequested)
+        {
+            Build();
+        }
+    }
+
     private void Build()
     {
+        _typing?.Cancel();
+        _typing = null;
         if (_isFilling || IsEdited)
         {
             return;
@@ -176,7 +209,7 @@ public sealed partial class AiPromptViewModel : ObservableObject
         var options = new AiPromptOptions(
             Model == ReportViewModel.None ? null : Model, Thinking, [.. Skills.Where(skill => skill.IsChecked).Select(skill => skill.Name)], Brainstorm, Extra);
         _isFilling = true;
-        Preview = AiPrompt.Text(template, _program, options, _issues);
+        Preview = AiPrompt.Text(template, _prepared, options);
         _isFilling = false;
         Message = null;
 
@@ -222,10 +255,15 @@ public sealed partial class AiPromptViewModel : ObservableObject
     [RelayCommand]
     private async Task CopyAsync()
     {
+        if (_typing is not null)
+        {
+            Build(); // Ostatnie wpisane litery jeszcze czekają.
+        }
+
         try
         {
             // Klucz mógł trafić do podglądu przy ręcznym poprawianiu.
-            _clipboard.Write(AiPrompt.HideTokens(Preview, _program));
+            _clipboard.Write(AiPrompt.HideTokens(Preview, _prepared.Program));
         }
         catch (ExternalException)
         {

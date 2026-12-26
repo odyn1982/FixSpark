@@ -94,7 +94,7 @@ public sealed class IssueListViewModelTests
 
         var list = await Started(desk);
 
-        Assert.Equal(["jan", "ola"], Names(list.AuthorFilter));
+        Assert.Equal(["(brak)", "jan", "ola"], Names(list.AuthorFilter));
         Assert.Equal(["(brak)", "pilne"], Names(list.LabelFilter));
 
         // W menu zmiany etykiet są też te, których nie ma jeszcze żadne zgłoszenie, ale bez naszych.
@@ -599,7 +599,16 @@ public sealed class IssueListViewModelTests
         await details.SendReplyCommand.ExecuteAsync(null);
         Assert.Contains("internet", details.ReplyProblem);
         Assert.Equal("Gotowe", details.ReplyText);
+        Assert.Contains("Nie wiadomo, czy odpowiedź dotarła", details.ReplyProblem);
         desk.GitHub.After = null;
+
+        // GitHub mógł jeszcze nie pokazać pierwszej, więc od razu druga nie powstaje.
+        desk.GitHub.Before = request => request is { Method: "GET" } && request.Path.EndsWith("/comments", StringComparison.Ordinal) ? FakeGitHub.Json(200, new JsonArray()) : null;
+        await details.SendReplyCommand.ExecuteAsync(null);
+        Assert.Contains("za minutę", details.ReplyProblem);
+        Assert.Single(desk.GitHub.Comments["ktos/repo#1"]);
+        desk.GitHub.Before = null;
+        desk.Time.Now += TimeSpan.FromMinutes(1);
         await details.SendReplyCommand.ExecuteAsync(null);
 
         Assert.Single(desk.GitHub.Comments["ktos/repo#1"]);
@@ -607,6 +616,257 @@ public sealed class IssueListViewModelTests
         Assert.False(details.IsReplying);
         Assert.Equal("", details.ReplyText);
         Assert.Equal(1, list.Rows[0].Issue.Comments);
+    }
+
+    [Fact]
+    public async Task Reply_edited_after_a_lost_answer_is_kept_and_sent_as_a_new_one()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        desk.GitHub.Add("a");
+        var list = await Started(desk);
+        list.Select([list.Rows[0]]);
+        list.ReplyCommand.Execute(null);
+        var details = list.Details!;
+        details.ReplyText = "Pierwsza wersja";
+        desk.GitHub.After = request => _ = request.Method == "POST" ? throw new HttpRequestException("x") : 0;
+        await details.SendReplyCommand.ExecuteAsync(null);
+        desk.GitHub.After = null;
+        details.ReplyText = "Druga wersja";
+        desk.Clipboard.Content = [Sample.File("nowy.txt", "x")];
+        await details.PasteCommand.ExecuteAsync(null);
+        desk.Time.Now += TimeSpan.FromMinutes(1);
+
+        await details.SendReplyCommand.ExecuteAsync(null);
+
+        Assert.Contains("Wcześniejsza wersja", details.ReplyProblem);
+        Assert.Equal(("Druga wersja", 1, true), (details.ReplyText, details.ReplyFiles.Count, details.IsReplying));
+        Assert.DoesNotContain("jest wysłana", list.Message ?? "");
+        Assert.Single(desk.GitHub.Comments["ktos/repo#1"]);
+        Assert.Empty(desk.GitHub.Files);
+
+        await details.SendReplyCommand.ExecuteAsync(null);
+
+        var comments = desk.GitHub.Comments["ktos/repo#1"].Select(comment => (string)comment!["body"]!).ToList();
+        Assert.Equal(2, comments.Count);
+        Assert.StartsWith("Druga wersja", comments[1]);
+        Assert.Contains("nowy.txt", comments[1]);
+        Assert.Equal("", details.ReplyText);
+    }
+
+    /// <summary>Pierwsza próba jednak nie dotarła: idzie tylko aktualny tekst.</summary>
+    [Fact]
+    public async Task Reply_edited_after_a_failure_is_sent_when_the_first_did_not_arrive()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        desk.GitHub.Add("a");
+        var list = await Started(desk);
+        list.Select([list.Rows[0]]);
+        list.ReplyCommand.Execute(null);
+        var details = list.Details!;
+        details.ReplyText = "Pierwsza wersja";
+        desk.GitHub.Before = request => request.Method == "POST" ? FakeGitHub.Reply(502, "x") : null;
+        await details.SendReplyCommand.ExecuteAsync(null);
+        Assert.Contains("Nie wiadomo", details.ReplyProblem);
+        desk.GitHub.Before = null;
+        details.ReplyText = "Druga wersja";
+        desk.Time.Now += TimeSpan.FromMinutes(1);
+
+        await details.SendReplyCommand.ExecuteAsync(null);
+
+        Assert.StartsWith("Druga wersja", (string)Assert.Single(desk.GitHub.Comments["ktos/repo#1"])!["body"]!);
+    }
+
+    [Fact]
+    public async Task Refused_reply_says_that_it_is_not_sent()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        desk.GitHub.Add("a");
+        var list = await Started(desk);
+        list.Select([list.Rows[0]]);
+        list.Details!.ReplyText = "Tekst";
+        desk.GitHub.Before = request => request.Method == "POST" ? FakeGitHub.Reply(403, "x") : null;
+        await list.Details.SendReplyCommand.ExecuteAsync(null);
+        Assert.Contains("nie jest wysłana", list.Details.ReplyProblem);
+
+        // Na pewno jej nie ma, więc następna próba nie czeka.
+        desk.GitHub.Before = null;
+        await list.Details.SendReplyCommand.ExecuteAsync(null);
+        Assert.Single(desk.GitHub.Comments["ktos/repo#1"]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Closing_waits_for_the_change_or_reply_in_progress(bool isReply)
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        desk.GitHub.Add("a");
+        desk.GitHub.Add("b");
+        using var release = new ManualResetEventSlim();
+        var isHeld = false;
+        var list = desk.NewList(new GateHandler(desk.GitHub, request =>
+        {
+            if (request.Method == HttpMethod.Post)
+            {
+                isHeld = true;
+                release.Wait(TimeSpan.FromSeconds(30));
+            }
+
+            return null;
+        }));
+        await list.StartAsync();
+        Task work;
+        if (isReply)
+        {
+            list.Select([list.Rows[0]]);
+            list.Details!.ReplyText = "Tekst";
+            work = list.Details.SendReplyCommand.ExecuteAsync(null);
+        }
+        else
+        {
+            list.Select(list.Rows);
+            desk.Dialogs.Answers.Enqueue("Zmień 2 zgłoszenia");
+            work = Choose(list.StatusMenu, "W trakcie");
+        }
+
+        await Desk.UntilAsync(() => isHeld);
+        desk.Dialogs.Answers.Enqueue(isReply ? "Zamknij" : "Przerwij i zamknij");
+        var closing = list.CloseAsync();
+        Assert.Contains(isReply ? "właśnie się wysyła" : "Trwa zmiana", desk.Dialogs.Questions[^1]);
+        await Task.Delay(50);
+        Assert.False(closing.IsCompleted);
+
+        release.Set();
+        Assert.True(await closing);
+        Assert.True(work.IsCompleted);
+        Assert.Single(desk.GitHub.Writes);
+    }
+
+    [Fact]
+    public async Task Failed_reply_keeps_the_window_open()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        desk.GitHub.Add("a");
+        using var release = new ManualResetEventSlim();
+        var isHeld = false;
+        var list = desk.NewList(new GateHandler(desk.GitHub, request =>
+        {
+            isHeld |= request.Method == HttpMethod.Post;
+            return request.Method == HttpMethod.Post && release.Wait(TimeSpan.FromSeconds(30)) ? FakeGitHub.Reply(502, "x") : null;
+        }));
+        await list.StartAsync();
+        list.Select([list.Rows[0]]);
+        list.Details!.ReplyText = "Tekst";
+        var work = list.Details.SendReplyCommand.ExecuteAsync(null);
+        await Desk.UntilAsync(() => isHeld);
+        desk.Dialogs.Answers.Enqueue("Zamknij");
+        var closing = list.CloseAsync();
+        release.Set();
+
+        Assert.False(await closing);
+        await work;
+        Assert.Contains("Okno zostaje", list.Message);
+        Assert.Equal("Tekst", list.Details.ReplyText);
+        await Choose(list.StatusMenu, "Nowe");
+        Assert.DoesNotContain("Okno zostaje", list.Message);
+    }
+
+    [Fact]
+    public async Task Unexpected_error_does_not_block_the_next_change()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        desk.GitHub.Add("a");
+        var list = await Started(desk);
+        list.Select([list.Rows[0]]);
+        desk.GitHub.Before = _ => throw new InvalidOperationException("x");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Choose(list.StatusMenu, "W trakcie"));
+
+        Assert.True(list.CanChange);
+        desk.GitHub.Before = null;
+        await Choose(list.StatusMenu, "W trakcie");
+        Assert.Equal("W trakcie", list.Rows[0].Status);
+    }
+
+    [Fact]
+    public async Task Status_label_made_by_hand_is_in_the_filter_and_the_menu()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        desk.GitHub.Labels.Add(new JsonObject { ["name"] = "status: czeka na klienta" });
+        desk.GitHub.Labels.Add(new JsonObject { ["name"] = "Status: w trakcie" });
+        var issue = desk.GitHub.Add("a", labels: ["status: blocked"]);
+        var list = await Started(desk);
+        Assert.Equal(["(brak)", "status: blocked"], Names(list.LabelFilter));
+        list.Select([list.Rows[0]]);
+        Assert.Contains("status: blocked", list.Details!.About);
+        Assert.Equal(["status: blocked", "status: czeka na klienta"], list.LabelMenu.Choices.Select(choice => choice.Name));
+
+        await Choose(list.StatusMenu, "W trakcie");
+        Assert.Equal(["status: blocked", "status: w trakcie"], FakeGitHub.LabelsOf(issue));
+    }
+
+    [Fact]
+    public async Task Issue_without_an_author_can_be_filtered()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        desk.GitHub.Add("a");
+        desk.GitHub.Add("b")["user"] = null;
+        var list = await Started(desk);
+
+        Assert.Equal(["(brak)", "jan"], Names(list.AuthorFilter));
+        Check(list.AuthorFilter, "(brak)");
+
+        Assert.Equal(["b"], Titles(list));
+    }
+
+    [Fact]
+    public async Task Typing_does_not_build_the_prompt_at_each_key_and_copy_has_the_last_text()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var prompt = Prompt(desk, "Błąd", "Claude");
+        var before = prompt.Preview;
+        prompt.Extra = "Ważn";
+        prompt.Extra = "Ważne";
+        prompt.Thinking = "extr";
+        Assert.Same(before, prompt.Preview);
+        await Desk.UntilAsync(() => prompt.Preview.Contains("Ważne") && prompt.Preview.Contains("extr"));
+
+        prompt.Extra = "Ostatnie";
+        await prompt.CopyCommand.ExecuteAsync(null);
+
+        Assert.Contains("Ostatnie", desk.Clipboard.Text);
+    }
+
+    /// <summary>Pomiar jest w raporcie; tu tylko granica.</summary>
+    [Fact]
+    public async Task Prompt_for_two_hundred_issues_is_rebuilt_without_a_pause()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var text = string.Concat(Enumerable.Repeat("Zwykły opis błędu w programie, z linkiem https://example.com/a i kwotą 12,30.\n", 40));
+        var issues = Enumerable.Range(1, 200).Select(number => (new IssueItem(
+            "p1", "ktos/repo", number, "Tytuł", text, "Błąd", null, null, null, IssueStatus.New, "jan", desk.Time.Now, desk.Time.Now, 1,
+            $"https://github.com/ktos/repo/issues/{number}", []), (IReadOnlyList<string>)[text])).ToList();
+        var prompt = new AiPromptViewModel(desk.Settings, AiPrompt.Prepare(desk.Settings.Current.Programs[0], issues), desk.Clipboard);
+
+        var best = TimeSpan.MaxValue;
+        for (var i = 0; i < 6; i++)
+        {
+            var started = System.Diagnostics.Stopwatch.StartNew();
+            prompt.Skills[0].IsChecked = !prompt.Skills[0].IsChecked;
+            best = started.Elapsed < best ? started.Elapsed : best;
+        }
+
+        Console.WriteLine($"200 zgłoszeń, złożenie polecenia: {best.TotalMilliseconds:0} ms, {prompt.Preview.Length} znaków");
+        Assert.True(best < TimeSpan.FromMilliseconds(400), $"{best}");
     }
 
     [Fact]
@@ -732,6 +992,7 @@ public sealed class IssueListViewModelTests
         prompt.Skills.Single(skill => skill.Name == "test-driven-development").IsChecked = false;
         prompt.NewSkill = "moj-skill";
         prompt.AddSkillCommand.Execute(null);
+        await Desk.UntilAsync(() => prompt.Preview.Contains("Stopień myślenia: extra"));
         Assert.Contains("Stopień myślenia: extra", prompt.Preview);
         Assert.Contains("systematic-debugging, verification-before-completion, requesting-code-review, moj-skill.", prompt.Preview);
         await prompt.CopyCommand.ExecuteAsync(null);
@@ -849,7 +1110,7 @@ public sealed class IssueListViewModelTests
         var issue = new IssueItem(
             "p1", "ktos/repo", 12, "Zła kwota", "Opis", kind, null, null, model, IssueStatus.New, "jan", desk.Time.Now, desk.Time.Now, 0, "https://github.com/ktos/repo/issues/12", []);
         settings ??= desk.Settings;
-        return new AiPromptViewModel(settings, settings.Current.Programs[0], [(issue, [])], desk.Clipboard);
+        return new AiPromptViewModel(settings, AiPrompt.Prepare(settings.Current.Programs[0], [(issue, [])]), desk.Clipboard);
     }
 
     private static IEnumerable<Request> Loads(Desk desk) => desk.GitHub.Sent("GET", "/issues").Where(request => request.Query.Contains("state=all"));

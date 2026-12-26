@@ -69,6 +69,10 @@ public static partial class ReportText
     /// <summary>Czy tekst jest pełnym adresem http albo https.</summary>
     public static bool IsLink(string? text) => Address(text) is not null;
 
+    /// <summary>Adres do otwarcia w przeglądarce, z zakodowanymi odstępami i cudzysłowami; null, gdy to nie http ani https.</summary>
+    public static string? Address(string? text) =>
+        Uri.TryCreate(text?.Trim(), UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" ? uri.AbsoluteUri : null;
+
     /// <summary>Tytuł Issue: jeden wiersz, najwyżej 256 znaków.</summary>
     public static string Title(Report report) => Cut(OneLine(SecretRedactor.Text(report.Title)), MaxTitle);
 
@@ -246,9 +250,6 @@ public static partial class ReportText
     }
 
     internal static string OneLine(string text) => Whitespace().Replace(text, " ").Trim();
-
-    private static string? Address(string? text) =>
-        Uri.TryCreate(text?.Trim(), UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" ? uri.AbsoluteUri : null;
 
     private static IEnumerable<string> FittingLinks(IReadOnlyList<string> links)
     {

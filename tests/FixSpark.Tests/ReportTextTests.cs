@@ -132,6 +132,13 @@ public sealed class ReportTextTests
         Assert.Contains("````text\na\n```\n@jan\n````", body);
     }
 
+    /// <summary>Adres trafia do przeglądarki jako parametr programu.</summary>
+    [Theory]
+    [InlineData("https://example.com/a b\" --x", "https://example.com/a%20b%22%20--x")]
+    [InlineData(" HTTPS://Example.com ", "https://example.com/")]
+    [InlineData("file:///C:/a.exe", null)]
+    public void Address_to_open_has_no_spaces_or_quotes(string link, string? address) => Assert.Equal(address, ReportText.Address(link));
+
     [Theory]
     [InlineData("http://example.com", true)]
     [InlineData(" https://example.com/a?b=c#d ", true)]

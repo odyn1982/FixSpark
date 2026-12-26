@@ -22,6 +22,7 @@ public sealed partial class IssueListViewModel : ObservableObject
     private const int MaxNumbers = 40;
 
     private static readonly TimeSpan RefreshEvery = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan CloseWait = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(1);
 
     // Zmiany z ostatnich minut GitHub może pokazać na liście z opóźnieniem.
@@ -57,6 +58,8 @@ public sealed partial class IssueListViewModel : ObservableObject
     private bool _isShowing;
     private bool _isRestoring;
     private bool _stopsChanging;
+    private bool _isClosing;
+    private Task _changing = Task.CompletedTask;
     private long _change;
 
     public IssueListViewModel(
@@ -294,7 +297,7 @@ public sealed partial class IssueListViewModel : ObservableObject
         }
     }
 
-    /// <summary>Pyta o niewysłane odpowiedzi i trwającą zmianę, a potem zapisuje filtry.</summary>
+    /// <summary>Pyta o niewysłane odpowiedzi i trwającą zmianę, kończy to, co właśnie jest w drodze, i zapisuje filtry.</summary>
     /// <returns>Fałsz = okno ma zostać.</returns>
     public async Task<bool> CloseAsync()
     {
@@ -304,7 +307,18 @@ public sealed partial class IssueListViewModel : ObservableObject
             return false;
         }
 
-        var unsent = _replies.Append(Details).OfType<IssueDetailsViewModel>().Distinct().Where(details => details.HasReply).ToList();
+        var replies = _replies.Append(Details).OfType<IssueDetailsViewModel>().Distinct().Where(details => details.HasReply).ToList();
+        var sending = replies.Where(details => details.IsSending).ToList();
+        if (sending.Count > 0 && _dialogs.Ask(
+            "Zamknąć w czasie wysyłania?",
+            $"Odpowiedź do {string.Join(", ", sending.Select(details => details.Row.Number))} właśnie się wysyła. FixSpark poczeka na nią kilka sekund.",
+            "Zamknij",
+            "Zostań") != 0)
+        {
+            return false;
+        }
+
+        var unsent = replies.Where(details => details is { IsSending: false, HasReply: true }).Except(sending).ToList();
         if (unsent.Count > 0 && _dialogs.Ask(
             "Zamknąć bez wysłania odpowiedzi?",
             $"Niewysłana odpowiedź do: {string.Join(", ", unsent.Select(details => details.Row.Number))}. Po zamknięciu okna zniknie.",
@@ -314,7 +328,16 @@ public sealed partial class IssueListViewModel : ObservableObject
             return false;
         }
 
-        _stopsChanging = true;
+        _stopsChanging = _isClosing = true;
+        await Task.WhenAny(Task.WhenAll(sending.Select(details => details.Sending).Append(_changing)), Task.Delay(CloseWait, _time));
+        var failed = sending.Where(details => details is { IsSending: false, HasReply: true }).ToList();
+        if (failed.Count > 0)
+        {
+            _isClosing = false;
+            Say($"Okno zostaje otwarte, bo nie udało się wysłać odpowiedzi do {string.Join(", ", failed.Select(details => details.Row.Number))}. Powód jest pod polem odpowiedzi.", isError: true);
+            return false;
+        }
+
         _settings.Changed -= OnSettingsChanged;
         Sending.Items.CollectionChanged -= OnSendingChanged;
         foreach (var item in _watched)
@@ -716,7 +739,7 @@ public sealed partial class IssueListViewModel : ObservableObject
         Set(AreaFilter, config.Programs.SelectMany(program => program.Areas), issue => issue.Area);
         Set(ServiceFilter, config.Programs.SelectMany(program => program.Services), issue => issue.Service);
         Set(ModelFilter, config.AiModels.Select(model => model.Name), issue => issue.AiModel);
-        AuthorFilter.SetValues(Sorted(issues.Select(issue => issue.Author)).Select(author => (author, author)));
+        AuthorFilter.SetValues(Sorted(issues.Select(issue => issue.Author)).Select(author => (author, author)).Prepend((IssueFilter.None, ReportViewModel.None)));
         LabelFilter.SetValues(Sorted(issues.SelectMany(issue => issue.OtherLabels)).Select(label => (label, label)).Prepend((IssueFilter.None, ReportViewModel.None)));
 
         void Set(FilterMenu menu, IEnumerable<string> known, Func<IssueItem, string?> value) => menu.SetValues(
@@ -838,7 +861,7 @@ public sealed partial class IssueListViewModel : ObservableObject
 
         Details = row is null ? null
             : _replies.Find(details => details.Row == row)
-                ?? new IssueDetailsViewModel(row, _issues, _clipboard, _dialogs, _picture, _time, comment => OnReplied(row, comment));
+                ?? new IssueDetailsViewModel(row, _issues, _clipboard, _dialogs, _picture, _time, (comments, message) => OnReplied(row, comments, message));
         if (Details is { } details)
         {
             details.Refresh();
@@ -846,11 +869,11 @@ public sealed partial class IssueListViewModel : ObservableObject
         }
     }
 
-    private void OnReplied(IssueRow row, IssueComment comment)
+    private void OnReplied(IssueRow row, IReadOnlyList<IssueComment> comments, string message)
     {
         var data = row.Data;
-        SetChanged(row, data with { Comments = data.Comments + 1, UpdatedAt = comment.CreatedAt > data.UpdatedAt ? comment.CreatedAt : data.UpdatedAt });
-        Say($"Odpowiedź do {row.Number} jest wysłana.");
+        SetChanged(row, data with { Comments = data.Comments + comments.Count, UpdatedAt = comments.Select(comment => comment.CreatedAt).Append(data.UpdatedAt).Max() });
+        Say(message);
         ShowData();
         SaveChanged([row]);
     }
@@ -872,9 +895,9 @@ public sealed partial class IssueListViewModel : ObservableObject
         SetLabel(ModelMenu, "Model AI", ReportText.ModelPrefix, config.AiModels.Select(model => model.Name), issue => issue.AiModel);
 
         // Nasze etykiety mają własne menu, więc tu są tylko pozostałe.
-        var ours = new[] { IssueStatuses.Prefix, ReportText.AreaPrefix, ReportText.ServicePrefix, ReportText.ModelPrefix, ReportText.ProgramPrefix };
+        var ours = new[] { ReportText.AreaPrefix, ReportText.ServicePrefix, ReportText.ModelPrefix, ReportText.ProgramPrefix };
         var labels = Sorted(_loaded.Values.Where(loaded => repositories.Contains(loaded.Repository)).SelectMany(loaded => loaded.Labels)
-            .Where(label => !ours.Any(prefix => IssueItem.IsPrefixed(label, prefix)) && !IssueKinds.All.Any(kind => IssueKinds.Label(kind) is { } own && IssueItem.IsSame(own, label)))
+            .Where(label => !IssueStatuses.IsOwn(label) && !ours.Any(prefix => IssueItem.IsPrefixed(label, prefix)) && !IssueKinds.All.Any(kind => IssueKinds.Label(kind) is { } own && IssueItem.IsSame(own, label)))
             .Concat(AllRows().Where(row => repositories.Contains(row.Issue.Repository)).SelectMany(row => row.Issue.OtherLabels)));
         LabelMenu.Set("Etykiety", labels.Select(label =>
         {
@@ -995,10 +1018,12 @@ public sealed partial class IssueListViewModel : ObservableObject
             ready.Add((issue, comments));
         }
 
+        Say("Składam polecenie…");
+        var prepared = await Task.Run(() => AiPrompt.Prepare(program, ready));
         Message = null;
         var note = missing.Count == 0 ? null
             : $"W poleceniu nie ma odpowiedzi do {string.Join(", ", missing.Select(number => $"#{number}"))}, bo nie udało się ich pobrać. {reason}";
-        _dialogs.ShowAiPrompt(new AiPromptViewModel(_settings, program, ready, _clipboardText, note));
+        _dialogs.ShowAiPrompt(new AiPromptViewModel(_settings, prepared, _clipboardText, note, _time));
     }
 
     // ---- Zmiany na GitHubie ----
@@ -1012,7 +1037,7 @@ public sealed partial class IssueListViewModel : ObservableObject
     private async Task ChangeAsync(string what, Func<IssueItem, Task<IssueData>> change)
     {
         var rows = SelectedRows;
-        if (rows.Count == 0 || IsChanging)
+        if (rows.Count == 0 || IsChanging || _isClosing)
         {
             return;
         }
@@ -1024,35 +1049,44 @@ public sealed partial class IssueListViewModel : ObservableObject
             return;
         }
 
+        var finished = new TaskCompletionSource();
+        _changing = finished.Task;
         IsChanging = true;
         _stopsChanging = false;
         var (done, touched, failures) = (new List<IssueRow>(), new List<IssueRow>(), new List<string>());
         var next = 0;
-        for (; next < rows.Count && !_stopsChanging; next++)
+        try
         {
-            var row = rows[next];
-            Say(rows.Count == 1 ? $"Zmieniam {row.Number}…" : $"Zmieniam {row.Number} ({next + 1} z {rows.Count})…");
-            try
+            for (; next < rows.Count && !_stopsChanging; next++)
             {
-                var issue = row.Issue;
-                SetChanged(row, await Task.Run(() => change(issue)));
-                done.Add(row);
-                touched.Add(row);
-            }
-            catch (IssueChangeException ex)
-            {
-                failures.Add($"{row.Number}{(isOneProgram ? "" : $" ({row.Program})")}: {ex.Message}");
-                if (ex.Current is { } current)
+                var row = rows[next];
+                Say(rows.Count == 1 ? $"Zmieniam {row.Number}…" : $"Zmieniam {row.Number} ({next + 1} z {rows.Count})…");
+                try
                 {
-                    SetChanged(row, current);
+                    var issue = row.Issue;
+                    SetChanged(row, await Task.Run(() => change(issue)));
+                    done.Add(row);
                     touched.Add(row);
+                }
+                catch (IssueChangeException ex)
+                {
+                    failures.Add($"{row.Number}{(isOneProgram ? "" : $" ({row.Program})")}: {ex.Message}");
+                    if (ex.Current is { } current)
+                    {
+                        SetChanged(row, current);
+                        touched.Add(row);
+                    }
                 }
             }
         }
-
-        IsChanging = false;
-        ShowData();
-        SaveChanged(touched);
+        finally
+        {
+            IsChanging = false;
+            Message = null;
+            ShowData();
+            SaveChanged(touched);
+            finished.SetResult();
+        }
 
         var lines = new List<string>();
         if (rows.Count > 1)

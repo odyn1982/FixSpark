@@ -13,8 +13,25 @@ public sealed record IssueBatch(IReadOnlyList<IssueData> Issues, IReadOnlyList<s
 /// <summary>Jak wysłać odpowiedź.</summary>
 /// <param name="Id">Ten sam przy ponownej próbie. Litery, cyfry i myślniki.</param>
 /// <param name="PublicAllowed">Osoba zgodziła się, że odpowiedź zobaczy każdy w internecie.</param>
-/// <param name="MayExist">Poprzednia próba mogła się udać, więc najpierw trzeba poszukać odpowiedzi.</param>
-public sealed record ReplyOptions(string Id, bool PublicAllowed = false, bool MayExist = false);
+/// <param name="Earlier">Poprzednie próby, które mogły się udać. Najpierw trzeba ich poszukać.</param>
+public sealed record ReplyOptions(string Id, bool PublicAllowed = false, IReadOnlyList<ReplyAttempt>? Earlier = null);
+
+/// <summary>Próba wysłania odpowiedzi, po której nie wiadomo, czy dotarła.</summary>
+/// <param name="At">Kiedy, według <see cref="TimeProvider.GetTimestamp"/>, więc zmiana godziny w komputerze nie przeszkadza.</param>
+public sealed record ReplyAttempt(string Id, long At);
+
+/// <summary>Nie wiadomo, czy odpowiedź dotarła na GitHub. Komunikat można pokazać osobie.</summary>
+/// <param name="isSent">Zapytanie wyszło teraz; fałsz = nie wyszło, bo niepewna jest jedna z wcześniejszych prób.</param>
+public sealed class UncertainReplyException(string message, bool isSent) : Exception(message)
+{
+    public bool IsSent { get; } = isSent;
+}
+
+/// <summary>Na GitHubie jest już odpowiedź z wcześniejszej próby, a nowej nie ma. Nic nie zostało wysłane.</summary>
+public sealed class EarlierReplyException(IReadOnlyList<IssueComment> found) : Exception("Wcześniejsza wersja odpowiedzi jest już na GitHubie.")
+{
+    public IReadOnlyList<IssueComment> Found { get; } = found;
+}
 
 /// <summary>Repozytorium jest publiczne i potrzebna jest zgoda osoby. Nic nie zostało wysłane.</summary>
 public sealed class PublicRepositoryException(string message) : Exception(message);
@@ -38,6 +55,9 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
 
     // Tyle GitHub przyjmuje w jednej odpowiedzi, z zapasem na linki do plików.
     private const int MaxReply = 60_000;
+
+    // Po zerwanym połączeniu GitHub może jeszcze przez chwilę nie pokazywać odpowiedzi. Tak samo jest przy zgłoszeniach.
+    private static readonly TimeSpan UncertainPause = TimeSpan.FromMinutes(1);
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly GitHubFiles _files = new(gitHub, time);
@@ -75,7 +95,9 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
 
     /// <summary>Dodaje odpowiedź; zdjęcia i pliki idą tam, gdzie pliki zgłoszeń tego programu.</summary>
     /// <exception cref="PublicRepositoryException">Brakuje zgody na publiczne repozytorium.</exception>
-    /// <exception cref="GitHubException">Nie udało się. Po ponowieniu z <see cref="ReplyOptions.MayExist"/> nie powstanie druga.</exception>
+    /// <exception cref="GitHubException">Odpowiedź nie została wysłana.</exception>
+    /// <exception cref="UncertainReplyException">Nie wiadomo, czy ta albo któraś z <see cref="ReplyOptions.Earlier"/> dotarła.</exception>
+    /// <exception cref="EarlierReplyException">Dotarła jedna z <see cref="ReplyOptions.Earlier"/> z innym numerem.</exception>
     public async Task<IssueComment> AddCommentAsync(
         IssueItem issue, string text, IReadOnlyList<AttachmentSource> files, CancellationToken cancellationToken, ReplyOptions? options = null)
     {
@@ -86,23 +108,52 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
         }
 
         var (repository, program) = Access(issue);
-        if (options.MayExist)
+        await FreshAsync(repository, issue, cancellationToken).ConfigureAwait(false);
+        if (options.Earlier is { Count: > 0 } && await FindEarlierAsync().ConfigureAwait(false) is { } existing)
         {
-            var marker = ReportText.CommentMarker(options.Id);
-            var comments = await CommentsAsync(repository, issue, cancellationToken).ConfigureAwait(false);
-            if (comments.FirstOrDefault(comment => comment.Body.Contains(marker, StringComparison.Ordinal)) is { } existing)
-            {
-                return existing;
-            }
+            return existing;
         }
 
         var info = await gitHub.GetRepositoryAsync(repository, cancellationToken).ConfigureAwait(false);
         var sent = await SendFilesAsync().ConfigureAwait(false);
-        var reply = await gitHub.SendAsync(
-            HttpMethod.Post, repository, $"{Path(issue)}/comments", Json(new { body = ReportText.Comment(text, sent, options.Id) }), cancellationToken).ConfigureAwait(false);
-        return reply.Status == HttpStatusCode.Created
-            ? ReadComment(reply.Body)
-            : throw GitHubClient.Refused(reply, repository, GitHubClient.IssuesPermission);
+        GitHubReply reply;
+        try
+        {
+            reply = await gitHub.SendAsync(
+                HttpMethod.Post, repository, $"{Path(issue)}/comments", Json(new { body = ReportText.Comment(text, sent, options.Id) }), cancellationToken).ConfigureAwait(false);
+        }
+        catch (GitHubException ex) when (IsUncertain(ex))
+        {
+            throw new UncertainReplyException(ex.Message, isSent: true);
+        }
+
+        return reply.Status == HttpStatusCode.Created ? ReadComment(reply.Body) : throw Refused(reply, repository);
+
+        async Task<IssueComment?> FindEarlierAsync()
+        {
+            var comments = await CommentsAsync(repository, issue, cancellationToken).ConfigureAwait(false);
+            if (Find(options.Id) is { } same)
+            {
+                return same;
+            }
+
+            var found = new List<IssueComment>();
+            foreach (var attempt in options.Earlier)
+            {
+                if (Find(attempt.Id) is { } comment)
+                {
+                    found.Add(comment);
+                }
+                else if (_time.GetElapsedTime(attempt.At) < UncertainPause)
+                {
+                    throw new UncertainReplyException("Poprzednia próba była przed chwilą i GitHub mógł jeszcze jej nie pokazać. Spróbuj ponownie za minutę.", isSent: false);
+                }
+            }
+
+            return found.Count == 0 ? null : throw new EarlierReplyException(found);
+
+            IssueComment? Find(string id) => comments.FirstOrDefault(comment => comment.Body.Contains(ReportText.CommentMarker(id), StringComparison.Ordinal));
+        }
 
         async Task<IReadOnlyList<SentAttachment>> SendFilesAsync()
         {
@@ -169,7 +220,7 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
                 }
             }
 
-            await change.ReplaceLabelsAsync(label => IssueItem.IsPrefixed(label, IssueStatuses.Prefix), IssueStatuses.Label(status)).ConfigureAwait(false);
+            await change.ReplaceLabelsAsync(IssueStatuses.IsOwn, IssueStatuses.Label(status)).ConfigureAwait(false);
             if (!IssueStatuses.IsClosed(status) && change.Issue.IsClosed)
             {
                 await change.PatchAsync(new { state = "open", state_reason = "reopened" }).ConfigureAwait(false);
@@ -207,12 +258,15 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
                 .ConfigureAwait(false);
         });
 
-    /// <summary>Ustawia naszą etykietę „przedrostek: wartość” zamiast poprzedniej z tym samym przedrostkiem.</summary>
+    /// <summary>
+    /// Ustawia naszą etykietę „przedrostek: wartość” zamiast tej, którą widać w <paramref name="issue"/>, i zamiast innych wartości z ustawień.
+    /// Etykieta zrobiona ręcznie, której FixSpark nie pokazał jako wartości, zostaje.
+    /// </summary>
     /// <param name="value">Null = zdejmij.</param>
     /// <exception cref="IssueChangeException">Nie udało się albo udało się tylko częściowo.</exception>
     public Task<IssueData> SetLabelAsync(IssueItem issue, string prefix, string? value, CancellationToken cancellationToken) =>
         ChangeAsync(issue, cancellationToken, change => change.ReplaceLabelsAsync(
-            label => IssueItem.IsPrefixed(label, prefix), string.IsNullOrWhiteSpace(value) ? null : ReportText.Label(prefix, value)));
+            label => IssueItem.IsReplaceable(label, prefix, issue, config()), string.IsNullOrWhiteSpace(value) ? null : ReportText.Label(prefix, value)));
 
     /// <summary>Dodaje albo zdejmuje jedną zwykłą etykietę.</summary>
     /// <exception cref="IssueChangeException">Nie udało się.</exception>
@@ -352,7 +406,7 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
     }
 
     private async IAsyncEnumerable<GitHubReply> PagesAsync(
-        RepositoryAccess repository, string path, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+        RepositoryAccess repository, string path, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken, bool isOfIssue = false)
     {
         path += $"{(path.Contains('?') ? '&' : '?')}per_page={PageSize}";
         Uri? next = null;
@@ -361,6 +415,11 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
             var reply = next is not null
                 ? await gitHub.SendAsync(HttpMethod.Get, repository, next, null, cancellationToken).ConfigureAwait(false)
                 : await gitHub.SendAsync(HttpMethod.Get, repository, page == 1 ? path : $"{path}&page={page}", null, cancellationToken).ConfigureAwait(false);
+            if (isOfIssue && reply.Status != HttpStatusCode.OK)
+            {
+                throw Refused(reply, repository);
+            }
+
             if (reply.Status == HttpStatusCode.NotFound)
             {
                 throw new GitHubException(
@@ -384,7 +443,7 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
     private async Task<IReadOnlyList<IssueComment>> CommentsAsync(RepositoryAccess repository, IssueItem issue, CancellationToken cancellationToken)
     {
         var comments = new List<IssueComment>();
-        await foreach (var reply in PagesAsync(repository, $"{Path(issue)}/comments", cancellationToken).ConfigureAwait(false))
+        await foreach (var reply in PagesAsync(repository, $"{Path(issue)}/comments", cancellationToken, isOfIssue: true).ConfigureAwait(false))
         {
             comments.AddRange(reply.Body.EnumerateArray().Select(ReadComment));
         }
@@ -423,6 +482,28 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
             : null;
     }
 
+    /// <summary>Odmowa przy jednym zgłoszeniu.</summary>
+    private static GitHubException Refused(GitHubReply reply, RepositoryAccess repository) => reply.Status is HttpStatusCode.NotFound or HttpStatusCode.Gone
+        ? new GitHubException("Zgłoszenia nie ma już na GitHubie albo token go nie widzi.", reply.Status)
+        : GitHubClient.Refused(reply, repository, GitHubClient.IssuesPermission);
+
+    /// <summary>Czy po tym błędzie zapis mógł się jednak udać: odpowiedzi nie było albo zawiódł serwer.</summary>
+    private static bool IsUncertain(GitHubException error) => error.Status is null || (int)error.Status >= 500;
+
+    /// <summary>Zgłoszenie takie, jakie jest teraz. Przeniesione jest już czym innym, więc nie wolno go zmieniać.</summary>
+    private async Task<IssueData> FreshAsync(RepositoryAccess repository, IssueItem issue, CancellationToken cancellationToken)
+    {
+        var reply = await gitHub.SendAsync(HttpMethod.Get, repository, Path(issue), null, cancellationToken).ConfigureAwait(false);
+        if (reply.Status != HttpStatusCode.OK || Read(issue.Repository, reply.Body) is not { } fresh)
+        {
+            throw Refused(reply, repository);
+        }
+
+        return string.Equals(fresh.Url, issue.Url, StringComparison.OrdinalIgnoreCase)
+            ? fresh
+            : throw new GitHubException("Zgłoszenie ma na GitHubie inny adres, np. zostało przeniesione. Wczytaj listę od nowa.");
+    }
+
     /// <summary>Czyta zgłoszenie na nowo, żeby zmienić tylko to, co trzeba, i wykonuje zmianę.</summary>
     private async Task<IssueData> ChangeAsync(IssueItem issue, CancellationToken cancellationToken, Func<Change, Task> work)
     {
@@ -430,19 +511,7 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
         try
         {
             var repository = Access(issue).Access;
-            var reply = await gitHub.SendAsync(HttpMethod.Get, repository, Path(issue), null, cancellationToken).ConfigureAwait(false);
-            if (reply.Status != HttpStatusCode.OK || Read(issue.Repository, reply.Body) is not { } fresh)
-            {
-                throw reply.Status is HttpStatusCode.NotFound or HttpStatusCode.Gone
-                    ? new GitHubException("Zgłoszenia nie ma już na GitHubie albo token go nie widzi.", reply.Status)
-                    : GitHubClient.Refused(reply, repository, GitHubClient.IssuesPermission);
-            }
-
-            if (!string.Equals(fresh.Url, issue.Url, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new GitHubException("Zgłoszenie ma na GitHubie inny adres, np. zostało przeniesione. Wczytaj listę od nowa.");
-            }
-
+            var fresh = await FreshAsync(repository, issue, cancellationToken).ConfigureAwait(false);
             change = new Change(gitHub, repository, fresh, _time, cancellationToken);
             await work(change).ConfigureAwait(false);
             return change.Issue;
@@ -525,7 +594,7 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
                 HasWritten |= (int)reply.Status < 300;
                 return reply;
             }
-            catch (GitHubException ex) when (ex.Status is null || (int)ex.Status >= 500)
+            catch (GitHubException ex) when (IsUncertain(ex))
             {
                 IsUnknown = true;
                 throw;

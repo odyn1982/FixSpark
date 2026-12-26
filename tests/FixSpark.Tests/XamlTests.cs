@@ -301,6 +301,14 @@ public sealed partial class XamlTests
         Assert.Equal(key == "Return" ? "IssueListView" : "Window", binding.Parent!.Parent!.Name.LocalName);
     }
 
+    /// <summary>Przy pisaniu odpowiedzi jej pole i przyciski widać zawsze, bez przewijania szczegółów.</summary>
+    [Fact]
+    public void Reply_buttons_do_not_scroll_away()
+    {
+        var send = Load("MainWindow").Descendants().Single(element => ((string?)element.Attribute("Command"))?.Contains("SendReplyCommand") == true);
+        Assert.DoesNotContain(send.Ancestors(), element => element.Name.LocalName == "ScrollViewer");
+    }
+
     [Fact]
     public void Address_that_did_not_open_can_be_copied()
     {

@@ -44,14 +44,14 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
     private readonly IDialogs _dialogs;
     private readonly Func<byte[], object?> _picture;
     private readonly TimeProvider _time;
-    private readonly Action<IssueComment> _replied;
+    private readonly Action<IReadOnlyList<IssueComment>, string> _replied;
+    private readonly List<Attempt> _attempts = [];
     private CancellationTokenSource _loading = new();
     private string _replyId = NewId();
-    private bool _replyMayExist;
 
-    /// <param name="replied">Odpowiedź jest już na GitHubie.</param>
+    /// <param name="replied">Odpowiedzi, które są już na GitHubie, i komunikat dla osoby.</param>
     internal IssueDetailsViewModel(
-        IssueRow row, GitHubIssues issues, IClipboardFiles clipboard, IDialogs dialogs, Func<byte[], object?> picture, TimeProvider time, Action<IssueComment> replied)
+        IssueRow row, GitHubIssues issues, IClipboardFiles clipboard, IDialogs dialogs, Func<byte[], object?> picture, TimeProvider time, Action<IReadOnlyList<IssueComment>, string> replied)
     {
         Row = row;
         Issue = row.Issue;
@@ -63,6 +63,9 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
     internal IssueRow Row { get; }
 
     internal IssueItem Issue { get; private set; }
+
+    /// <summary>Wysyłanie odpowiedzi.</summary>
+    internal Task Sending => SendReplyCommand.ExecutionTask ?? Task.CompletedTask;
 
     /// <summary>Wczytywanie odpowiedzi i zdjęć. Nie kończy się wyjątkiem.</summary>
     internal Task Loading { get; private set; } = Task.CompletedTask;
@@ -230,7 +233,7 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
     [RelayCommand]
     private void CancelReply()
     {
-        if (IsSending || (HasReply && _dialogs.Ask("Usunąć odpowiedź?", "Ta odpowiedź nie jest jeszcze wysłana.", "Usuń odpowiedź", "Pisz dalej") != 0))
+        if (IsSending || (HasReply && _dialogs.Ask("Usunąć odpowiedź?", _attempts.Count > 0 ? "Nie wiadomo, czy ta odpowiedź dotarła na GitHub." : "Ta odpowiedź nie jest jeszcze wysłana.", "Usuń odpowiedź", "Pisz dalej") != 0))
         {
             return;
         }
@@ -291,10 +294,20 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
 
         IsSending = true;
         ReplyProblem = null;
+        var (issue, text, files) = (Issue, ReplyText, ReplyFiles.Select(item => item.Source).ToList());
         try
         {
-            var (issue, text, files) = (Issue, ReplyText, ReplyFiles.Select(item => item.Source).ToList());
-            var options = new ReplyOptions(_replyId, MayExist: _replyMayExist);
+            // Ten sam numer ma tylko ta sama treść. Po zmianie znaleziona wcześniejsza wersja nie może udawać nowej.
+            if (_attempts.Find(attempt => attempt.Text == text && attempt.Files.SequenceEqual(files)) is { } same)
+            {
+                _replyId = same.Id;
+            }
+            else if (_attempts.Exists(attempt => attempt.Id == _replyId))
+            {
+                _replyId = NewId();
+            }
+
+            var options = new ReplyOptions(_replyId, Earlier: [.. _attempts.Select(attempt => new ReplyAttempt(attempt.Id, attempt.At))]);
             IssueComment comment;
             try
             {
@@ -314,21 +327,44 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
             var view = View(comment);
             Comments = [.. Comments, view];
             CommentsNote = null;
-            _replied(comment);
+            _replied([comment], $"Odpowiedź do {Row.Number} jest wysłana.");
             _ = LoadPicturesAsync(view.Blocks, CancellationToken.None);
 
             Task<IssueComment> SendAsync(ReplyOptions options) => Task.Run(() => _issues.AddCommentAsync(issue, text, files, CancellationToken.None, options));
         }
+        catch (EarlierReplyException ex)
+        {
+            _attempts.Clear();
+            _replyId = NewId();
+            Comments = [.. Comments, .. ex.Found.Select(View)];
+            _replied(ex.Found, $"Na GitHubie jest wcześniejsza wersja odpowiedzi do {Row.Number}.");
+            ReplyProblem = $"{ex.Message} Obecny tekst i pliki nie są wysłane. Możesz wysłać je jako nową odpowiedź.";
+        }
+        catch (UncertainReplyException ex)
+        {
+            // Prośba o minutę przerwy to nie nowa próba.
+            if (ex.IsSent)
+            {
+                _attempts.RemoveAll(attempt => attempt.Id == _replyId);
+                _attempts.Add(new Attempt(_replyId, _time.GetTimestamp(), text, files));
+            }
+
+            SayUncertain(ex.Message);
+        }
+        catch (Exception ex) when (_attempts.Count > 0 && ex is (GitHubException or IOException or UnauthorizedAccessException))
+        {
+            SayUncertain(ex.Message);
+        }
         catch (Exception ex) when (ex is GitHubException or IOException or UnauthorizedAccessException)
         {
-            // Odpowiedź mogła jednak dotrzeć, więc następna próba najpierw jej poszuka.
-            _replyMayExist = true;
             ReplyProblem = $"Odpowiedź nie jest wysłana. {ex.Message} Tekst został, możesz spróbować jeszcze raz.";
         }
         finally
         {
             IsSending = false;
         }
+
+        void SayUncertain(string reason) => ReplyProblem = $"Nie wiadomo, czy odpowiedź dotarła. {reason} Tekst został. Następna próba najpierw sprawdzi, czy odpowiedź jest już na GitHubie.";
     }
 
     private void ClearReply()
@@ -337,6 +373,10 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
         ReplyText = "";
         ReplyFiles.Clear();
         ReplyProblem = null;
-        (_replyId, _replyMayExist) = (NewId(), false);
+        _attempts.Clear();
+        _replyId = NewId();
     }
+
+    /// <summary>Próba, po której nie wiadomo, czy odpowiedź dotarła, z tym, co wysyłała.</summary>
+    private sealed record Attempt(string Id, long At, string Text, IReadOnlyList<AttachmentSource> Files);
 }

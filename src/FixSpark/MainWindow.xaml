@@ -177,9 +177,10 @@
     <Grid Margin="16,6,16,6">
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto" />
-        <RowDefinition Height="3*" MinHeight="80" />
+        <RowDefinition x:Name="ListRow" Height="3*" MinHeight="80" />
         <RowDefinition Height="Auto" />
-        <RowDefinition Height="2*" MinHeight="60" />
+        <RowDefinition x:Name="DetailsRow" Height="2*" MinHeight="60" />
+        <RowDefinition Height="Auto" />
       </Grid.RowDefinitions>
 
       <StackPanel>
@@ -400,37 +401,45 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-              <StackPanel x:Name="ReplyPanel" Visibility="{Binding IsReplying, Converter={StaticResource Shown}}">
-                <Label Content="_Twoja odpowiedź" Target="{Binding ElementName=ReplyBox}" />
-                <TextBox x:Name="ReplyBox" MinHeight="64" MaxHeight="220" Style="{StaticResource LinesBox}" Text="{Binding ReplyText, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsReady}" PreviewKeyDown="OnReplyKeyDown" />
-                <ItemsControl ItemsSource="{Binding ReplyFiles}" Focusable="False" AutomationProperties.Name="Pliki do odpowiedzi" IsEnabled="{Binding IsReady}">
-                  <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                      <WrapPanel />
-                    </ItemsPanelTemplate>
-                  </ItemsControl.ItemsPanel>
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                      <Border Margin="0,6,8,0" Padding="8,3" Style="{StaticResource Card}">
-                        <StackPanel Orientation="Horizontal">
-                          <TextBlock MaxWidth="260" VerticalAlignment="Center" Text="{Binding FileName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding FileName}" />
-                          <TextBlock Margin="8,0" VerticalAlignment="Center" Style="{StaticResource Hint}" Text="{Binding SizeText}" />
-                          <Button Style="{StaticResource CloseIconButton}" AutomationProperties.Name="{Binding RemoveText}" ToolTip="{Binding RemoveText}" Command="{Binding DataContext.Details.RemoveFileCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
-                        </StackPanel>
-                      </Border>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <TextBlock Margin="0,8,0,0" Style="{StaticResource DangerText}" Text="{Binding ReplyProblem}" Visibility="{Binding ReplyProblem, Converter={StaticResource Shown}}" local:LiveRegion.Setting="Assertive" />
-                <WrapPanel Margin="0,8,0,0" IsEnabled="{Binding IsReady}">
-                  <Button Margin="0,0,8,4" Content="Dodaj p_lik…" Command="{Binding PickFilesCommand}" />
-                  <Button Margin="0,0,24,4" Content="Wkl_ej" ToolTip="Ctrl+V: obraz albo pliki ze schowka" Command="{Binding PasteCommand}" />
-                  <Button Margin="0,0,8,4" Style="{StaticResource PrimaryButton}" Content="_Wyślij odpowiedź" Command="{Binding SendReplyCommand}" />
-                  <Button Margin="0,0,0,4" Content="_Anuluj" Command="{Binding CancelReplyCommand}" />
-                </WrapPanel>
-              </StackPanel>
             </StackPanel>
           </ScrollViewer>
+        </Grid>
+      </Border>
+
+      <!-- Poza przewijaniem szczegółów, żeby przy pisaniu zawsze było widać pole i „Wyślij odpowiedź”. -->
+      <Border Grid.Row="4" Visibility="{Binding Details, Converter={StaticResource Shown}}">
+        <Grid DataContext="{Binding Details}">
+          <StackPanel Margin="0,4,0,0" Visibility="{Binding IsReplying, Converter={StaticResource Shown}}">
+            <Label Content="_Twoja odpowiedź" Target="{Binding ElementName=ReplyBox}" />
+            <TextBox x:Name="ReplyBox" MinHeight="46" MaxHeight="120" Style="{StaticResource LinesBox}" Text="{Binding ReplyText, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsReady}" PreviewKeyDown="OnReplyKeyDown" />
+            <ScrollViewer MaxHeight="80" Focusable="False" VerticalScrollBarVisibility="Auto">
+              <ItemsControl ItemsSource="{Binding ReplyFiles}" Focusable="False" AutomationProperties.Name="Pliki do odpowiedzi" IsEnabled="{Binding IsReady}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Margin="0,6,8,0" Padding="8,3" Style="{StaticResource Card}">
+                      <StackPanel Orientation="Horizontal">
+                        <TextBlock MaxWidth="260" VerticalAlignment="Center" Text="{Binding FileName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding FileName}" />
+                        <TextBlock Margin="8,0" VerticalAlignment="Center" Style="{StaticResource Hint}" Text="{Binding SizeText}" />
+                        <Button Style="{StaticResource CloseIconButton}" AutomationProperties.Name="{Binding RemoveText}" ToolTip="{Binding RemoveText}" Command="{Binding DataContext.Details.RemoveFileCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+            <TextBlock Margin="0,8,0,0" Style="{StaticResource DangerText}" Text="{Binding ReplyProblem}" Visibility="{Binding ReplyProblem, Converter={StaticResource Shown}}" local:LiveRegion.Setting="Assertive" />
+            <WrapPanel Margin="0,8,0,0" IsEnabled="{Binding IsReady}">
+              <Button Margin="0,0,8,4" Content="Dodaj p_lik…" Command="{Binding PickFilesCommand}" />
+              <Button Margin="0,0,24,4" Content="Wkl_ej" ToolTip="Ctrl+V: obraz albo pliki ze schowka" Command="{Binding PasteCommand}" />
+              <Button Margin="0,0,8,4" Style="{StaticResource PrimaryButton}" Content="_Wyślij odpowiedź" Command="{Binding SendReplyCommand}" />
+              <Button Margin="0,0,0,4" Content="_Anuluj" Command="{Binding CancelReplyCommand}" />
+            </WrapPanel>
+          </StackPanel>
         </Grid>
       </Border>
     </Grid>

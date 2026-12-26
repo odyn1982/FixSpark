@@ -8,6 +8,21 @@ namespace FixSpark.Core;
 /// <param name="Extra">Dopisek osoby.</param>
 public sealed record AiPromptOptions(string? Model, string? Thinking, IReadOnlyList<string> Skills, bool Brainstorm, string? Extra);
 
+/// <summary>Zgłoszenia z już wyczyszczonymi tekstami; z <see cref="AiPrompt.Prepare"/>.</summary>
+public sealed class AiPromptIssues
+{
+    internal AiPromptIssues(
+        ProgramProfile program, IReadOnlyList<(IssueItem Issue, IReadOnlyList<string> Comments)> issues, IReadOnlyList<Dictionary<string, string>> data) =>
+        (Program, Issues, Data) = (program, issues, data);
+
+    internal ProgramProfile Program { get; }
+
+    internal IReadOnlyList<(IssueItem Issue, IReadOnlyList<string> Comments)> Issues { get; }
+
+    /// <summary>Wartości nazw z {nawiasów} dla każdego zgłoszenia.</summary>
+    internal IReadOnlyList<Dictionary<string, string>> Data { get; }
+}
+
 /// <summary>
 /// Składa polecenie dla AI z szablonu i zgłoszeń. Treść zgłoszenia może napisać każdy, dlatego jest oddzielona
 /// losowym znacznikiem, nie może go zamknąć, a nazwy w {nawiasach} wpisane w zgłoszeniu nie są podstawiane.
@@ -70,12 +85,24 @@ public static partial class AiPrompt
     public static IReadOnlyList<string> UnknownPlaceholders(string template) =>
         [.. Placeholder().Matches(template).Where(match => !Known.Contains(match.Groups["name"].Value)).Select(match => match.Value.Trim()).Distinct()];
 
-    /// <param name="template">Z <see cref="Template"/>.</param>
+    /// <summary>
+    /// Czyści teksty zgłoszeń. To trwa najdłużej i nie zależy od wyborów osoby, więc wystarczy raz na całe okno.
+    /// </summary>
     /// <param name="program">Program wszystkich zgłoszeń.</param>
     /// <param name="issues">Zgłoszenia z odpowiedziami, każda razem z autorem i datą.</param>
+    public static AiPromptIssues Prepare(ProgramProfile program, IReadOnlyList<(IssueItem Issue, IReadOnlyList<string> Comments)> issues) =>
+        new(program, issues, [.. issues.Select(issue => Data(program, issue.Issue, issue.Comments))]);
+
+    /// <inheritdoc cref="Text(string, AiPromptIssues, AiPromptOptions)" />
     public static string Text(
-        string template, ProgramProfile program, AiPromptOptions options, IReadOnlyList<(IssueItem Issue, IReadOnlyList<string> Comments)> issues)
+        string template, ProgramProfile program, AiPromptOptions options, IReadOnlyList<(IssueItem Issue, IReadOnlyList<string> Comments)> issues) =>
+        Text(template, Prepare(program, issues), options);
+
+    /// <param name="template">Z <see cref="Template"/>.</param>
+    /// <param name="prepared">Z <see cref="Prepare"/>.</param>
+    public static string Text(string template, AiPromptIssues prepared, AiPromptOptions options)
     {
+        var (program, issues, data) = (prepared.Program, prepared.Issues, prepared.Data);
         var lines = Lines(template).Split('\n').ToList();
         if (issues.Count > 1)
         {
@@ -83,7 +110,6 @@ public static partial class AiPrompt
         }
 
         var common = Common(program, options, issues);
-        var data = issues.Select(issue => Data(program, issue.Issue, issue.Comments)).ToList();
         var output = new Writer(name => common.GetValueOrDefault(name) ?? Outside(name));
         var extraAt = -1;
         for (var i = 0; i < lines.Count; i++)

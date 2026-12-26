@@ -36,6 +36,9 @@ public static class IssueStatuses
         _ => null,
     };
 
+    /// <summary>Czy to jedna z dwóch etykiet FixSparka. Inne „status: …” ktoś zrobił ręcznie, więc zostają.</summary>
+    internal static bool IsOwn(string label) => All.Any(status => Label(status) is { } own && IssueItem.IsSame(own, label));
+
     internal static IssueStatus Read(IssueData issue)
     {
         if (issue.IsClosed)
