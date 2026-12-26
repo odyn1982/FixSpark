@@ -156,6 +156,11 @@ public sealed partial class ReportQueue
     public bool MarkFailed(string id, string error) =>
         Change(id, queued => queued with { LastError = SecretRedactor.Text(error) });
 
+    /// <summary>Zapamiętuje zgodę osoby na wysłanie tego zgłoszenia do publicznego repozytorium.</summary>
+    /// <returns>Fałsz, gdy zgłoszenia nie ma w kolejce albo nie da się go odczytać; nic nie zostało zapisane.</returns>
+    public bool AllowPublic(string id) =>
+        Change(id, queued => queued with { Report = queued.Report with { PublicAllowed = true } });
+
     /// <summary>
     /// Usuwa zgłoszenie z kolejki. Najpierw znika szkic tego samego zgłoszenia, żeby po awarii nie wrócił jako niewysłany,
     /// potem „zgloszenie.json”, żeby zgłoszenie nie wyszło drugi raz, a na końcu pliki.
