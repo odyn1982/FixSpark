@@ -168,7 +168,7 @@
               <MenuItem Style="{StaticResource BarItem}" Header="{Binding ServiceMenu.Header}" HeaderStringFormat="{}{0} ▾" ItemsSource="{Binding ServiceMenu.Choices}" ItemContainerStyle="{StaticResource ActionChoice}" IsEnabled="{Binding CanChange}" />
               <MenuItem Style="{StaticResource BarItem}" Header="{Binding LabelMenu.Header}" HeaderStringFormat="{}{0} ▾" ItemsSource="{Binding LabelMenu.Choices}" ItemContainerStyle="{StaticResource ActionChoice}" IsEnabled="{Binding CanChange}" />
           </Menu>
-          <Button Margin="0,3,8,3" Content="Ed_ytuj zgłoszenie…" ToolTip="F2" Command="{Binding EditCommand}" />
+          <Button Margin="0,3,8,3" Content="Ed_ytuj…" AutomationProperties.Name="Edytuj zgłoszenie" ToolTip="F2" Command="{Binding EditCommand}" />
           <Button Margin="0,3,8,3" Content="_Dodaj odpowiedź…" Command="{Binding ReplyCommand}" Click="OnReply" />
           <Button Margin="0,3,8,3" Content="Gene_ruj prompt AI…" Command="{Binding PromptCommand}" />
           <Button Margin="0,3" Content="Otwórz na _GitHubie" ToolTip="Enter albo dwa kliknięcia" Command="{Binding OpenCommand}" />

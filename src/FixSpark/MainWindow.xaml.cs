@@ -29,6 +29,14 @@ public partial class MainWindow : Window
         Application.Current.SessionEnding += OnSessionEnding;
         Loaded += OnLoaded;
         Closed += OnClosed;
+        // Przycisk, który otworzył inne okno, był w tym czasie wyłączony, więc kursor nie ma do czego wrócić, a skróty by nie działały.
+        Activated += (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            if (IsActive && Keyboard.FocusedElement is null or MainWindow)
+            {
+                FocusSelected();
+            }
+        }, DispatcherPriority.Background);
     }
 
     protected override async void OnClosing(CancelEventArgs e)

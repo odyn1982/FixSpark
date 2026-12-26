@@ -144,6 +144,15 @@ public sealed class DataFolderTests : IDisposable
         Assert.Equal(new DataPlace(Old, null), DataFolder.Choose(Program, Old, step => throw new UnauthorizedAccessException(step)));
     }
 
+    /// <summary>Nowa osoba zaczęła w Program Files i nic nie zapisała. Notatka, że o tym wie, to nie dane.</summary>
+    [Fact]
+    public void Note_about_the_old_folder_is_not_data()
+    {
+        DataFolder.Choose(Program, Old, step => throw new UnauthorizedAccessException(step));
+        Assert.NotEmpty(Directory.GetFiles(Old));
+        Assert.Equal(new DataPlace(Data, null), DataFolder.Choose(Program, Old));
+    }
+
     /// <summary>Np. drugie konto Windows z własnymi danymi wersji 1.0: nic się nie miesza, ale widać, że czekają.</summary>
     [Fact]
     public async Task Data_in_both_places_are_never_merged()

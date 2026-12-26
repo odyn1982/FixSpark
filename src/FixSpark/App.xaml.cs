@@ -241,7 +241,7 @@ public partial class App : Application
             }
 
             if ((_place.Notice is not null || clock.Elapsed > TimeSpan.FromSeconds(10))
-                && !Retry("FixSpark nie może jeszcze zacząć", _place.Notice ?? "Drugi FixSpark właśnie przenosi dane. Poczekaj chwilę i spróbuj ponownie."))
+                && !Retry("Nie można jeszcze zacząć", _place.Notice ?? "Drugi FixSpark właśnie przenosi dane. Poczekaj chwilę i spróbuj ponownie."))
             {
                 return false;
             }

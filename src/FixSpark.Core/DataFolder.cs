@@ -21,6 +21,7 @@ public static class DataFolder
     internal const string Marker = "przeniesione.txt";
 
     private const string LockName = "fixspark.lock";
+    private const string ToldName = "bez-zapisu.txt";
     private const int MoveTries = 10;
 
     /// <param name="programFolder">Folder, w którym leży FixSpark.exe.</param>
@@ -82,7 +83,7 @@ public static class DataFolder
         // O braku prawa zapisu wystarczy powiedzieć raz. Inaczej jest, gdy obok programu są dane, których teraz nie widać.
         bool IsNewHere()
         {
-            var told = Path.Combine(old, "bez-zapisu.txt");
+            var told = Path.Combine(old, ToldName);
             try
             {
                 if (!HasData(data) && File.Exists(told) && File.ReadAllText(told) == programFolder)
@@ -153,12 +154,12 @@ public static class DataFolder
         }
     }
 
-    /// <summary>Czy jest tam coś oprócz blokady i resztek przerwanego zapisu.</summary>
+    /// <summary>Czy jest tam coś oprócz blokady, notatki o braku prawa zapisu i resztek przerwanego zapisu.</summary>
     internal static bool HasData(string folder)
     {
         try
         {
-            return Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any(path => Path.GetFileName(path) != LockName && !path.EndsWith(".tmp", StringComparison.Ordinal));
+            return Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any(path => Path.GetFileName(path) is not (LockName or ToldName) && !path.EndsWith(".tmp", StringComparison.Ordinal));
         }
         catch (UnauthorizedAccessException)
         {
@@ -195,7 +196,7 @@ public static class DataFolder
     {
         step("kopia folderu " + Path.GetFileName(from));
         Directory.CreateDirectory(to);
-        foreach (var file in Directory.GetFiles(from).Where(file => Path.GetFileName(file) is not (LockName or Marker)))
+        foreach (var file in Directory.GetFiles(from).Where(file => Path.GetFileName(file) is not (LockName or ToldName or Marker)))
         {
             step("kopia pliku " + Path.GetFileName(file));
             using var source = File.OpenRead(file);
