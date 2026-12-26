@@ -89,6 +89,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
 
     private int _change;
     private int _savedChange;
+    private string? _missingText;
 
     public ReportViewModel(
         AppSettings settings,
@@ -1062,18 +1063,26 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
 
     private bool IsComplete()
     {
+        if (WhatIsMissing() is not { } missing)
+        {
+            return true;
+        }
+
+        _missingText = missing;
+        Say(missing, isError: true);
+        return false;
+    }
+
+    /// <returns>Czego brakuje w zgłoszeniu; null, gdy jest kompletne.</returns>
+    private string? WhatIsMissing()
+    {
         var problems = ReportText.Problems(Report(null, null));
         if (Program is null)
         {
             problems = ["Wybierz program. Gdy lista jest pusta, dodaj go w Ustawieniach.", .. problems];
         }
 
-        if (problems.Count > 0)
-        {
-            Say(string.Join('\n', problems), isError: true);
-        }
-
-        return problems.Count == 0;
+        return problems.Count > 0 ? string.Join('\n', problems) : null;
     }
 
     /// <returns>Null, gdy nie da się odczytać dziennika; powód jest w oknie.</returns>
@@ -1163,6 +1172,16 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
         if (HasContent)
         {
             LastSent = null; // Powstaje następne zgłoszenie. Poprzednie, jeśli czeka, widać na liście.
+        }
+
+        if (_missingText is { } shown)
+        {
+            // „Wpisz opis.” znika, gdy opis już jest. Nowszej wiadomości to nie rusza.
+            _missingText = Message == shown ? WhatIsMissing() : null;
+            if (Message == shown)
+            {
+                Message = _missingText;
+            }
         }
 
         if (DraftSaving.IsCompleted)

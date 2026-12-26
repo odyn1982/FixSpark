@@ -420,6 +420,23 @@ public sealed class ReportViewModelTests
     }
 
     [Fact]
+    public async Task Missing_part_message_goes_away_once_it_is_typed()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+        (report.Title, report.Description) = ("", "");
+        await report.SendCommand.ExecuteAsync(null);
+
+        report.Description = "opis";
+        Assert.DoesNotContain("Wpisz opis", report.Message);
+        Assert.Contains("Wpisz tytuł", report.Message);
+
+        report.Title = "tytuł";
+        Assert.Null(report.Message);
+    }
+
+    [Fact]
     public async Task Sending_puts_the_report_in_the_queue_first()
     {
         using var desk = new Desk(Desk.Program());
