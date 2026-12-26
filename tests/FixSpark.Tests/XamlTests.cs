@@ -414,7 +414,7 @@ public sealed partial class XamlTests
 
     [Theory]
     [InlineData("F5", null, "{Binding RefreshCommand}")]
-    [InlineData("F5", "Ctrl", "{Binding RefreshAllCommand}")]
+    [InlineData("F5", "Ctrl", "{Binding RefreshCommand}")]
     [InlineData("N", "Ctrl", "{Binding NewReportCommand}")]
     [InlineData("Return", null, "{Binding OpenCommand}")]
     public void Main_window_works_from_the_keyboard(string key, string? modifiers, string command)

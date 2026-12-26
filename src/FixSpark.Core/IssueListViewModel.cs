@@ -25,6 +25,12 @@ public sealed partial class IssueListViewModel : ObservableObject
     private const int MaxLoads = 4;
     private const int MaxNumbers = 40;
 
+    // O tyle brakujących zgłoszeń FixSpark pyta po numerze przy jednym odświeżeniu.
+    private const int MaxChecks = 10;
+
+    // Do tylu zgłoszeń w repozytorium całość to najwyżej 3 strony, więc nie ma na czym oszczędzać.
+    private const int MaxWhole = 300;
+
     private static readonly TimeSpan RefreshEvery = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan CloseWait = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(1);
@@ -32,8 +38,8 @@ public sealed partial class IssueListViewModel : ObservableObject
     // Zmiany z ostatnich minut GitHub może pokazać na liście z opóźnieniem.
     private static readonly TimeSpan Overlap = TimeSpan.FromMinutes(5);
 
-    // Samo pobieranie zmian nie mówi o zgłoszeniach usuniętych i przeniesionych.
-    private static readonly TimeSpan WholeEvery = TimeSpan.FromHours(24);
+    // Samo pobieranie zmian nie mówi o zgłoszeniach usuniętych i przeniesionych, więc przy długiej liście całość wczytuje się co jakiś czas.
+    private static readonly TimeSpan WholeEvery = TimeSpan.FromHours(1);
 
     // Zaraz po wysłaniu GitHub może jeszcze nie znać zgłoszenia nawet po numerze.
     private static readonly TimeSpan[] SentPauses = [TimeSpan.Zero, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(8)];
@@ -278,7 +284,7 @@ public sealed partial class IssueListViewModel : ObservableObject
             _dialogs.ShowSettings();
         }
 
-        await RefreshAsync();
+        await RefreshAsync(whole: true);
     }
 
     /// <summary>Odświeża co 5 minut, aż do przerwania.</summary>
@@ -298,8 +304,8 @@ public sealed partial class IssueListViewModel : ObservableObject
         }
     }
 
-    /// <summary>Wczytuje zmiany z GitHuba. W czasie wczytywania ustawia się w kolejce, bo trwające mogło już ominąć nową zmianę.</summary>
-    /// <param name="whole">Wszystko od nowa, więc znikają też zgłoszenia usunięte i przeniesione na GitHubie.</param>
+    /// <summary>Wczytuje listę z GitHuba. W czasie wczytywania ustawia się w kolejce, bo trwające mogło już ominąć nową zmianę.</summary>
+    /// <param name="whole">Koniecznie wszystko, więc znikają też zgłoszenia usunięte i przeniesione na GitHubie. Bez tego długa lista pobiera tylko zmiany.</param>
     internal Task RefreshAsync(bool whole = false)
     {
         if (_refreshing.IsCompleted && _nextRefresh is null)
@@ -466,11 +472,7 @@ public sealed partial class IssueListViewModel : ObservableObject
     // ---- Wczytywanie ----
 
     [RelayCommand]
-    private Task RefreshAsync() => RefreshAsync(whole: false);
-
-    /// <summary>Wczytuje wszystko od nowa.</summary>
-    [RelayCommand]
-    private Task RefreshAllAsync() => RefreshAsync(whole: true);
+    private Task RefreshAsync() => RefreshAsync(whole: true);
 
     /// <summary>Repozytoria wczytują się obok siebie, więc jedno niedostępne nie zatrzymuje pozostałych.</summary>
     private async Task LoadAllAsync(bool whole)
@@ -511,12 +513,12 @@ public sealed partial class IssueListViewModel : ObservableObject
             try
             {
                 _loaded.TryGetValue(programs.Key, out var known);
-                var since = whole || known is not { IsLoaded: true } || known.LoadedAt - known.FullAt > WholeEvery ? (DateTimeOffset?)null : known.LoadedAt - Overlap;
+                var since = whole || known is not { IsLoaded: true } || known.Rows.Count <= MaxWhole || known.LoadedAt - known.FullAt > WholeEvery ? (DateTimeOffset?)null : known.LoadedAt - Overlap;
                 var started = _change;
-                var batch = await Task.Run(() => LoadWithAnyTokenAsync([.. programs], since));
+                var (batch, program) = await Task.Run(() => LoadWithAnyTokenAsync([.. programs], since));
                 if (ReferenceEquals(config.Programs, _settings.Current.Programs) || Repositories(_settings.Current).Any(group => IssueItem.IsSame(group.Key, programs.Key)))
                 {
-                    var kept = since is null ? await FindUnlistedAsync(programs.Key, batch) : [];
+                    var kept = since is null ? await FindMissingAsync(programs.Key, program, batch) : [];
                     Apply(programs.Key, batch, kept, since is null, started);
                 }
 
@@ -541,14 +543,14 @@ public sealed partial class IssueListViewModel : ObservableObject
     }
 
     /// <summary>Kilka programów może mieć to samo repozytorium; wystarczy, że jeden token działa.</summary>
-    private async Task<IssueBatch> LoadWithAnyTokenAsync(IReadOnlyList<ProgramProfile> programs, DateTimeOffset? since)
+    private async Task<(IssueBatch Batch, ProgramProfile Program)> LoadWithAnyTokenAsync(IReadOnlyList<ProgramProfile> programs, DateTimeOffset? since)
     {
         var candidates = programs.OrderByDescending(program => !string.IsNullOrWhiteSpace(program.IssuesToken)).DistinctBy(program => program.IssuesToken?.Trim()).ToList();
         for (var i = 0; ; i++)
         {
             try
             {
-                return await _issues.LoadAsync(candidates[i], since, _stop.Token).ConfigureAwait(false);
+                return (await _issues.LoadAsync(candidates[i], since, _stop.Token).ConfigureAwait(false), candidates[i]);
             }
             catch (GitHubException ex) when (i < candidates.Count - 1
                 && ex.Status is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound)
@@ -558,29 +560,39 @@ public sealed partial class IssueListViewModel : ObservableObject
         }
     }
 
-    /// <summary>Pyta po numerze o zgłoszenia wysłane stąd, których GitHub nie ma jeszcze na liście.</summary>
+    /// <summary>
+    /// Pyta po numerze o zgłoszenia, których nie ma na pełnej liście z GitHuba. Lista bywa spóźniona przy nowych i może przyjść niepełna,
+    /// więc sam brak na niej to jeszcze nie usunięcie.
+    /// </summary>
+    /// <param name="program">Ten, którego token wczytał listę.</param>
     /// <returns>Te, które mają zostać: istnieją albo nie udało się sprawdzić.</returns>
-    private async Task<IReadOnlyList<IssueData>> FindUnlistedAsync(string repository, IssueBatch batch)
+    private async Task<IReadOnlyList<IssueData>> FindMissingAsync(string repository, ProgramProfile program, IssueBatch batch)
     {
         var listed = batch.Issues.Select(issue => issue.Number).ToHashSet();
+        var missing = _loaded.GetValueOrDefault(repository)?.Rows.Values.Select(row => row.Data).Where(issue => !listed.Contains(issue.Number))
+            .OrderByDescending(issue => issue.Number).ToList() ?? [];
         var kept = new List<IssueData>();
-        foreach (var row in _loaded.GetValueOrDefault(repository)?.Rows.Values.Where(row => row.IsUnlisted && !listed.Contains(row.Data.Number)).ToList() ?? [])
+        foreach (var issue in missing.Take(MaxChecks))
         {
-            var issue = row.Issue;
             try
             {
-                kept.Add(await Task.Run(() => _issues.FreshAsync(issue, _stop.Token)));
+                var fresh = await Task.Run(() => _issues.FindAsync(program, issue.Number, _stop.Token));
+                if (IssueItem.IsSame(fresh.Url, issue.Url))
+                {
+                    kept.Add(fresh);
+                }
             }
             catch (GitHubException ex)
             {
-                if (!ex.IsMoved && ex.Status is not (System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Gone))
+                if (!ex.IsGone)
                 {
-                    kept.Add(row.Data);
+                    kept.Add(issue);
                 }
             }
         }
 
-        return kept;
+        // Gdy choć jedno istnieje, lista jest niepełna i nic nie mówi o pozostałych; sprawdzą je następne odświeżenia.
+        return kept.Count == 0 ? kept : [.. kept, .. missing.Skip(MaxChecks)];
     }
 
     /// <param name="kept">Zgłoszenia, których nie ma w <paramref name="batch"/>, a mają zostać.</param>
@@ -588,11 +600,6 @@ public sealed partial class IssueListViewModel : ObservableObject
     private void Apply(string repository, IssueBatch batch, IReadOnlyList<IssueData> kept, bool whole, long started)
     {
         var loaded = LoadedFor(repository);
-        foreach (var listed in batch.Issues.Where(issue => loaded.Rows.ContainsKey(issue.Number)))
-        {
-            loaded.Rows[listed.Number].IsUnlisted = false;
-        }
-
         foreach (var issue in batch.Issues.Concat(kept))
         {
             if (!loaded.Rows.TryGetValue(issue.Number, out var row))
@@ -607,10 +614,23 @@ public sealed partial class IssueListViewModel : ObservableObject
 
         if (whole)
         {
+            var gone = new HashSet<IssueRow>();
             var present = batch.Issues.Concat(kept).Select(issue => issue.Number).ToHashSet();
             foreach (var row in loaded.Rows.Values.Where(row => row.Change <= started && !present.Contains(row.Data.Number)).ToList())
             {
                 loaded.Rows.Remove(row.Data.Number);
+                gone.Add(row);
+            }
+
+            // Tekst ma zostać, choć nie ma go już dokąd wysłać.
+            var lost = Unsent().Where(details => gone.Contains(details.Row)).Select(details => details.Row.Number).ToList();
+            if (lost.Count > 0)
+            {
+                Say($"Zgłoszenia {string.Join(", ", lost)} nie ma już na GitHubie, a odpowiedź nie jest wysłana. Tekst jest w szczegółach, gdy nic nie jest zaznaczone na liście. Skopiuj go albo usuń przyciskiem „Anuluj”.", isError: true);
+                if (Details is not { HasReply: true })
+                {
+                    SetSelection([]);
+                }
             }
         }
 
@@ -758,7 +778,6 @@ public sealed partial class IssueListViewModel : ObservableObject
         if (!loaded.Rows.TryGetValue(issue.Number, out var row))
         {
             row = loaded.Rows[issue.Number] = NewRow(issue);
-            row.IsUnlisted = true;
             row.Change = ++_change;
         }
 
@@ -906,6 +925,11 @@ public sealed partial class IssueListViewModel : ObservableObject
         SetFilterValues();
         ReadFilter();
         Show();
+        if (!HasSelection && Details is not { HasReply: true })
+        {
+            ShowDetails();
+        }
+
         Details?.Refresh();
         ShowMenus();
     }
@@ -1037,6 +1061,12 @@ public sealed partial class IssueListViewModel : ObservableObject
     private void ShowDetails()
     {
         var row = SelectedRows is [var only] ? only : null;
+        if (row is null && Details is not { HasReply: true })
+        {
+            // Zaczęta odpowiedź do zgłoszenia, którego nie da się już zaznaczyć.
+            row = _replies.Find(details => details.HasReply && !AllRows().Contains(details.Row))?.Row;
+        }
+
         if (Details?.Row == row)
         {
             return;
@@ -1054,7 +1084,7 @@ public sealed partial class IssueListViewModel : ObservableObject
 
         Details = row is null ? null
             : _replies.Find(details => details.Row == row)
-                ?? new IssueDetailsViewModel(row, _issues, _clipboard, _dialogs, _picture, _time, (comments, message) => OnReplied(row, comments, message), OnReplyFailed);
+                ?? new IssueDetailsViewModel(row, _issues, _clipboard, _dialogs, _picture, _time, (comments, message) => OnReplied(row, comments, message), OnReplyFailed, () => _ = RefreshAsync(whole: true));
         if (Details is { } details)
         {
             details.Refresh();
@@ -1072,9 +1102,9 @@ public sealed partial class IssueListViewModel : ObservableObject
     }
 
     /// <summary>Gdy osoba patrzy już na inne zgłoszenie, powód spod pola odpowiedzi nie jest widoczny.</summary>
-    private void OnReplyFailed(IssueDetailsViewModel details, string problem, bool isMoved)
+    private void OnReplyFailed(IssueDetailsViewModel details, string problem, bool isGone)
     {
-        if (isMoved)
+        if (isGone)
         {
             _ = RefreshAsync(whole: true);
         }
@@ -1209,6 +1239,12 @@ public sealed partial class IssueListViewModel : ObservableObject
             Say("Przerwane. Prompt nie jest złożony.");
             return;
         }
+        catch (GitHubException ex)
+        {
+            Say($"Prompt nie jest złożony. {ex.Message}", isError: true);
+            _ = RefreshAsync(whole: true);
+            return;
+        }
         finally
         {
             (_preparing, IsPreparing) = (null, false);
@@ -1224,9 +1260,22 @@ public sealed partial class IssueListViewModel : ObservableObject
         var (count, next) = (issues.Count(issue => issue.Comments > 0), 0);
         var missing = new List<int>();
         var reason = "";
+        var isOnline = true;
         foreach (var issue in issues)
         {
             IReadOnlyList<string> comments = [];
+            if (issue.Comments == 0 && isOnline)
+            {
+                try
+                {
+                    await Task.Run(() => _issues.FreshAsync(issue, cancellationToken));
+                }
+                catch (GitHubException ex) when (!ex.IsGone)
+                {
+                    isOnline = false; // Prompt da się złożyć z tego, co jest na liście.
+                }
+            }
+
             if (issue.Comments > 0)
             {
                 Say(count == 1 ? "Pobieram odpowiedzi…" : $"Pobieram odpowiedzi… {++next} z {count}");
@@ -1235,7 +1284,7 @@ public sealed partial class IssueListViewModel : ObservableObject
                     var loaded = await Task.Run(() => _issues.CommentsAsync(issue, cancellationToken));
                     comments = [.. loaded.Select(comment => $"{comment.Author} ({Dates.Full(comment.CreatedAt, _time.LocalTimeZone)}):\n{comment.Body}")];
                 }
-                catch (GitHubException ex)
+                catch (GitHubException ex) when (!ex.IsGone)
                 {
                     missing.Add(issue.Number);
                     reason = ex.Message;
@@ -1285,7 +1334,7 @@ public sealed partial class IssueListViewModel : ObservableObject
         IsChanging = true;
         _stopsChanging = false;
         var (done, touched, failures) = (new List<IssueRow>(), new List<IssueRow>(), new List<string>());
-        var (next, isMoved) = (0, false);
+        var (next, isGone) = (0, false);
         try
         {
             for (; next < rows.Count && !_stopsChanging; next++)
@@ -1301,7 +1350,7 @@ public sealed partial class IssueListViewModel : ObservableObject
                 }
                 catch (IssueChangeException ex)
                 {
-                    isMoved |= ex.IsMoved;
+                    isGone |= ex.IsGone;
                     failures.Add($"{row.Number}{(isOneProgram ? "" : $" ({row.Program})")}: {ex.Message}");
                     if (ex.Current is { } current)
                     {
@@ -1349,7 +1398,7 @@ public sealed partial class IssueListViewModel : ObservableObject
         }
 
         Say(string.Join('\n', lines), isError: failures.Count > 0);
-        if (isMoved)
+        if (isGone)
         {
             _ = RefreshAsync(whole: true);
         }

@@ -43,9 +43,6 @@ public sealed class IssueRow : ObservableObject
     /// <summary>Numer ostatniej zmiany zrobionej w tym programie; wczytywanie zaczęte wcześniej jej nie cofa.</summary>
     internal long Change { get; set; }
 
-    /// <summary>Wysłane stąd przed chwilą i GitHub nie pokazał go jeszcze na liście. To nie znaczy, że go nie ma.</summary>
-    internal bool IsUnlisted { get; set; }
-
     internal void Update(IssueData data, AppConfig config, DateTimeOffset now, TimeZoneInfo zone)
     {
         var updated = Dates.Near(data.UpdatedAt, now, zone);

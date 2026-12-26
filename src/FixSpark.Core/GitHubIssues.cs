@@ -44,8 +44,8 @@ public sealed class PublicRepositoryException(string message, PublicPart part) :
 /// <param name="current">Zgłoszenie takie, jakie jest teraz na GitHubie; null, gdy nie wiadomo.</param>
 public sealed class IssueChangeException(string message, IssueData? current) : Exception(message)
 {
-    /// <inheritdoc cref="GitHubException.IsMoved"/>
-    public bool IsMoved { get; init; }
+    /// <inheritdoc cref="GitHubException.IsGone"/>
+    public bool IsGone { get; init; }
 
     public IssueData? Current { get; } = current;
 }
@@ -514,7 +514,7 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
 
     /// <summary>Odmowa przy jednym zgłoszeniu.</summary>
     private static GitHubException Refused(GitHubReply reply, RepositoryAccess repository) => reply.Status is HttpStatusCode.NotFound or HttpStatusCode.Gone
-        ? new GitHubException("Zgłoszenia nie ma już na GitHubie albo token go nie widzi.", reply.Status)
+        ? new GitHubException("Zgłoszenie zostało usunięte na GitHubie albo token go już nie widzi.", reply.Status) { IsGone = true }
         : GitHubClient.Refused(reply, repository, GitHubClient.IssuesPermission);
 
     /// <summary>Czy po tym błędzie zapis mógł się jednak udać: odpowiedzi nie było, zawiódł serwer, minął jego czas (408) albo potwierdził co innego.</summary>
@@ -531,7 +531,7 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
 
         return string.Equals(fresh.Url, issue.Url, StringComparison.OrdinalIgnoreCase)
             ? fresh
-            : throw new GitHubException("Zgłoszenie ma na GitHubie inny adres, np. zostało przeniesione. FixSpark wczytuje listę od nowa.") { IsMoved = true };
+            : throw new GitHubException("Zgłoszenie ma na GitHubie inny adres, np. zostało przeniesione. FixSpark wczytuje listę od nowa.") { IsGone = true };
     }
 
     /// <summary>Czyta zgłoszenie na nowo, żeby zmienić tylko to, co trzeba, i wykonuje zmianę.</summary>
@@ -551,7 +551,7 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
             var message = change is { IsUnknown: true } ? $"Nie wiadomo, czy GitHub zapisał zmianę. {ex.Message} Odśwież listę, żeby to sprawdzić."
                 : change is { HasWritten: true } ? $"Zmiana zapisała się tylko częściowo. {ex.Message}"
                 : ex.Message;
-            throw new IssueChangeException(message, change?.Issue) { IsMoved = ex.IsMoved };
+            throw new IssueChangeException(message, change?.Issue) { IsGone = ex.IsGone };
         }
     }
 

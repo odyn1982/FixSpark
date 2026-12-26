@@ -12,8 +12,8 @@ public sealed class GitHubException(string message, HttpStatusCode? status = nul
 {
     public HttpStatusCode? Status { get; } = status;
 
-    /// <summary>Zgłoszenie ma już inny adres, np. po zmianie nazwy repozytorium, więc listę trzeba wczytać od nowa.</summary>
-    public bool IsMoved { get; init; }
+    /// <summary>Pod tym adresem nie ma już zgłoszenia: usunięte, przeniesione albo repozytorium ma nową nazwę. Listę trzeba wczytać od nowa.</summary>
+    public bool IsGone { get; init; }
 }
 
 /// <summary>Wynik „Sprawdź połączenie”.</summary>

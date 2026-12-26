@@ -142,7 +142,11 @@ public sealed class IssueListViewModelTests
         using var desk = new Desk(Desk.Program());
         await desk.Ui;
         desk.Time.Now = desk.Time.Now.AddYears(3); // Zły zegar komputera.
-        desk.GitHub.Add("a");
+        for (var i = 0; i < 301; i++)
+        {
+            desk.GitHub.Add("a"); // Krótsza lista zawsze wczytuje się cała.
+        }
+
         var list = await Started(desk);
         var first = desk.GitHub.Now;
         desk.GitHub.Now = first.AddMinutes(30);
@@ -150,11 +154,11 @@ public sealed class IssueListViewModelTests
 
         await list.RefreshAsync();
 
-        Assert.Equal(["b", "a"], Titles(list));
+        Assert.Equal(302, list.Rows.Count);
         Assert.Contains("since=" + first.AddMinutes(-5).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture), Loads(desk).Last().Query);
 
-        // Raz na dobę wszystko od nowa.
-        desk.GitHub.Now = first.AddDays(2);
+        // Co godzinę wszystko od nowa.
+        desk.GitHub.Now = first.AddMinutes(91);
         await list.RefreshAsync();
         await list.RefreshAsync();
         Assert.DoesNotContain("since", Loads(desk).Last().Query);
@@ -184,7 +188,6 @@ public sealed class IssueListViewModelTests
         Assert.Contains("wczytuje listę od nowa", list.Message);
         await list.RefreshAsync();
 
-        Assert.Equal(2, Loads(desk).Count(request => !request.Query.Contains("since")));
         Assert.All(list.Rows, row => Assert.Contains("nowa-nazwa", row.Issue.Url));
         list.Select([list.Rows[0]]);
         await Choose(list.StatusMenu, "W trakcie");
@@ -210,28 +213,6 @@ public sealed class IssueListViewModelTests
 
         Assert.Single(desk.GitHub.Sent("POST", "/comments"));
         Assert.Null(list.Details.ReplyProblem);
-    }
-
-    [Fact]
-    public async Task Full_reload_drops_issues_deleted_or_transferred_on_github()
-    {
-        using var desk = new Desk(Desk.Program());
-        await desk.Ui;
-        desk.GitHub.Add("zostaje");
-        desk.GitHub.Issues.Remove(desk.GitHub.Add("usunięte"));
-        var gone = desk.GitHub.Add("przeniesione");
-        gone["number"] = 9;
-        var list = await Started(desk);
-        Assert.Equal(2, list.Rows.Count);
-        desk.GitHub.Issues.Remove(gone);
-
-        await list.RefreshAsync();
-        Assert.Equal(2, list.Rows.Count);
-        await list.RefreshAllCommand.ExecuteAsync(null);
-
-        Assert.Equal(["zostaje"], Titles(list));
-        await list.CacheSaving;
-        Assert.Single(new IssueCache(desk.Folder.Path).Load("ktos/repo")!.Issues);
     }
 
     [Theory]

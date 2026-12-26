@@ -60,23 +60,25 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
     private readonly TimeProvider _time;
     private readonly Action<IReadOnlyList<IssueComment>, string> _replied;
     private readonly Action<IssueDetailsViewModel, string, bool> _failed;
+    private readonly Action _gone;
     private readonly AttachmentIntake _files;
     private readonly List<Attempt> _attempts = [];
     private CancellationTokenSource _loading = new();
     private string _replyId = NewId();
 
-    /// <summary>Zgłoszenie ma na GitHubie inny adres, zobacz <see cref="GitHubException.IsMoved"/>.</summary>
-    private bool _isMoved;
+    /// <summary>Nie ma już tego zgłoszenia, zobacz <see cref="GitHubException.IsGone"/>.</summary>
+    private bool _isGone;
 
     /// <param name="replied">Odpowiedzi, które są już na GitHubie, i komunikat dla osoby.</param>
     /// <param name="failed">Powód, dla którego odpowiedź nie wyszła. Te szczegóły mogą już nie być w oknie.</param>
+    /// <param name="gone">Przy wczytywaniu odpowiedzi okazało się, że zgłoszenia już nie ma.</param>
     internal IssueDetailsViewModel(
         IssueRow row, GitHubIssues issues, IClipboardFiles clipboard, IDialogs dialogs, Func<byte[], object?> picture, TimeProvider time, Action<IReadOnlyList<IssueComment>, string> replied,
-        Action<IssueDetailsViewModel, string, bool> failed)
+        Action<IssueDetailsViewModel, string, bool> failed, Action gone)
     {
         Row = row;
         Issue = row.Issue;
-        (_issues, _clipboard, _dialogs, _picture, _time, _replied, _failed) = (issues, clipboard, dialogs, picture, time, replied, failed);
+        (_issues, _clipboard, _dialogs, _picture, _time, _replied, _failed, _gone) = (issues, clipboard, dialogs, picture, time, replied, failed, gone);
         _files = new AttachmentIntake(ReplyFiles, OnFilesAdded);
         Blocks = [];
         Show();
@@ -212,6 +214,10 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
         catch (GitHubException ex)
         {
             CommentsNote = $"Nie udało się wczytać odpowiedzi. {ex.Message}";
+            if (ex.IsGone)
+            {
+                _gone();
+            }
         }
         catch (OperationCanceledException)
         {
@@ -305,7 +311,7 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
     {
         IsSending = true;
         ReplyProblem = null;
-        _isMoved = false;
+        _isGone = false;
         try
         {
             // Plik, który się jeszcze czyta, ma wyjść razem z tekstem. Gdy się nie uda, powód jest już pod polem.
@@ -320,7 +326,7 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
             IsSending = false;
             if (ReplyProblem is { } problem)
             {
-                _failed(this, problem, _isMoved);
+                _failed(this, problem, _isGone);
             }
         }
     }
@@ -396,12 +402,12 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
         }
         catch (Exception ex) when (_attempts.Count > 0 && ex is (GitHubException or IOException or UnauthorizedAccessException))
         {
-            _isMoved = ex is GitHubException { IsMoved: true };
+            _isGone = ex is GitHubException { IsGone: true };
             SayUncertain(ex.Message);
         }
         catch (Exception ex) when (ex is GitHubException or IOException or UnauthorizedAccessException)
         {
-            _isMoved = ex is GitHubException { IsMoved: true };
+            _isGone = ex is GitHubException { IsGone: true };
             ReplyProblem = $"Odpowiedź nie jest wysłana. {ex.Message} Tekst został, możesz spróbować jeszcze raz.";
         }
 

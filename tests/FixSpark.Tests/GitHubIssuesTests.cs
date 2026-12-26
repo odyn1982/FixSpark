@@ -522,12 +522,12 @@ public sealed class GitHubIssuesTests
         var issue = await Only();
         _gitHub.Before = request => request.Path.Contains("/issues/1", StringComparison.Ordinal) ? FakeGitHub.Reply(status, "x") : null;
 
-        Assert.Contains("Zgłoszenia nie ma już", (await Assert.ThrowsAsync<GitHubException>(() => Issues.CommentsAsync(issue, default))).Message);
-        Assert.Contains("Zgłoszenia nie ma już", (await Assert.ThrowsAsync<GitHubException>(() => Issues.AddCommentAsync(issue, "Tekst", [], default))).Message);
+        Assert.Contains("usunięte na GitHubie", (await Assert.ThrowsAsync<GitHubException>(() => Issues.CommentsAsync(issue, default))).Message);
+        Assert.Contains("usunięte na GitHubie", (await Assert.ThrowsAsync<GitHubException>(() => Issues.AddCommentAsync(issue, "Tekst", [], default))).Message);
 
         // Zniknęło dopiero po sprawdzeniu.
         _gitHub.Before = request => request.Method == "POST" ? FakeGitHub.Reply(status, "x") : null;
-        Assert.Contains("Zgłoszenia nie ma już", (await Assert.ThrowsAsync<GitHubException>(() => Issues.AddCommentAsync(issue, "Tekst", [], default))).Message);
+        Assert.Contains("usunięte na GitHubie", (await Assert.ThrowsAsync<GitHubException>(() => Issues.AddCommentAsync(issue, "Tekst", [], default))).Message);
     }
 
     [Fact]

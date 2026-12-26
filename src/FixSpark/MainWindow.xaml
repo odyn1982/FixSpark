@@ -18,7 +18,7 @@
         WindowStartupLocation="CenterScreen">
   <Window.InputBindings>
     <KeyBinding Key="F5" Command="{Binding RefreshCommand}" />
-    <KeyBinding Key="F5" Modifiers="Ctrl" Command="{Binding RefreshAllCommand}" />
+    <KeyBinding Key="F5" Modifiers="Ctrl" Command="{Binding RefreshCommand}" />
     <KeyBinding Key="N" Modifiers="Ctrl" Command="{Binding NewReportCommand}" />
   </Window.InputBindings>
   <Window.Resources>
@@ -133,7 +133,7 @@
         <Button DockPanel.Dock="Right" VerticalAlignment="Center" Content="_Ustawienia" Command="{Binding ShowSettingsCommand}" />
         <Image Width="32" Height="32" Source="Assets/fixspark-96.png" RenderOptions.BitmapScalingMode="HighQuality" />
         <Button Margin="14,0,8,0" VerticalAlignment="Center" Content="+ _Nowe zgłoszenie" FontWeight="SemiBold" ToolTip="Ctrl+N" Command="{Binding NewReportCommand}" />
-        <Button VerticalAlignment="Center" Content="_Odśwież" ToolTip="F5: tylko zmiany. Ctrl+F5: wszystko od nowa" Command="{Binding RefreshCommand}" />
+        <Button VerticalAlignment="Center" Content="_Odśwież" ToolTip="F5: wczytaj listę z GitHuba. Usunięte tam zgłoszenia znikną" Command="{Binding RefreshCommand}" />
         <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource OnAccentBrush}" Text="Wczytuję…" Visibility="{Binding IsLoading, Converter={StaticResource Shown}}" />
       </DockPanel>
     </Border>

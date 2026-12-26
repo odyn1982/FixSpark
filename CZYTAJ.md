@@ -68,7 +68,7 @@ Główne okno pokazuje zgłoszenia ze wszystkich programów, także te dodane wp
 - Filtry są nad listą. W każdym można wybrać kilka wartości. „Wyczyść filtry” pokazuje znowu wszystko.
 - Status, model AI, rodzaj, „Dotyczy”, serwis i etykiety zmieniasz na dole okna albo pod prawym przyciskiem myszy, także dla kilku zaznaczonych zgłoszeń.
 - „Dodaj odpowiedź…” dopisuje komentarz na GitHubie, także ze zdjęciami. Niewysłana odpowiedź nie ma szkicu, więc FixSpark wstrzymuje wtedy zamykanie Windows.
-- Lista odświeża się co 5 minut. Bez internetu widać ostatnio pobraną.
+- Lista odświeża się przy uruchomieniu, co 5 minut i po „Odśwież” (F5). Zgłoszenia usunięte na GitHubie z niej znikają. Bez internetu widać ostatnio pobraną.
 
 ## Prompt AI
 
