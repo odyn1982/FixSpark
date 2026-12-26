@@ -46,6 +46,39 @@ public sealed class IssueListViewModelTests
     }
 
     [Fact]
+    public async Task Height_of_the_details_survives_a_restart()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var list = await Started(desk);
+        Assert.Equal(AppConfig.DefaultDetailsShare, list.DetailsShare);
+
+        list.DetailsShare = 0.7;
+        Assert.True(await list.CloseAsync());
+
+        Assert.Equal(0.7, new AppSettings(desk.Store).Current.DetailsShare);
+        Assert.Equal(0.7, (await Started(desk)).DetailsShare);
+    }
+
+    /// <summary>Plik mógł zmienić ktoś ręcznie; lista ani szczegóły nie mogą przez to zniknąć.</summary>
+    [Theory]
+    [InlineData(-3.0, 0.1)]
+    [InlineData(1.0, 0.9)]
+    [InlineData(null, AppConfig.DefaultDetailsShare)]
+    public void Height_of_the_details_from_the_file_is_always_usable(double? saved, double expected)
+    {
+        using var folder = new TempFolder();
+        var store = new ConfigStore(folder.Path, new FakeSecretBox());
+        store.Save(AppConfig.Default);
+        var path = folder.File("ustawienia.json");
+        var json = JsonNode.Parse(File.ReadAllText(path))!;
+        json["DetailsShare"] = saved;
+        File.WriteAllText(path, json.ToJsonString());
+
+        Assert.Equal(expected, store.Load().DetailsShare);
+    }
+
+    [Fact]
     public void Damaged_filter_does_not_spoil_the_settings()
     {
         using var folder = new TempFolder();

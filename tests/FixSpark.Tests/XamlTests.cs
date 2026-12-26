@@ -357,6 +357,24 @@ public sealed partial class XamlTests
         Assert.DoesNotContain(list.Descendants(), e => e.Name.LocalName == "ListView.ItemsPanel" || e.Name.LocalName == "GroupStyle");
     }
 
+    /// <summary>GridSplitter szuka rzędów w swoim rodzicu, więc w innym panelu nie robi nic i nie zgłasza błędu.</summary>
+    [Fact]
+    public void Splitter_can_move_the_rows()
+    {
+        var splitters = WindowNames().SelectMany(name => Load(name).Descendants(Ui + "GridSplitter")).ToList();
+        Assert.NotEmpty(splitters);
+        Assert.All(splitters, splitter =>
+        {
+            Assert.Equal(Ui + "Grid", splitter.Parent!.Name);
+            Assert.NotNull(splitter.Attribute("AutomationProperties.Name"));
+
+            // Napisy w tym samym rzędzie zabierałyby mysz, więc pasek działałby tylko obok nich.
+            var others = splitter.Parent!.Elements().Where(e => e != splitter && (string?)e.Attribute("Grid.Row") == (string?)splitter.Attribute("Grid.Row"));
+            Assert.All(others, other => Assert.Equal("False", (string?)other.Attribute("IsHitTestVisible")));
+        });
+        Assert.Contains(Load("Theme").Elements(Ui + "Style"), style => (string?)style.Attribute("TargetType") == "GridSplitter");
+    }
+
     [Fact]
     public void Every_bar_action_is_in_the_right_click_menu()
     {

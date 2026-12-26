@@ -374,10 +374,11 @@
         <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20,24,20,0" Style="{StaticResource Hint}" Text="{Binding EmptyText}" Visibility="{Binding EmptyText, Converter={StaticResource Shown}}" IsHitTestVisible="False" />
       </Grid>
 
-      <DockPanel Grid.Row="2" Margin="0,2">
-        <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" Style="{StaticResource Hint}" Text="{Binding Note}" />
-        <TextBlock DockPanel.Dock="Right" FontWeight="SemiBold" Text="{Binding SelectionText}" />
-        <GridSplitter Height="8" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="Transparent" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" FocusVisualStyle="{StaticResource FocusFrame}" AutomationProperties.Name="Zmień wysokość listy i szczegółów" ToolTip="Przeciągnij, żeby zmienić wysokość" />
+      <!-- Pasek musi leżeć wprost w tej siatce. Napisy przepuszczają mysz, żeby działał też pod nimi. -->
+      <GridSplitter x:Name="Splitter" Grid.Row="2" MinHeight="22" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" DragCompleted="OnSplitterMoved" KeyUp="OnSplitterKeyUp" AutomationProperties.Name="Zmień wysokość listy i szczegółów" ToolTip="Przeciągnij albo użyj strzałek w górę i w dół" />
+      <DockPanel Grid.Row="2" Margin="0,2" IsHitTestVisible="False">
+        <TextBlock DockPanel.Dock="Left" FontWeight="SemiBold" Text="{Binding SelectionText}" />
+        <TextBlock HorizontalAlignment="Right" Style="{StaticResource Hint}" Text="{Binding Note}" />
       </DockPanel>
 
       <Border Grid.Row="3" Style="{StaticResource Card}" Padding="0">

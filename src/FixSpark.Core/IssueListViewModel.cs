@@ -66,6 +66,7 @@ public sealed partial class IssueListViewModel : ObservableObject
     private bool _isClosing;
     private Task _changing = Task.CompletedTask;
     private long _change;
+    private double _detailsShare;
 
     public IssueListViewModel(
         AppSettings settings, GitHubIssues issues, IssueCache cache, SendingViewModel sending, IClipboardFiles clipboard, IClipboardText clipboardText,
@@ -85,6 +86,7 @@ public sealed partial class IssueListViewModel : ObservableObject
         _isRestoring = true; // Otwarcie okna to nie zmiana filtrów, więc nie ma czego zapisywać.
         SelectedSort = SortChoices[0];
         Headers = MakeHeaders();
+        _detailsShare = settings.Current.DetailsShare;
         Restore(settings.Current.Filter ?? new IssueFilter());
         settings.Changed += OnSettingsChanged;
         sending.Items.CollectionChanged += OnSendingChanged;
@@ -181,6 +183,19 @@ public sealed partial class IssueListViewModel : ObservableObject
     {
         get => _filter.Tab == IssueTab.Closed;
         set => SetTab(value, IssueTab.Closed);
+    }
+
+    /// <summary>Podział wysokości okna; zobacz <see cref="AppConfig.DetailsShare"/>.</summary>
+    public double DetailsShare
+    {
+        get => _detailsShare;
+        set
+        {
+            if (SetProperty(ref _detailsShare, value))
+            {
+                SaveLater();
+            }
+        }
     }
 
     /// <summary>Strony wybranego programu; pusta lista, gdy wybranych jest kilka.</summary>
@@ -723,6 +738,12 @@ public sealed partial class IssueListViewModel : ObservableObject
 
         ReadFilter();
         Show();
+        SaveLater();
+    }
+
+    /// <summary>Filtry i podział okna zapisują się razem, chwilę po ostatniej zmianie.</summary>
+    private void SaveLater()
+    {
         _isFilterSaved = false;
         _saveDelay.Cancel();
         _saveDelay = new CancellationTokenSource();
@@ -751,7 +772,7 @@ public sealed partial class IssueListViewModel : ObservableObject
         try
         {
             // Filtr czytany dopiero przy zapisie: dwa zapisy naraz nie zostawią starszego.
-            await _settings.UpdateAsync(config => config with { Filter = _filter });
+            await _settings.UpdateAsync(config => config with { Filter = _filter, DetailsShare = _detailsShare });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

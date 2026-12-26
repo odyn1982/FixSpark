@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Threading;
 using FixSpark.Core;
@@ -22,6 +23,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         this.FitToScreen();
         DataContext = _list = list;
+        (ListRow.Height, DetailsRow.Height) = (new(1 - list.DetailsShare, GridUnitType.Star), new(list.DetailsShare, GridUnitType.Star));
         list.PropertyChanging += OnListChanging;
         list.PropertyChanged += OnListChanged;
         Application.Current.SessionEnding += OnSessionEnding;
@@ -154,6 +156,20 @@ public partial class MainWindow : Window
         // Przy pisaniu odpowiedzi w bardzo niskim oknie lista i szczegóły ustępują jej miejsca.
         var isLow = ActualHeight < 600;
         (ListRow.MinHeight, DetailsRow.MinHeight) = isLow ? (0, 0) : (80, 60);
+    }
+
+    private void OnSplitterMoved(object sender, DragCompletedEventArgs e) => KeepDetailsShare();
+
+    private void OnSplitterKeyUp(object sender, KeyEventArgs e) => KeepDetailsShare();
+
+    /// <summary>Zapamiętana jest część, a nie punkty, bo okno ma na innym monitorze inną wysokość.</summary>
+    private void KeepDetailsShare()
+    {
+        var (list, details) = (ListRow.Height.Value, DetailsRow.Height.Value);
+        if (list + details > 0)
+        {
+            _list.DetailsShare = Math.Clamp(details / (list + details), 0.1, 0.9);
+        }
     }
 
     /// <summary>Tytuł zajmuje miejsce, które zostaje po pozostałych kolumnach.</summary>
