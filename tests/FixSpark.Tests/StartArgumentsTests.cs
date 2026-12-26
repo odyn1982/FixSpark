@@ -335,15 +335,21 @@ public sealed class StartArgumentsTests
         // Zawieszone okno: potok działa, ale nikt nie potwierdza.
         var name = Name();
         using var stop = new CancellationTokenSource();
-        var cancelled = new TaskCompletionSource();
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var isReceived = false;
         var listening = StartChannel.ListenAsync(
             name, async (_, token) =>
             {
-                token.Register(cancelled.SetResult);
+                isReceived = true;
+                token.Register(() => cancelled.TrySetResult());
                 await Task.Delay(Timeout.Infinite, token);
             },
             stop.Token, Short);
-        Assert.False(await StartChannel.SendAsync(name, new("x", null), Short * 2));
+        for (var i = 0; i < 20 && !Volatile.Read(ref isReceived); i++) // Na zajętym komputerze dane mogą dojść już po czasie i wtedy okno ich nie dostaje.
+        {
+            Assert.False(await StartChannel.SendAsync(name, new("x", null), Short * 2));
+        }
+
         await cancelled.Task.WaitAsync(Long); // Spóźnione dane nie pokażą się po komunikacie, że się nie udało.
         await stop.CancelAsync();
         await listening.WaitAsync(Long);

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using FixSpark.Core;
 
 namespace FixSpark.Tests;
@@ -171,7 +172,7 @@ public sealed class SecretRedactorTests
 
     /// <summary>
     /// Cztery razy dłuższy tekst zajmuje około cztery razy więcej czasu, a przy źle napisanym wzorcu szesnaście.
-    /// Porównanie dwóch długości nie zależy od tego, jak szybki i czym zajęty jest komputer.
+    /// Porównanie dwóch długości nie zależy od tego, jak szybki jest komputer, a czas procesora od tego, czym jest zajęty.
     /// </summary>
     [Theory]
     [InlineData("a")]
@@ -206,20 +207,20 @@ public sealed class SecretRedactorTests
     [InlineData("xoxb-")]
     public void Long_text_is_checked_quickly(string part)
     {
-        // Długość rośnie, aż pomiar trwa tyle, że przerwa na inny program mało w nim znaczy; zły wzorzec staje na krótkim tekście.
+        // Długość rośnie, aż pomiar trwa tyle, że da się go z czymś porównać; zły wzorzec staje na krótkim tekście.
         var count = 1_000 / part.Length;
-        while (Enumerable.Range(0, 3).Min(_ => Measure(Repeat(count))) < TimeSpan.FromMilliseconds(40) && count * part.Length < 1_000_000)
+        while (Enumerable.Range(0, 3).Min(_ => Measure(Repeat(count))) < TimeSpan.FromMilliseconds(10) && count * part.Length < 500_000)
         {
             count *= 2;
         }
 
-        // Najkrótszy z kilku pomiarów, bo inny program mógł akurat zabrać procesor.
+        // Najkrótszy z kilku pomiarów, bo pierwsze są wolniejsze, a pamięć bywa akurat porządkowana.
         var (quarter, whole) = (Repeat(count), Repeat(count * 4));
         var (shorter, longer) = (TimeSpan.MaxValue, TimeSpan.MaxValue);
         for (var i = 0; i < 10; i++)
         {
             (shorter, longer) = (Min(shorter, Measure(quarter)), Min(longer, Measure(whole)));
-            if (longer < (shorter * 8) + TimeSpan.FromMilliseconds(20))
+            if (longer < (shorter * 8) + TimeSpan.FromMilliseconds(5))
             {
                 return;
             }
@@ -233,9 +234,44 @@ public sealed class SecretRedactorTests
 
         static TimeSpan Measure(string text)
         {
-            var watch = Stopwatch.StartNew();
+            var started = ThreadTime();
             SecretRedactor.Data(text);
-            return watch.Elapsed;
+            return ThreadTime() - started;
         }
+    }
+
+    /// <summary>Ile procesora zużył ten wątek. Na zajętym komputerze dłuższy pomiar jest częściej przerywany, więc zegar przesadza właśnie w nim.</summary>
+    private static TimeSpan ThreadTime()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.True(QueryThreadCycleTime(GetCurrentThread(), out var cycles));
+            return TimeSpan.FromMicroseconds(cycles / 3000d); // Około 3 GHz; liczą się tylko proporcje.
+        }
+
+        if (OperatingSystem.IsLinux())
+        {
+            Assert.Equal(0, ClockGetTime(3, out var time)); // CLOCK_THREAD_CPUTIME_ID
+            return TimeSpan.FromSeconds(time.Seconds) + TimeSpan.FromMicroseconds(time.Nanoseconds / 1000d);
+        }
+
+        return Stopwatch.GetElapsedTime(0);
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern nint GetCurrentThread();
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryThreadCycleTime(nint thread, out ulong cycles);
+
+    [DllImport("libc", EntryPoint = "clock_gettime")]
+    private static extern int ClockGetTime(int clock, out TimeSpec time);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TimeSpec
+    {
+        public nint Seconds;
+        public nint Nanoseconds;
     }
 }
