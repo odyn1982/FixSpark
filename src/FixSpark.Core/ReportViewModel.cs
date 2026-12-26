@@ -18,6 +18,9 @@ public sealed record AttachmentItem(AttachmentSource Source, long Size, object? 
     public string SizeText => FileSize.Text(Size);
 
     public string RemoveText => $"Usuń „{FileName}”";
+
+    /// <summary>Tak nazywa pozycję czytnik ekranu.</summary>
+    public override string ToString() => FileName;
 }
 
 /// <summary>Okno zgłoszenia: wpisana treść, załączniki, szkic i przekazanie do kolejki.</summary>

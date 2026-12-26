@@ -8,6 +8,9 @@ public sealed record MenuChoice(string Name, bool IsChecked, ICommand Command)
 {
     /// <summary>W menu pojedyncze „_” oznacza literę skrótu, więc w nazwie musi być podwójne.</summary>
     public string MenuText => MenuNames.Escape(Name);
+
+    /// <summary>Tak nazywa pozycję czytnik ekranu.</summary>
+    public override string ToString() => Name;
 }
 
 /// <summary>Menu zmiany jednej rzeczy w zaznaczonych zgłoszeniach, np. „Status: Nowe”.</summary>
@@ -39,6 +42,9 @@ public sealed partial class FilterChoice(string value, string name, bool isCheck
     public string Name { get; } = name;
 
     public string MenuText => MenuNames.Escape(Name);
+
+    /// <summary>Tak nazywa pozycję czytnik ekranu.</summary>
+    public override string ToString() => Name;
 
     public bool IsChecked
     {

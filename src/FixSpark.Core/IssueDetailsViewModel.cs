@@ -6,12 +6,19 @@ using CommunityToolkit.Mvvm.Input;
 namespace FixSpark.Core;
 
 /// <summary>Kawałek treści w szczegółach.</summary>
-public abstract class IssueBlock : ObservableObject;
+public abstract class IssueBlock : ObservableObject
+{
+    /// <summary>Tak nazywa pozycję czytnik ekranu.</summary>
+    public abstract override string ToString();
+}
 
 /// <summary>Tekst z linkami.</summary>
 public sealed class TextBlockPart(IReadOnlyList<IssueRun> runs) : IssueBlock
 {
     public IReadOnlyList<IssueRun> Runs { get; } = runs;
+
+    /// <summary>Tak nazywa pozycję czytnik ekranu.</summary>
+    public override string ToString() => string.Concat(Runs.Select(run => run.Text));
 }
 
 /// <summary>Zdjęcie. Samo wczytuje się tylko z repozytorium programu; każde inne jest linkiem.</summary>
@@ -28,10 +35,17 @@ public sealed partial class PictureBlock(string name, string address) : IssueBlo
     /// <summary>Dlaczego zdjęcia nie widać.</summary>
     [ObservableProperty]
     public partial string? Note { get; internal set; } = "Wczytuję zdjęcie…";
+
+    /// <summary>Tak nazywa pozycję czytnik ekranu.</summary>
+    public override string ToString() => Name;
 }
 
 /// <summary>Odpowiedź pod zgłoszeniem.</summary>
-public sealed record CommentView(string Heading, IReadOnlyList<IssueBlock> Blocks);
+public sealed record CommentView(string Heading, IReadOnlyList<IssueBlock> Blocks)
+{
+    /// <summary>Tak nazywa pozycję czytnik ekranu.</summary>
+    public override string ToString() => Heading;
+}
 
 /// <summary>Szczegóły jednego zgłoszenia: treść, odpowiedzi i pisanie odpowiedzi.</summary>
 public sealed partial class IssueDetailsViewModel : ObservableObject

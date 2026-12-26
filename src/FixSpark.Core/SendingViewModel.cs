@@ -44,6 +44,9 @@ public sealed partial class SendingItem(Report report) : ObservableObject
 
     public bool IsProblem => !IsDone && _error is not null;
 
+    /// <summary>Tak nazywa pozycję czytnik ekranu.</summary>
+    public override string ToString() => $"{Title}, {Status}";
+
     internal void Load(string? error)
     {
         _error = error;

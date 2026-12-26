@@ -12,6 +12,9 @@ public sealed class RepositoryRow : ObservableObject
     private readonly TimeZoneInfo _zone;
     private bool _isSelected;
 
+    /// <summary>Tak nazywa pozycję czytnik ekranu.</summary>
+    public override string ToString() => Description;
+
     internal RepositoryRow(RepositoryItem item, string token, string? tokenLabel, bool isForFiles, TimeZoneInfo zone, Action changed)
     {
         (Item, Token, TokenLabel, IsForFiles, _zone, _changed) = (item, token, tokenLabel, isForFiles, zone, changed);

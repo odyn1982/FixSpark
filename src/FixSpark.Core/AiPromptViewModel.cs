@@ -12,6 +12,9 @@ public sealed partial class SkillChoice(string name, bool isChecked, Action chan
     [ObservableProperty]
     public partial bool IsChecked { get; set; } = isChecked;
 
+    /// <summary>Tak nazywa pozycję czytnik ekranu.</summary>
+    public override string ToString() => Name;
+
     partial void OnIsCheckedChanged(bool value) => changed();
 }
 

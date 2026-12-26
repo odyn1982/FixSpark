@@ -1,7 +1,11 @@
 namespace FixSpark.Core;
 
 /// <summary>Plik tekstowy, który program dołącza sam.</summary>
-public sealed record PreviewText(string Name, string Text);
+public sealed record PreviewText(string Name, string Text)
+{
+    /// <summary>Tak nazywa pozycję czytnik ekranu.</summary>
+    public override string ToString() => Name;
+}
 
 /// <summary>Wszystko, co opuści komputer po „Wyślij zgłoszenie”.</summary>
 /// <param name="Target">Repozytorium na zgłoszenia.</param>

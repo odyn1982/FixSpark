@@ -77,4 +77,8 @@ public sealed record AiModel(
     string Name,
     string Thinking,
     IReadOnlyList<string> BugSkills,
-    IReadOnlyList<string> IdeaSkills);
+    IReadOnlyList<string> IdeaSkills)
+{
+    /// <summary>Tak nazywa pozycję czytnik ekranu.</summary>
+    public override string ToString() => Name;
+}

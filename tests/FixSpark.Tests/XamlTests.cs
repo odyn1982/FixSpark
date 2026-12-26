@@ -152,7 +152,6 @@ public sealed partial class XamlTests
         Assert.Equal("{TemplateBinding AutomationProperties.Name}", (string?)inner.Attribute("AutomationProperties.Name"));
     }
 
-    /// <summary>Po tej nazwie WPF znajduje treść zakładki dla czytnika ekranu. Bez niej całe Ustawienia są dla niego puste.</summary>
     /// <summary>Oba pola na token są z jednego szablonu, a czytnik ekranu musi powiedzieć, który to token.</summary>
     [Fact]
     public void Token_fields_have_different_names()
@@ -167,6 +166,23 @@ public sealed partial class XamlTests
         Assert.Equal(2, fields.Select(field => (string?)field.Attribute("Tag")).Distinct().Count());
     }
 
+    /// <summary>Pozycję listy czytnik ekranu nazywa przez ToString, a bez własnego mówi nazwę klasy.</summary>
+    [Fact]
+    public void Items_of_lists_have_readable_names()
+    {
+        var sources = WindowNames().SelectMany(name => Load(name).Descendants()).Attributes("ItemsSource")
+            .Select(source => BindingPath().Match(source.Value).Groups[1].Value.Split('.')[^1]).ToHashSet();
+        var items = typeof(AppConfig).Assembly.GetExportedTypes().Where(type => type != typeof(Report)).SelectMany(type => type.GetProperties())
+            .Where(property => sources.Contains(property.Name)).Select(property => Item(property.PropertyType))
+            .OfType<Type>().Where(type => type.Assembly == typeof(AppConfig).Assembly).Distinct().ToList();
+
+        Assert.True(items.Count > 8);
+        var unnamed = items.Where(type => type.GetMethod("ToString", Type.EmptyTypes) is not { } method
+            || method.DeclaringType == typeof(object) || method.IsDefined(typeof(CompilerGeneratedAttribute)));
+        Assert.Equal("", string.Join(", ", unnamed.Select(type => type.Name)));
+    }
+
+    /// <summary>Po tej nazwie WPF znajduje treść zakładki dla czytnika ekranu. Bez niej całe Ustawienia są dla niego puste.</summary>
     [Fact]
     public void Tab_content_is_visible_to_a_screen_reader()
     {
