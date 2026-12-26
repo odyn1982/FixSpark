@@ -841,6 +841,39 @@ public sealed class ReportViewModelTests
         Assert.Empty(desk.GitHub.Files);
     }
 
+    /// <summary>Odpowiedź sprzed zmiany repozytorium na publiczne nie może decydować o wysłaniu ani zmienić ostrzeżenia.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Late_answer_from_an_older_check_changes_nothing(bool isAfterSending)
+    {
+        using var desk = new Desk();
+        await desk.Ui;
+        await desk.Settings.UpdateAsync(config => config with { Programs = [Desk.Program(log: desk.LogFile("tajny wpis"))] });
+        using var late = new LateAnswer(desk.GitHub);
+        using var report = new ReportViewModel(
+            desk.Settings, desk.Queue, desk.Sending, new GitHubClient(new HttpClient(late), desk.Time), desk.Clipboard, desk.Dialogs, null, desk.Time);
+        await report.StartAsync();
+        (report.Title, report.Description) = ("Zła kwota", "Kwota jest zła.");
+        await late.Reached.Task;
+        var first = report.Checking;
+        desk.GitHub.Repositories["ktos/repo"] = FakeGitHub.Repository(1, isPrivate: false);
+        if (!isAfterSending)
+        {
+            late.Release.SetResult();
+        }
+
+        await report.SendCommand.ExecuteAsync(null);
+        Assert.True(report.IsPublic);
+        Assert.Contains("każdy w internecie", Assert.Single(desk.Dialogs.Questions));
+        Assert.Empty(desk.Queue.Waiting());
+
+        late.Release.TrySetResult();
+        await first;
+        Assert.True(report.IsPublic);
+        Assert.False(report.AttachLog);
+    }
+
     /// <summary>Zaznaczone świadomie przy publicznym repozytorium zostaje mimo ponownego sprawdzenia.</summary>
     [Fact]
     public async Task Log_ticked_for_a_public_repository_stays_ticked()
@@ -1057,5 +1090,27 @@ public sealed class ReportViewModelTests
         }
 
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    /// <summary>Pierwsza odpowiedź o repozytorium czeka na <see cref="Release"/>, choć GitHub już ją przygotował.</summary>
+    private sealed class LateAnswer(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        private int _isUsed;
+
+        public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var response = await base.SendAsync(request, cancellationToken);
+            if (request.RequestUri!.AbsolutePath == "/repos/ktos/repo" && Interlocked.Exchange(ref _isUsed, 1) == 0)
+            {
+                Reached.SetResult();
+                await Release.Task;
+            }
+
+            return response;
+        }
     }
 }

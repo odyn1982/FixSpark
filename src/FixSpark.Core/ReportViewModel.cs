@@ -65,6 +65,9 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     private bool _isClosing;
     private bool _isClosed;
 
+    // Odpowiedzi mogą przyjść w innej kolejności, a liczy się tylko ta na ostatnie pytanie.
+    private int _checkNumber;
+
     // Rośnie, gdy okno jest czyszczone: plik, który kopiował się wcześniej, należy do poprzedniej treści.
     private int _content;
 
@@ -757,19 +760,24 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     /// <summary>Sprawdza w tle, czy repozytorium jest publiczne i czego brakuje do wysłania.</summary>
     private async Task CheckAsync(ProgramProfile program)
     {
-        RepositoryCheck check;
+        var number = ++_checkNumber;
+        RepositoryCheck? check = null;
         try
         {
             check = await Task.Run(() => _gitHub.CheckAsync(program, CancellationToken.None));
         }
         catch (Exception ex) when (ex is GitHubException or OperationCanceledException)
         {
-            _isOffline = true;
-            return; // Bez internetu nie wiadomo. Wysyłka sprawdzi to jeszcze raz.
+            // Bez internetu nie wiadomo. Wysyłka sprawdzi to jeszcze raz.
         }
 
-        _isOffline = false;
-        if (!ReferenceEquals(program, Program))
+        if (number != _checkNumber)
+        {
+            return;
+        }
+
+        _isOffline = check is null;
+        if (check is null || !ReferenceEquals(program, Program))
         {
             return;
         }
@@ -797,11 +805,8 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     /// <summary>Repozytorium mogło stać się publiczne przy otwartym oknie. Bez internetu to nie wstrzymuje wysyłania.</summary>
     private async Task CheckBeforeSendAsync()
     {
-        if (Checking.IsCompleted)
-        {
-            Checking = CheckAsync(Program!);
-        }
-
+        // Zawsze od nowa: trwające sprawdzenie mogło już dostać odpowiedź sprzed zmiany.
+        Checking = CheckAsync(Program!);
         if (!_isOffline && await Task.WhenAny(Checking, Task.Delay(CheckWait, _time)) != Checking)
         {
             _isOffline = true;

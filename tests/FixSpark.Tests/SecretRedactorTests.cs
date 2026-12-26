@@ -84,19 +84,57 @@ public sealed class SecretRedactorTests
     [InlineData("")]
     public void Other_text_stays(string text) => Assert.Equal(text, SecretRedactor.Text(text));
 
-    [Fact]
-    public void Long_text_is_checked_quickly()
+    /// <summary>
+    /// Cztery razy dłuższy tekst zajmuje około cztery razy więcej czasu, a przy źle napisanym wzorcu szesnaście.
+    /// Porównanie dwóch długości nie zależy od tego, jak szybki i czym zajęty jest komputer.
+    /// </summary>
+    [Theory]
+    [InlineData("a")]
+    [InlineData("token")]
+    [InlineData("password= ")]
+    [InlineData("-----BEGIN PRIVATE KEY-----")]
+    [InlineData("password=a ")]
+    [InlineData("Password=\"")]
+    [InlineData("token:[\"")]
+    [InlineData("<Password>")]
+    [InlineData("<token ")]
+    [InlineData("a@a.")]
+    [InlineData("Authorization ")]
+    [InlineData("token%3D")]
+    [InlineData(";password")]
+    [InlineData("c:/Users/")]
+    public void Long_text_is_checked_quickly(string part)
     {
-        var watch = Stopwatch.StartNew();
-        SecretRedactor.Text(new string('a', 1_000_000));
-        SecretRedactor.Text(string.Concat(Enumerable.Repeat("token", 100_000)));
-        SecretRedactor.Text(string.Concat(Enumerable.Repeat("password= ", 50_000)));
-        SecretRedactor.Text(string.Concat(Enumerable.Repeat("-----BEGIN PRIVATE KEY-----", 20_000)));
-        foreach (var part in new[] { "password=a ", "Password=\"", "token:[\"", "<Password>", "<token ", "a@a.", "Authorization ", "token%3D", ";password" })
+        // Długość rośnie, aż pomiar trwa tyle, że da się go z czymś porównać; zły wzorzec staje na krótkim tekście.
+        var count = 1_000 / part.Length;
+        while (Measure(Repeat(count)) < TimeSpan.FromMilliseconds(10) && count * part.Length < 500_000)
         {
-            SecretRedactor.Data(string.Concat(Enumerable.Repeat(part, 50_000)));
+            count *= 2;
         }
 
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), watch.Elapsed.ToString());
+        // Najkrótszy z kilku pomiarów, bo inny program mógł akurat zabrać procesor.
+        var (quarter, whole) = (Repeat(count), Repeat(count * 4));
+        var (shorter, longer) = (TimeSpan.MaxValue, TimeSpan.MaxValue);
+        for (var i = 0; i < 10; i++)
+        {
+            (shorter, longer) = (Min(shorter, Measure(quarter)), Min(longer, Measure(whole)));
+            if (longer < shorter * 8)
+            {
+                return;
+            }
+        }
+
+        Assert.Fail($"{quarter.Length} znaków: {shorter.TotalMilliseconds:0} ms, {whole.Length} znaków: {longer.TotalMilliseconds:0} ms");
+
+        string Repeat(int times) => string.Concat(Enumerable.Repeat(part, times));
+
+        static TimeSpan Min(TimeSpan a, TimeSpan b) => a < b ? a : b;
+
+        static TimeSpan Measure(string text)
+        {
+            var watch = Stopwatch.StartNew();
+            SecretRedactor.Data(text);
+            return watch.Elapsed;
+        }
     }
 }
