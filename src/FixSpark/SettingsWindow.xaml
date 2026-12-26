@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:local="clr-namespace:FixSpark"
         xmlns:core="clr-namespace:FixSpark.Core;assembly=FixSpark.Core"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance core:SettingsViewModel}"
@@ -33,7 +34,7 @@
           <Button Margin="0,3,8,3" Content="_Anuluj" Command="{Binding CancelCommand}" IsCancel="True" />
           <Button Margin="0,3" Style="{StaticResource PrimaryButton}" Content="_Zapisz" Command="{Binding SaveCommand}" />
         </WrapPanel>
-        <TextBlock Margin="0,0,16,0" VerticalAlignment="Center" Style="{StaticResource DangerText}" Text="{Binding Error}" AutomationProperties.LiveSetting="Assertive" />
+        <TextBlock Margin="0,0,16,0" VerticalAlignment="Center" Style="{StaticResource DangerText}" Text="{Binding Error}" local:LiveRegion.Setting="Assertive" />
       </DockPanel>
     </Border>
     <TabControl SelectedIndex="{Binding Tab}">
@@ -102,7 +103,7 @@
                 <Button Content="Sprawdź połą_czenie" Command="{Binding DataContext.CheckCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
                 <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="Sprawdzam…" Visibility="{Binding IsChecking, Converter={StaticResource Shown}}" />
               </WrapPanel>
-              <TextBlock Margin="0,8,0,0" Text="{Binding CheckResult}" Visibility="{Binding CheckResult, Converter={StaticResource Shown}}" AutomationProperties.LiveSetting="Polite">
+              <TextBlock Margin="0,8,0,0" Text="{Binding CheckResult}" Visibility="{Binding CheckResult, Converter={StaticResource Shown}}" local:LiveRegion.Setting="Polite">
                 <TextBlock.Style>
                   <Style TargetType="TextBlock" BasedOn="{StaticResource DangerText}">
                     <Style.Triggers>

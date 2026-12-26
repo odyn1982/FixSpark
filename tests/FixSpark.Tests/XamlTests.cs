@@ -243,6 +243,22 @@ public sealed partial class XamlTests
         Assert.Contains("PreviewMouseWheel +=", File.ReadAllText(Folder("WheelForwarding.cs")));
     }
 
+    /// <summary>Samo LiveSetting nic nie mówi: WPF nie zgłasza czytnikowi ekranu, że tekst się zmienił.</summary>
+    [Fact]
+    public void Changing_messages_are_announced()
+    {
+        foreach (var element in WindowNames().Append("Theme").SelectMany(name => Load(name).DescendantsAndSelf()))
+        {
+            Assert.DoesNotContain(element.Attributes(), attribute => attribute.Name.LocalName == "AutomationProperties.LiveSetting");
+        }
+
+        XNamespace local = "clr-namespace:FixSpark";
+        var announced = WindowNames().SelectMany(name => Load(name).Descendants().Where(e => e.Attribute(local + "LiveRegion.Setting") is not null)).ToList();
+        Assert.True(announced.Count >= 11, $"Tylko {announced.Count}");
+        Assert.All(announced, element => Assert.Equal(Ui + "TextBlock", element.Name));
+        Assert.Contains("RaiseAutomationEvent(AutomationEvents.LiveRegionChanged)", File.ReadAllText(Folder("LiveRegion.cs")));
+    }
+
     /// <summary>Kilka tysięcy wierszy bez tego otwierałoby się kilkanaście sekund.</summary>
     [Fact]
     public void Issue_list_makes_only_the_visible_rows()

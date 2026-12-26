@@ -393,6 +393,213 @@ public sealed class AddRepositoriesTests
         Assert.Contains("contents=write", address);
     }
 
+    /// <summary>Bez tego „Zaznacz wszystkie” wzięłoby tylko część repozytoriów, a wyglądałoby na całość.</summary>
+    [Fact]
+    public async Task Partly_loaded_list_says_so_and_cannot_be_selected_whole()
+    {
+        using var desk = new Desk(Desk.Program(), Desk.Program("p2", "Wolny") with { IssuesToken = Second });
+        await desk.Ui;
+        desk.GitHub.Visible[Sample.Token] = [FakeGitHub.Listed("ktos/a")];
+        desk.GitHub.Visible[Second] = [FakeGitHub.Listed("ktos/b")];
+        using var gate = new Gate(desk.GitHub, Second);
+        using var window = Open(desk, gate);
+
+        var loading = window.StartAsync();
+        desk.Ui.PumpUntil(() => window.Rows.Count == 1);
+
+        Assert.True(window.IsLoading);
+        Assert.Equal("Pobieram dalsze repozytoria…", window.ListNote);
+        Assert.False(window.SelectAllCommand.CanExecute(null));
+        window.Rows[0].IsSelected = true;
+        Assert.True(window.AddCommand.CanExecute(null));
+
+        gate.Open();
+        await loading;
+        Assert.Null(window.ListNote);
+        Assert.True(window.SelectAllCommand.CanExecute(null));
+        Assert.Equal(["ktos/a", "ktos/b"], Names(window));
+    }
+
+    [Fact]
+    public async Task Pause_after_pasting_counts_as_loading()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        desk.Time.Endless.Add(TimeSpan.FromMilliseconds(600));
+        desk.GitHub.Visible[Sample.Token] = [FakeGitHub.Listed("ktos/a")];
+        using var window = Open(desk);
+        await window.StartAsync();
+
+        window.Enter(Second);
+        Assert.True(window.IsLoading);
+        Assert.Equal("Pobieram dalsze repozytoria…", window.ListNote);
+        Assert.False(window.SelectAllCommand.CanExecute(null));
+
+        // „Wczytaj ponownie” w czasie pauzy nie wysyła niedokończonego tokenu.
+        await window.ReloadCommand.ExecuteAsync(null);
+        Assert.DoesNotContain(desk.GitHub.Requests, request => request.Token == Second);
+
+        window.Enter("");
+        Assert.False(window.IsLoading);
+        Assert.True(window.SelectAllCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Pasted_token_that_is_already_known_goes_first()
+    {
+        using var desk = new Desk(Desk.Program(name: "Pierwszy"), Desk.Program("p2", "Drugi") with { IssuesToken = Second });
+        await desk.Ui;
+        desk.GitHub.Visible[Sample.Token] = [FakeGitHub.Listed("ktos/oba"), FakeGitHub.Listed("ktos/sam")];
+        desk.GitHub.Visible[Second] = [FakeGitHub.Listed("ktos/oba")];
+        using var window = Open(desk);
+        await window.StartAsync();
+
+        // Program dostanie jeden z dwóch tokenów, więc widać, z którego programu.
+        Assert.Contains("Token programu „Pierwszy”", window.Rows[0].Tip);
+        Assert.Contains("Token programu „Pierwszy”", window.Rows[0].Description);
+        Assert.Equal("ktos/sam", window.Rows[1].Tip);
+        Assert.DoesNotContain("Token", window.Rows[1].Description);
+
+        window.Enter(Second);
+        await window.Loading;
+
+        Assert.Contains("Token programu „Drugi”", window.Rows[0].Tip);
+        Assert.DoesNotContain(Second, window.Rows[0].Tip + window.Rows[0].Description);
+        window.Rows[0].IsSelected = true;
+        window.AddCommand.Execute(null);
+        Assert.Equal(Second, Assert.Single(window.Chosen).Token);
+        Assert.Equal(2, desk.GitHub.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Pasted_token_without_new_repositories_says_so()
+    {
+        const string message = "Wklejony token nie pokazuje żadnych nowych repozytoriów.";
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        desk.GitHub.Visible[Sample.Token] = [FakeGitHub.Listed("ktos/a"), FakeGitHub.Listed("ktos/b")];
+        desk.GitHub.Visible[Second] = [FakeGitHub.Listed("KTOS/B")];
+        using var window = Open(desk);
+        await window.StartAsync();
+        Assert.Null(window.ListNote);
+
+        window.Enter(Second);
+        await window.Loading;
+        Assert.Equal(message, window.ListNote);
+
+        window.Enter(Sample.Token);
+        await window.Loading;
+        Assert.Equal(message, window.ListNote);
+
+        window.Enter("");
+        Assert.Null(window.ListNote);
+    }
+
+    [Fact]
+    public async Task New_entry_with_only_a_token_disappears_after_adding()
+    {
+        using var desk = new Desk();
+        await desk.Ui;
+        desk.GitHub.Visible[Second] = [FakeGitHub.Listed("ktos/blog")];
+        var settings = desk.NewSettings();
+        settings.Selected!.IssuesToken.Enter(Second);
+
+        settings.AddFromGitHubCommand.Execute(null); // Zamknięte bez dodania: wpis z tokenem zostaje.
+        Assert.True(Assert.Single(settings.Programs).IssuesToken.HasToken);
+
+        string? label = null;
+        desk.Dialogs.OnRepositories = window =>
+        {
+            desk.GitHub.Visible.Remove(Second);
+            _ = window.StartAsync();
+            desk.Ui.PumpUntil(() => window.Problem is not null);
+            label = window.Problem;
+            desk.GitHub.Visible[Second] = [FakeGitHub.Listed("ktos/blog")];
+            _ = window.ReloadCommand.ExecuteAsync(null);
+            desk.Ui.PumpUntil(() => window.Rows.Count == 1);
+            window.SelectAllCommand.Execute(null);
+            window.AddCommand.Execute(null);
+        };
+        settings.AddFromGitHubCommand.Execute(null);
+
+        Assert.Contains("„(bez nazwy)”", label);
+        Assert.Equal("blog", Assert.Single(settings.Programs).Name);
+    }
+
+    [Fact]
+    public async Task Files_repository_is_named_and_left_out_of_select_all()
+    {
+        using var desk = new Desk(Desk.Program() with { SeparateFiles = true, FilesRepository = "ktos/Pliki", FilesToken = Second });
+        await desk.Ui;
+        desk.GitHub.Visible[Sample.Token] = [FakeGitHub.Listed("ktos/blog")];
+        desk.GitHub.Visible[Second] = [FakeGitHub.Listed("ktos/pliki")];
+        using var window = Open(desk);
+        await window.StartAsync();
+
+        var files = window.Rows[1];
+        Assert.Equal("repozytorium na pliki", files.Note);
+        Assert.True(files.CanSelect);
+        window.SelectAllCommand.Execute(null);
+        Assert.False(files.IsSelected);
+        Assert.Equal("Dodaj (1)", window.AddText);
+
+        files.IsSelected = true;
+        Assert.Equal("Dodaj (2)", window.AddText);
+        window.UnselectAllCommand.Execute(null);
+        Assert.Equal("Dodaj", window.AddText);
+    }
+
+    [Fact]
+    public async Task Description_tells_whether_a_row_is_selected()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        desk.GitHub.Visible[Sample.Token] = [FakeGitHub.Listed("ktos/a"), FakeGitHub.Listed("ktos/b", archived: true)];
+        using var window = Open(desk);
+        await window.StartAsync();
+        var row = window.Rows[0];
+        var changed = new List<string?>();
+        row.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        Assert.Contains("niezaznaczone", row.Description);
+
+        row.IsSelected = true;
+
+        Assert.Contains(nameof(row.Description), changed);
+        Assert.DoesNotContain("niezaznaczone", row.Description);
+        Assert.Contains("zaznaczone", row.Description);
+        Assert.DoesNotContain("zaznaczone", window.Rows[1].Description);
+    }
+
+    /// <summary>Nowe obiekty zabrałyby fokus i bieżący wiersz osobie, która właśnie zaznacza.</summary>
+    [Fact]
+    public async Task Rows_stay_the_same_when_another_list_arrives()
+    {
+        using var desk = new Desk(Desk.Program(), Desk.Program("p2", "Wolny") with { IssuesToken = Second });
+        await desk.Ui;
+        desk.GitHub.Visible[Sample.Token] = [FakeGitHub.Listed("ktos/b", push: false, triage: false), FakeGitHub.Listed("ktos/d")];
+        desk.GitHub.Visible[Second] = [FakeGitHub.Listed("ktos/a"), FakeGitHub.Listed("ktos/b"), FakeGitHub.Listed("ktos/c")];
+        using var gate = new Gate(desk.GitHub, Second);
+        using var window = Open(desk, gate);
+        var loading = window.StartAsync();
+        desk.Ui.PumpUntil(() => window.Rows.Count == 2);
+        var (rows, first, second) = (window.Rows, window.Rows[0], window.Rows[1]);
+        var removed = 0;
+        ((System.Collections.Specialized.INotifyCollectionChanged)rows).CollectionChanged +=
+            (_, e) => removed += e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Add ? 0 : 1;
+        second.IsSelected = true;
+
+        gate.Open();
+        await loading;
+
+        Assert.Same(rows, window.Rows);
+        Assert.Equal(["ktos/a", "ktos/b", "ktos/c", "ktos/d"], Names(window));
+        Assert.Same(first, window.Rows[1]);
+        Assert.Same(second, window.Rows[3]);
+        Assert.Equal(0, removed);
+        Assert.True(first.CanSelect); // Drugi token może do niego zapisywać.
+        Assert.True(second.IsSelected);
+    }
+
     private static IEnumerable<string> Names(AddRepositoriesViewModel window) => window.Rows.Select(row => row.Item.FullName);
 
     private static AddRepositoriesViewModel Open(Desk desk, HttpMessageHandler? handler = null) =>
@@ -413,6 +620,24 @@ public sealed class AddRepositoriesTests
 
         window.AddCommand.Execute(null);
         Assert.True(isClosed);
+    }
+
+    /// <summary>Odpowiedź dla jednego tokenu czeka na <see cref="Open"/>.</summary>
+    private sealed class Gate(HttpMessageHandler inner, string token) : DelegatingHandler(inner)
+    {
+        private readonly TaskCompletionSource _open = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Open() => _open.TrySetResult();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Headers.Authorization?.Parameter == token)
+            {
+                await _open.Task.WaitAsync(cancellationToken);
+            }
+
+            return await base.SendAsync(request, cancellationToken);
+        }
     }
 
     private sealed class Stuck : HttpMessageHandler

@@ -16,7 +16,7 @@ public sealed class RepositoryList(GitHubClient gitHub)
     /// <summary>Wszystkie strony listy.</summary>
     /// <remarks>
     /// GitHub podaje tu prawa konta, a nie tokenu: token z węższymi uprawnieniami może nie móc zapisywać mimo braku <see cref="RepositoryItem.Blocked"/>.
-    /// Mówi o tym dopiero „Sprawdź połączenie” i wysyłka.
+    /// Pokaże to dopiero pierwsze zgłoszenie, bo „Sprawdź połączenie” tylko czyta.
     /// </remarks>
     /// <exception cref="GitHubException">Listy nie da się pobrać. Komunikat można pokazać; nie ma w nim tokenu.</exception>
     public async Task<IReadOnlyList<RepositoryItem>> LoadAsync(string token, CancellationToken cancellationToken)

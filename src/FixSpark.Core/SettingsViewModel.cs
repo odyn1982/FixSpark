@@ -168,8 +168,11 @@ public sealed partial class ProgramEditor : ObservableObject
         Text(AiRules));
 
     /// <summary>Dodany teraz i niczym nie wypełniony; przy zapisie jest pomijany.</summary>
-    internal bool IsBlank =>
-        _isNew && !IssuesToken.HasToken && !FilesToken.HasToken
+    internal bool IsBlank => IsOnlyToken && !IssuesToken.HasToken;
+
+    /// <summary>Dodany teraz, a wpisany jest najwyżej token do zgłoszeń, np. po to, żeby pobrać nim listę repozytoriów.</summary>
+    internal bool IsOnlyToken =>
+        _isNew && !FilesToken.HasToken
         && new[] { Name, IssuesRepository, Areas, Services, FilesRepository, ProgramFile, LogFile, AiRules }.All(string.IsNullOrWhiteSpace);
 
     /// <summary>Pierwszy błąd do poprawienia albo null.</summary>
@@ -373,7 +376,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             return;
         }
 
-        foreach (var blank in Programs.Where(program => program.IsBlank).ToList())
+        foreach (var blank in Programs.Where(program => program.IsOnlyToken).ToList())
         {
             Programs.Remove(blank);
         }

@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:local="clr-namespace:FixSpark"
         xmlns:core="clr-namespace:FixSpark.Core;assembly=FixSpark.Core"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance core:AiPromptViewModel}"
@@ -17,7 +18,7 @@
   <DockPanel>
     <Border DockPanel.Dock="Bottom" Style="{StaticResource Footer}">
       <StackPanel>
-        <TextBlock Margin="0,2,0,8" Text="{Binding Message}" Visibility="{Binding Message, Converter={StaticResource Shown}}" AutomationProperties.LiveSetting="Assertive">
+        <TextBlock Margin="0,2,0,8" Text="{Binding Message}" Visibility="{Binding Message, Converter={StaticResource Shown}}" local:LiveRegion.Setting="Assertive">
           <TextBlock.Style>
             <Style TargetType="TextBlock" BasedOn="{StaticResource InfoText}">
               <Setter Property="Foreground" Value="{StaticResource GoodBrush}" />

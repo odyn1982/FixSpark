@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:local="clr-namespace:FixSpark"
         xmlns:core="clr-namespace:FixSpark.Core;assembly=FixSpark.Core"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance core:AddRepositoriesViewModel}"
@@ -34,60 +35,61 @@
       </DockPanel>
     </Border>
 
-    <ScrollViewer x:Name="TopScroll" DockPanel.Dock="Top" Focusable="False" VerticalScrollBarVisibility="Auto">
-      <StackPanel Margin="20,14,20,0">
-        <Label Margin="0,0,0,4" Content="_Token GitHub" Target="{Binding ElementName=TokenBox}" />
-        <DockPanel>
-          <Button DockPanel.Dock="Right" Margin="8,0,0,0" Content="_Utwórz token…" ToolTip="Otwiera stronę GitHuba w przeglądarce" Command="{Binding CreateTokenCommand}" />
-          <PasswordBox x:Name="TokenBox" PasswordChanged="OnTokenChanged" />
-        </DockPanel>
-        <TextBlock Margin="0,6,0,0" Style="{StaticResource Hint}" Text="Wklej token, a lista pobierze się sama. Lista z tokenów, które są już w Ustawieniach, pobiera się od razu." />
-        <TextBlock Margin="0,4,0,0" Style="{StaticResource Hint}" Text="Na stronie GitHuba w „Repository access” wybierz wszystkie repozytoria (All repositories) albo tylko potrzebne (Only select repositories). Uprawnienia: Issues – Read and write, a gdy zdjęcia i pliki mają iść do tego samego repozytorium, także Contents – Read and write." />
-        <Border Margin="0,10,0,0" Style="{StaticResource WarningBox}" Visibility="{Binding Problem, Converter={StaticResource Shown}}">
+    <!-- Lista zajmuje resztę okna, a gdy miejsca jest mało, przewija się całe okno. -->
+    <ScrollViewer x:Name="Scroll" Focusable="False" VerticalScrollBarVisibility="Auto" SizeChanged="OnScrollSizeChanged">
+      <StackPanel Margin="20,14,20,16">
+        <StackPanel x:Name="Fields" SizeChanged="OnScrollSizeChanged">
+          <Label Margin="0,0,0,4" Content="_Token GitHub" Target="{Binding ElementName=TokenBox}" />
           <DockPanel>
-            <Button DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" Content="_Wczytaj ponownie" Command="{Binding ReloadCommand}" />
-            <TextBlock VerticalAlignment="Center" Style="{StaticResource WarningText}" Text="{Binding Problem}" AutomationProperties.LiveSetting="Assertive" />
+            <Button DockPanel.Dock="Right" Margin="8,0,0,0" Content="_Utwórz token…" ToolTip="Otwiera stronę GitHuba w przeglądarce" Command="{Binding CreateTokenCommand}" />
+            <PasswordBox x:Name="TokenBox" PasswordChanged="OnTokenChanged" />
           </DockPanel>
-        </Border>
+          <TextBlock Margin="0,6,0,0" Style="{StaticResource Hint}" Text="Wklej token, a lista pobierze się sama. Lista z tokenów, które są już w Ustawieniach, pobiera się od razu." />
+          <TextBlock Margin="0,4,0,0" Style="{StaticResource Hint}" Text="Na stronie GitHuba w „Repository access” wybierz wszystkie repozytoria (All repositories) albo tylko potrzebne (Only select repositories). Uprawnienia: Issues – Read and write, a gdy zdjęcia i pliki mają iść do tego samego repozytorium, także Contents – Read and write." />
+          <Border Margin="0,10,0,0" Style="{StaticResource WarningBox}" Visibility="{Binding Problem, Converter={StaticResource Shown}}">
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" Content="_Wczytaj ponownie" Command="{Binding ReloadCommand}" />
+              <TextBlock VerticalAlignment="Center" Style="{StaticResource WarningText}" Text="{Binding Problem}" local:LiveRegion.Setting="Assertive" />
+            </DockPanel>
+          </Border>
+          <DockPanel Margin="0,12,0,8">
+            <Label Margin="0,0,8,0" VerticalAlignment="Center" Content="_Szukaj" Target="{Binding ElementName=SearchBox}" />
+            <WrapPanel DockPanel.Dock="Right">
+              <Button Margin="8,0,0,0" Content="_Zaznacz wszystkie" ToolTip="Tylko widoczne na liście" Command="{Binding SelectAllCommand}" />
+              <Button Margin="8,0,0,0" Content="_Odznacz wszystkie" ToolTip="Tylko widoczne na liście" Command="{Binding UnselectAllCommand}" />
+            </WrapPanel>
+            <TextBox x:Name="SearchBox" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" />
+          </DockPanel>
+          <TextBlock Margin="0,0,0,8" Style="{StaticResource InfoText}" Text="{Binding ListNote}" Visibility="{Binding ListNote, Converter={StaticResource Shown}}" local:LiveRegion.Setting="Polite" />
+        </StackPanel>
+        <Grid x:Name="List">
+          <ListBox ItemsSource="{Binding Rows}" ItemContainerStyle="{StaticResource RepositoryLine}" PreviewKeyDown="OnListKeyDown" PreviewMouseLeftButtonDown="OnListMouseDown" AutomationProperties.Name="Repozytoria" AutomationProperties.HelpText="Spacja zaznacza repozytorium">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <CheckBox Focusable="False" Margin="8,6,10,6" HorizontalContentAlignment="Stretch" IsChecked="{Binding IsSelected}" IsEnabled="{Binding CanSelect}" AutomationProperties.Name="{Binding Item.FullName}">
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="84" />
+                      <ColumnDefinition Width="84" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding Item.FullName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Tip}" />
+                    <TextBlock Grid.Column="1" Margin="8,0" Text="{Binding Note}" />
+                    <TextBlock Grid.Column="2" Text="{Binding Visibility}" />
+                    <TextBlock Grid.Column="3" HorizontalAlignment="Right" ToolTip="Ostatnia zmiana kodu" Text="{Binding Date}" />
+                  </Grid>
+                </CheckBox>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <TextBlock Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" TextAlignment="Center" Style="{StaticResource InfoText}" Text="{Binding EmptyText}" Visibility="{Binding EmptyText, Converter={StaticResource Shown}}" local:LiveRegion.Setting="Polite" />
+        </Grid>
+        <StackPanel x:Name="Hints" SizeChanged="OnScrollSizeChanged">
+          <TextBlock Margin="0,6,0,0" Style="{StaticResource Hint}" Text="Lista pokazuje prawa Twojego konta. Czy token może też zapisywać, pokaże dopiero pierwsze zgłoszenie." />
+          <TextBlock Margin="0,4,0,0" Style="{StaticResource Hint}" Text="Repozytoria organizacji, w których jesteś współpracownikiem z zewnątrz, dodaj w Ustawieniach przyciskiem „Dodaj ręcznie”." />
+        </StackPanel>
       </StackPanel>
     </ScrollViewer>
-
-    <Grid Margin="20,12,20,16">
-      <Grid.RowDefinitions>
-        <RowDefinition Height="Auto" />
-        <RowDefinition Height="*" />
-        <RowDefinition Height="Auto" />
-      </Grid.RowDefinitions>
-      <DockPanel Margin="0,0,0,8">
-        <Label Margin="0,0,8,0" VerticalAlignment="Center" Content="_Szukaj" Target="{Binding ElementName=SearchBox}" />
-        <WrapPanel DockPanel.Dock="Right">
-          <Button Margin="8,0,0,0" Content="_Zaznacz wszystkie" ToolTip="Tylko widoczne na liście" Command="{Binding SelectAllCommand}" />
-          <Button Margin="8,0,0,0" Content="_Odznacz wszystkie" ToolTip="Tylko widoczne na liście" Command="{Binding UnselectAllCommand}" />
-        </WrapPanel>
-        <TextBox x:Name="SearchBox" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" />
-      </DockPanel>
-      <ListBox Grid.Row="1" MinHeight="100" ItemsSource="{Binding Rows}" ItemContainerStyle="{StaticResource RepositoryLine}" PreviewKeyDown="OnListKeyDown" PreviewMouseLeftButtonDown="OnListMouseDown" AutomationProperties.Name="Repozytoria" AutomationProperties.HelpText="Spacja zaznacza repozytorium">
-        <ListBox.ItemTemplate>
-          <DataTemplate>
-            <CheckBox Focusable="False" Margin="8,6,10,6" HorizontalContentAlignment="Stretch" IsChecked="{Binding IsSelected}" IsEnabled="{Binding CanSelect}">
-              <Grid>
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*" />
-                  <ColumnDefinition Width="Auto" />
-                  <ColumnDefinition Width="84" />
-                  <ColumnDefinition Width="84" />
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="{Binding Item.FullName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Item.FullName}" />
-                <TextBlock Grid.Column="1" Margin="8,0" Text="{Binding Note}" />
-                <TextBlock Grid.Column="2" Text="{Binding Visibility}" />
-                <TextBlock Grid.Column="3" HorizontalAlignment="Right" ToolTip="Ostatnia zmiana kodu" Text="{Binding Date}" />
-              </Grid>
-            </CheckBox>
-          </DataTemplate>
-        </ListBox.ItemTemplate>
-      </ListBox>
-      <TextBlock Grid.Row="1" Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" TextAlignment="Center" Style="{StaticResource InfoText}" Text="{Binding EmptyText}" Visibility="{Binding EmptyText, Converter={StaticResource Shown}}" AutomationProperties.LiveSetting="Polite" />
-      <TextBlock Grid.Row="2" Margin="0,6,0,0" Style="{StaticResource Hint}" Text="Lista pokazuje prawa Twojego konta. Czy token też może zapisywać, powie „Sprawdź połączenie” w Ustawieniach albo pierwsze zgłoszenie." />
-    </Grid>
   </DockPanel>
 </Window>

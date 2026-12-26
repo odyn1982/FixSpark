@@ -18,7 +18,6 @@ public partial class AddRepositoriesWindow : Window
         repositories.CloseRequested += Close;
         Loaded += OnLoaded;
         Closed += OnClosed;
-        SizeChanged += (_, _) => TopScroll.MaxHeight = Math.Max(80, ActualHeight * 0.45);
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -35,6 +34,10 @@ public partial class AddRepositoriesWindow : Window
         TokenBox.PasswordChanged -= OnTokenChanged;
         TokenBox.Clear();
     }
+
+    /// <summary>31 to marginesy góra i dół oraz piksel zapasu, żeby zaokrąglenia nie włączały paska przewijania.</summary>
+    private void OnScrollSizeChanged(object sender, SizeChangedEventArgs e) =>
+        List.Height = Math.Max(160, Math.Floor(Scroll.ActualHeight - Fields.ActualHeight - Hints.ActualHeight - 31));
 
     private void OnTokenChanged(object sender, RoutedEventArgs e) => _repositories.Enter(TokenBox.Password);
 

@@ -144,7 +144,7 @@
           <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Top" Style="{StaticResource CloseIconButton}" AutomationProperties.Name="Ukryj tę wiadomość" ToolTip="Ukryj" Command="{Binding HideMessageCommand}" Visibility="{Binding IsChanging, Converter={StaticResource ShownWhenEmpty}}" />
           <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" Content="_Przerwij" ToolTip="Zaczęta zmiana jednego zgłoszenia się dokończy" Command="{Binding StopChangingCommand}" Visibility="{Binding IsChanging, Converter={StaticResource Shown}}" />
           <ScrollViewer Focusable="False" MaxHeight="110" VerticalAlignment="Center" VerticalScrollBarVisibility="Auto">
-            <TextBlock Text="{Binding Message}" AutomationProperties.LiveSetting="Assertive">
+            <TextBlock Text="{Binding Message}" local:LiveRegion.Setting="Assertive">
               <TextBlock.Style>
                 <Style TargetType="TextBlock" BasedOn="{StaticResource InfoText}">
                   <Style.Triggers>
@@ -241,7 +241,7 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
                   <Border Margin="0,0,0,6" Padding="12,6" Style="{StaticResource WarningBox}">
-                    <TextBlock Style="{StaticResource WarningText}" Text="{Binding}" AutomationProperties.LiveSetting="Polite" />
+                    <TextBlock Style="{StaticResource WarningText}" Text="{Binding}" local:LiveRegion.Setting="Polite" />
                   </Border>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
@@ -264,7 +264,7 @@
                       <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" Content="Wyślij mimo to…" Command="{Binding DataContext.Sending.AgreeCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" Visibility="{Binding CanAgree, Converter={StaticResource Shown}}" />
                       <StackPanel VerticalAlignment="Center">
                         <TextBlock FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
-                        <TextBlock Text="{Binding Status}" AutomationProperties.LiveSetting="Polite">
+                        <TextBlock Text="{Binding Status}" local:LiveRegion.Setting="Polite">
                           <TextBlock.Style>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
                               <Style.Triggers>
@@ -421,7 +421,7 @@
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <TextBlock Margin="0,8,0,0" Style="{StaticResource DangerText}" Text="{Binding ReplyProblem}" Visibility="{Binding ReplyProblem, Converter={StaticResource Shown}}" AutomationProperties.LiveSetting="Assertive" />
+                <TextBlock Margin="0,8,0,0" Style="{StaticResource DangerText}" Text="{Binding ReplyProblem}" Visibility="{Binding ReplyProblem, Converter={StaticResource Shown}}" local:LiveRegion.Setting="Assertive" />
                 <WrapPanel Margin="0,8,0,0" IsEnabled="{Binding IsReady}">
                   <Button Margin="0,0,8,4" Content="Dodaj p_lik…" Command="{Binding PickFilesCommand}" />
                   <Button Margin="0,0,24,4" Content="Wkl_ej" ToolTip="Ctrl+V: obraz albo pliki ze schowka" Command="{Binding PasteCommand}" />
