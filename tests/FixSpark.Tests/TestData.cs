@@ -35,6 +35,12 @@ internal static class Sample
         ["https://example.com/a"], "Jan", "KOMPUTER", "1.2.3", "Windows 10 1607",
         new DateTimeOffset(2026, 12, 26, 15, 4, 0, TimeSpan.FromHours(1)), false, null, null, []);
 
+    public static AttachmentSource File(string name, string text, bool isImage = false) =>
+        new(name, isImage, () => new MemoryStream(Encoding.UTF8.GetBytes(text)));
+
+    public static AttachmentSource Unreadable(string name) =>
+        new(name, false, () => throw new UnauthorizedAccessException("brak dostępu"));
+
     public static string Read(Stream stream)
     {
         using var reader = new StreamReader(stream, Encoding.UTF8);
