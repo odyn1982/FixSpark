@@ -107,6 +107,32 @@ public sealed class SecretRedactorTests
         Assert.Equal(expected, SecretRedactor.Text(expected));
     }
 
+    /// <summary>Hasło podane w zdaniu ma co najmniej 6 znaków, w tym literę i cyfrę. Bez tego to zwykłe zdanie o haśle.</summary>
+    [Theory]
+    [InlineData("hasło użytkownika: TAJNE99x", "hasło użytkownika: ***")]
+    [InlineData("Haslo uzytkownika: TAJNE99x", "Haslo uzytkownika: ***")]
+    [InlineData("hasło to TAJNE99x, a login to jan", "hasło to ***, a login to jan")]
+    [InlineData("hasło do konta jan: TAJNE1!x", "hasło do konta jan: ***")]
+    [InlineData("Hasło administratora = 1TAJNE!x", "Hasło administratora = ***")]
+    [InlineData("hasło tymczasowe to: TAJNE2026!", "hasło tymczasowe to: ***")]
+    [InlineData("hasło do programu to TAJNE2026", "hasło do programu to ***")]
+    public void Passwords_in_sentences_are_hidden(string text, string expected)
+    {
+        Assert.Equal(expected, SecretRedactor.Text(text));
+        Assert.Equal(expected, SecretRedactor.Text(expected));
+    }
+
+    [Theory]
+    [InlineData("token=[\"a]TAJNE\",\"b\"] x", "token=*** x")]
+    [InlineData("token=[\\\"TAJNE\\\"] x", "token=*** x")]
+    [InlineData("token=[C:\\TAJNE\\a] x", "token=*** x")]
+    [InlineData("x eyJTAJNEabc.eyJTAJNE.TAJNE y", "x *** y")]
+    [InlineData("?t=eyJTAJNEabc.eyJTAJNE.TAJNE", "?t=***")]
+    [InlineData("Connect -Password TAJNE1 -x", "Connect -Password *** -x")]
+    [InlineData("program --password tajne -x", "program --password *** -x")]
+    [InlineData("klucz = TAJNEabcdef123456", "klucz = ***")]
+    public void Secrets_near_ordinary_words_are_still_hidden(string text, string expected) => Assert.Equal(expected, SecretRedactor.Text(text));
+
     /// <summary>Wartości są sklejane, bo repozytorium jest publiczne i szukają w nim automaty do prawdziwych kluczy.</summary>
     [Theory]
     [InlineData("AKIA", "TAJNETAJNETAJNE1")]
@@ -150,6 +176,23 @@ public sealed class SecretRedactorTests
     [InlineData("Hasło:\n- pole jest puste\n- przycisk nie działa")]
     [InlineData("Podpis (signature) jest pod spodem: obok ceny")]
     [InlineData("compass=północ, bypass=1")]
+    [InlineData("-hasło nie działa po zmianie")]
+    [InlineData("Lista:\n-token wygasa za szybko\n-hasło nie działa")]
+    [InlineData("Klucz = SKU")]
+    [InlineData("Klucz = EAN + kraj")]
+    [InlineData("hasło użytkownika: admin")]
+    [InlineData("hasło to nie problem")]
+    [InlineData("hasło to 8 znaków minimum")]
+    [InlineData("hasło to minimum 12 znaków")]
+    [InlineData("Hasło nie działa: błąd 500")]
+    [InlineData("Hasło nie działa: błąd404")]
+    [InlineData("Hasło jest puste, numer AB-12345")]
+    [InlineData("hasło w wersji 1.41.0 nie działa")]
+    [InlineData("hasło to pole w oknie nr 12345a")]
+    [InlineData("Hasło wygasa: 2026-12-26T14:05")]
+    [InlineData("hasło zmienione: 26.12.2026")]
+    [InlineData("Hasło do sklepu: https://example.com/a1")]
+    [InlineData("Okno Hasło ma układ: 640x440px")]
     [InlineData("")]
     public void Other_text_stays(string text) => Assert.Equal(text, SecretRedactor.Text(text));
 
@@ -205,7 +248,19 @@ public sealed class SecretRedactorTests
     [InlineData("hooks.slack.com/services/")]
     [InlineData("AKIA")]
     [InlineData("xoxb-")]
-    public void Long_text_is_checked_quickly(string part)
+    [InlineData("\\", "token=[")]
+    [InlineData("\\", "\"token\":[")]
+    [InlineData("\\", "token=[\"")]
+    [InlineData("eyJaaaa-")]
+    [InlineData("hasło ")]
+    [InlineData("hasło to ")]
+    [InlineData("hasło do a ")]
+    [InlineData("hasło nowe konta: ")]
+    [InlineData("a", "hasło: ")]
+    [InlineData("-hasło ")]
+    [InlineData("-hasło A")]
+    [InlineData("klucz = a ")]
+    public void Long_text_is_checked_quickly(string part, string start = "")
     {
         // Długość rośnie, aż pomiar trwa tyle, że da się go z czymś porównać; zły wzorzec staje na krótkim tekście.
         var count = 1_000 / part.Length;
@@ -228,7 +283,7 @@ public sealed class SecretRedactorTests
 
         Assert.Fail($"{quarter.Length} znaków: {shorter.TotalMilliseconds:0} ms, {whole.Length} znaków: {longer.TotalMilliseconds:0} ms");
 
-        string Repeat(int times) => string.Concat(Enumerable.Repeat(part, times));
+        string Repeat(int times) => start + string.Concat(Enumerable.Repeat(part, times));
 
         static TimeSpan Min(TimeSpan a, TimeSpan b) => a < b ? a : b;
 
