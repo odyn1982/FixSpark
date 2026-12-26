@@ -23,7 +23,7 @@ public sealed partial class XamlTests
 
     [Fact]
     public void All_windows_are_checked() =>
-        Assert.Superset(new HashSet<string> { "AddRepositoriesWindow", "AiPromptWindow", "MainWindow", "MessageWindow", "PreviewWindow", "ReportWindow", "SettingsWindow" }, WindowNames().ToHashSet());
+        Assert.Superset(new HashSet<string> { "AddRepositoriesWindow", "AiPromptWindow", "EditIssueWindow", "MainWindow", "MessageWindow", "PreviewWindow", "ReportWindow", "SettingsWindow" }, WindowNames().ToHashSet());
 
     [Theory]
     [MemberData(nameof(Windows))]
@@ -424,6 +424,7 @@ public sealed partial class XamlTests
     [InlineData("F5", null, "{Binding RefreshCommand}")]
     [InlineData("F5", "Ctrl", "{Binding RefreshCommand}")]
     [InlineData("N", "Ctrl", "{Binding NewReportCommand}")]
+    [InlineData("F2", null, "{Binding EditCommand}")]
     [InlineData("Return", null, "{Binding OpenCommand}")]
     public void Main_window_works_from_the_keyboard(string key, string? modifiers, string command)
     {

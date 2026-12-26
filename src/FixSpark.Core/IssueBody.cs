@@ -31,6 +31,19 @@ internal sealed partial record IssueBody(string Description, string Rest, string
         return new IssueBody(text, "", null);
     }
 
+    /// <summary>
+    /// Treść z nowym opisem. Wiersze, których osoba nie zmieniła, zostają dokładnie takie jak na GitHubie, więc obrazy i wzmianki
+    /// wpisane tam ręcznie działają dalej. Nowe wiersze mają te same zabezpieczenia co nowe zgłoszenie.
+    /// </summary>
+    public string With(string description)
+    {
+        var known = Description.Split('\n').GroupBy(GitHubIssues.Clean, StringComparer.Ordinal).ToDictionary(group => group.Key, group => new Queue<string>(group), StringComparer.Ordinal);
+        var lines = ReportText.Lines(SecretRedactor.Text(ReportText.Lines(description))).TrimEnd('\n').Split('\n').Select(line =>
+            known.TryGetValue(line, out var originals) && originals.TryDequeue(out var original) ? original : ReportText.BreakLongRuns(ReportText.Quiet(line)));
+        var text = string.Join('\n', lines);
+        return Rest.Length == 0 ? text : text + ReportText.ClosingFence(text) + (Rest.StartsWith('\n') ? "" : "\n\n") + Rest;
+    }
+
     // Czytane od końca, bo tylko koniec jest na pewno nasz, a osoba mogła wpisać w opisie cokolwiek. Kolejność części jest w ReportText.Body.
     [GeneratedRegex(
         @"(?:(?:^|\n\n)\*Skrócono\. Całość jest w pliku „opis\.txt”\.\*)?" +

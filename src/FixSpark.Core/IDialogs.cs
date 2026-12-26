@@ -30,6 +30,9 @@ public interface IDialogs
     /// <summary>Okno „Prompt AI”; wraca po zamknięciu.</summary>
     void ShowAiPrompt(AiPromptViewModel prompt);
 
+    /// <summary>Okno „Edytuj zgłoszenie”; wraca po zamknięciu.</summary>
+    void ShowEditIssue(EditIssueViewModel edit);
+
     /// <summary>Otwiera stronę w przeglądarce.</summary>
     void OpenAddress(string url);
 }

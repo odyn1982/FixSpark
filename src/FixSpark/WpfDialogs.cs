@@ -74,6 +74,8 @@ public sealed class WpfDialogs(Func<SettingsViewModel> settings, Action showRepo
 
     public void ShowAiPrompt(AiPromptViewModel prompt) => Owned(new AiPromptWindow(prompt)).ShowDialog();
 
+    public void ShowEditIssue(EditIssueViewModel edit) => Owned(new EditIssueWindow(edit)).ShowDialog();
+
     public void OpenAddress(string url)
     {
         if (ReportText.Address(url) is not { } address)

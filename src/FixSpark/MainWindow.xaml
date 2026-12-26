@@ -19,6 +19,7 @@
   <Window.InputBindings>
     <KeyBinding Key="F5" Command="{Binding RefreshCommand}" />
     <KeyBinding Key="F5" Modifiers="Ctrl" Command="{Binding RefreshCommand}" />
+    <KeyBinding Key="F2" Command="{Binding EditCommand}" />
     <KeyBinding Key="N" Modifiers="Ctrl" Command="{Binding NewReportCommand}" />
   </Window.InputBindings>
   <Window.Resources>
@@ -167,6 +168,7 @@
               <MenuItem Style="{StaticResource BarItem}" Header="{Binding ServiceMenu.Header}" HeaderStringFormat="{}{0} ▾" ItemsSource="{Binding ServiceMenu.Choices}" ItemContainerStyle="{StaticResource ActionChoice}" IsEnabled="{Binding CanChange}" />
               <MenuItem Style="{StaticResource BarItem}" Header="{Binding LabelMenu.Header}" HeaderStringFormat="{}{0} ▾" ItemsSource="{Binding LabelMenu.Choices}" ItemContainerStyle="{StaticResource ActionChoice}" IsEnabled="{Binding CanChange}" />
           </Menu>
+          <Button Margin="0,3,8,3" Content="Ed_ytuj zgłoszenie…" ToolTip="F2" Command="{Binding EditCommand}" />
           <Button Margin="0,3,8,3" Content="_Dodaj odpowiedź…" Command="{Binding ReplyCommand}" Click="OnReply" />
           <Button Margin="0,3,8,3" Content="Gene_ruj prompt AI…" Command="{Binding PromptCommand}" />
           <Button Margin="0,3" Content="Otwórz na _GitHubie" ToolTip="Enter albo dwa kliknięcia" Command="{Binding OpenCommand}" />
@@ -297,6 +299,7 @@
           <local:IssueListView.ContextMenu>
             <ContextMenu x:Name="RowMenu">
               <MenuItem Header="Otwórz na GitHubie" InputGestureText="Enter" Command="{Binding OpenCommand}" />
+              <MenuItem Header="Edytuj zgłoszenie…" InputGestureText="F2" Command="{Binding EditCommand}" />
               <MenuItem Header="Generuj prompt AI…" Command="{Binding PromptCommand}" />
               <MenuItem Header="Dodaj odpowiedź…" Command="{Binding ReplyCommand}" Click="OnReply" />
               <Separator />
@@ -394,7 +397,10 @@
           <TextBlock Margin="16,12" Style="{StaticResource Hint}" Text="Zaznacz jedno zgłoszenie, żeby zobaczyć opis, zdjęcia i odpowiedzi. Kilka zaznaczysz z Ctrl albo Shift, a wszystkie przez Ctrl+A." Visibility="{Binding Details, Converter={StaticResource ShownWhenEmpty}}" />
           <ScrollViewer x:Name="DetailsScroll" Focusable="False" VerticalScrollBarVisibility="Auto" Visibility="{Binding Details, Converter={StaticResource Shown}}">
             <StackPanel Margin="16,10,16,12" DataContext="{Binding Details}">
-              <TextBlock Style="{StaticResource Heading}" Text="{Binding Heading}" />
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Top" Style="{StaticResource LinkButton}" Content="Edytuj" AutomationProperties.Name="Edytuj zgłoszenie" ToolTip="Zmień tytuł, opis i pozostałe pola (F2)" Command="{Binding DataContext.EditCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
+                <TextBlock Style="{StaticResource Heading}" Text="{Binding Heading}" />
+              </DockPanel>
               <TextBlock Margin="0,2,0,10" Style="{StaticResource Hint}" Text="{Binding About}" />
               <ItemsControl ItemsSource="{Binding Blocks}" Focusable="False" />
               <TextBlock Margin="0,4,0,4" Style="{StaticResource Hint}" Text="{Binding CommentsNote}" Visibility="{Binding CommentsNote, Converter={StaticResource Shown}}" />

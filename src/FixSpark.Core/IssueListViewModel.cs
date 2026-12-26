@@ -73,6 +73,7 @@ public sealed partial class IssueListViewModel : ObservableObject
     private bool _stopsChanging;
     private CancellationTokenSource? _preparing;
     private bool _isClosing;
+    private EditIssueViewModel? _editing;
     private Task _changing = Task.CompletedTask;
     private long _change;
     private double _detailsShare;
@@ -240,12 +241,13 @@ public sealed partial class IssueListViewModel : ObservableObject
     /// <summary>Trwa zmiana zaznaczonych zgłoszeń.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanChange), nameof(CanStop))]
-    [NotifyCanExecuteChangedFor(nameof(PromptCommand))]
+    [NotifyCanExecuteChangedFor(nameof(PromptCommand), nameof(EditCommand))]
     public partial bool IsChanging { get; private set; }
 
     /// <summary>Trwa zbieranie odpowiedzi do promptu AI.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanChange), nameof(CanStop))]
+    [NotifyCanExecuteChangedFor(nameof(PromptCommand), nameof(EditCommand))]
     private partial bool IsPreparing { get; set; }
 
     /// <summary>Trwa coś, co można przerwać.</summary>
@@ -397,6 +399,12 @@ public sealed partial class IssueListViewModel : ObservableObject
     /// <summary>Windows chce się zamknąć. Prawda = nie teraz, bo odpowiedź nie jest wysłana, a szkicu nie ma; okno mówi dlaczego.</summary>
     public bool HoldsWindows()
     {
+        if (_editing is { IsWaiting: true })
+        {
+            _editing.SayWindowsIsClosing();
+            return true;
+        }
+
         if (Unsent() is not { Count: > 0 } replies)
         {
             return false;
@@ -1054,6 +1062,7 @@ public sealed partial class IssueListViewModel : ObservableObject
         OnPropertyChanged(nameof(CanChange));
         OpenCommand.NotifyCanExecuteChanged();
         ReplyCommand.NotifyCanExecuteChanged();
+        EditCommand.NotifyCanExecuteChanged();
         PromptCommand.NotifyCanExecuteChanged();
         ShowMenus();
     }
@@ -1207,6 +1216,63 @@ public sealed partial class IssueListViewModel : ObservableObject
 
     [RelayCommand(CanExecute = nameof(IsOneSelected))]
     private void Open() => OpenGitHub(SelectedRows[0].Issue.Url);
+
+    private bool CanEdit() => CanChange && SelectedRows.Count == 1;
+
+    /// <summary>Otwiera okno „Edytuj zgłoszenie” z tym, co jest teraz na GitHubie.</summary>
+    [RelayCommand(CanExecute = nameof(CanEdit))]
+    private async Task EditAsync()
+    {
+        var row = SelectedRows[0];
+        var issue = row.Issue;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+        IssueSource source;
+        (_preparing, IsPreparing) = (stop, true);
+        try
+        {
+            Say($"Wczytuję {row.Number}…");
+            source = await Task.Run(() => _issues.SourceAsync(issue, stop.Token));
+        }
+        catch (OperationCanceledException)
+        {
+            Say("Przerwane.");
+            return;
+        }
+        catch (GitHubException ex)
+        {
+            Say($"Nie da się teraz edytować {row.Number}. {ex.Message}", isError: true);
+            if (ex.IsGone)
+            {
+                _ = RefreshAsync(whole: true);
+            }
+
+            return;
+        }
+        finally
+        {
+            (_preparing, IsPreparing) = (null, false);
+        }
+
+        Message = null;
+        OnEdited(row, source.Data);
+        _editing = new EditIssueViewModel(row.Issue, source, _issues, _settings, _dialogs, data => OnEdited(row, data), () => _ = RefreshAsync(whole: true));
+        _editing.CloseRequested += () => Say($"Zmienione: {row.Number}.{(Rows.Contains(row) ? "" : " Ukrywają je teraz filtry albo wybrana zakładka.")}");
+        try
+        {
+            _dialogs.ShowEditIssue(_editing);
+        }
+        finally
+        {
+            _editing = null;
+        }
+    }
+
+    private void OnEdited(IssueRow row, IssueData data)
+    {
+        SetChanged(row, data);
+        ShowData();
+        SaveChanged([row]);
+    }
 
     [RelayCommand(CanExecute = nameof(IsOneSelected))]
     private void Reply() => Details?.StartReply();

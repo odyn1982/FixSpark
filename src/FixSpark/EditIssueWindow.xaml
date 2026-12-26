@@ -1,0 +1,77 @@
+<Window x:Class="FixSpark.EditIssueWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:core="clr-namespace:FixSpark.Core;assembly=FixSpark.Core"
+        xmlns:local="clr-namespace:FixSpark"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance core:EditIssueViewModel}"
+        Style="{StaticResource AppWindow}"
+        Title="FixSpark – edytuj zgłoszenie"
+        Width="780"
+        Height="640"
+        MinWidth="560"
+        MinHeight="420"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" Style="{StaticResource Footer}">
+      <StackPanel>
+        <ScrollViewer MaxHeight="110" Margin="0,0,0,8" Focusable="False" VerticalScrollBarVisibility="Auto" Visibility="{Binding Problem, Converter={StaticResource Shown}}">
+          <TextBlock Style="{StaticResource DangerText}" Text="{Binding Problem}" local:LiveRegion.Setting="Assertive" />
+        </ScrollViewer>
+        <DockPanel>
+          <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+            <Button Margin="12,3,8,3" Style="{StaticResource PrimaryButton}" Content="_Zapisz" Command="{Binding SaveCommand}" />
+            <Button Margin="0,3" Content="A_nuluj" IsCancel="True" />
+          </WrapPanel>
+          <TextBlock VerticalAlignment="Center" Style="{StaticResource Hint}" Text="Na GitHub idą tylko zmienione pola." />
+        </DockPanel>
+      </StackPanel>
+    </Border>
+
+    <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto">
+      <Grid Margin="20,14,20,16" IsEnabled="{Binding IsReady}">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <StackPanel>
+          <TextBlock Style="{StaticResource Heading}" Text="{Binding Heading}" />
+          <UniformGrid Margin="-8,0" Rows="1">
+            <StackPanel Margin="8,0">
+              <Label Content="St_atus" Target="{Binding ElementName=StatusBox}" />
+              <ComboBox x:Name="StatusBox" ItemsSource="{Binding Statuses}" SelectedItem="{Binding Status}" />
+            </StackPanel>
+            <StackPanel Margin="8,0">
+              <Label Content="_Model AI" Target="{Binding ElementName=ModelBox}" />
+              <ComboBox x:Name="ModelBox" ItemsSource="{Binding AiModels}" SelectedItem="{Binding AiModel}" />
+            </StackPanel>
+            <StackPanel Margin="8,0">
+              <Label Content="_Rodzaj" Target="{Binding ElementName=KindBox}" />
+              <ComboBox x:Name="KindBox" ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" />
+            </StackPanel>
+          </UniformGrid>
+          <UniformGrid Margin="-8,0" Rows="1">
+            <StackPanel Margin="8,0">
+              <Label Content="_Dotyczy" Target="{Binding ElementName=AreaBox}" />
+              <ComboBox x:Name="AreaBox" ItemsSource="{Binding Areas}" SelectedItem="{Binding Area}" />
+            </StackPanel>
+            <StackPanel Margin="8,0">
+              <Label Content="_Serwis" Target="{Binding ElementName=ServiceBox}" />
+              <ComboBox x:Name="ServiceBox" ItemsSource="{Binding Services}" SelectedItem="{Binding Service}" />
+            </StackPanel>
+          </UniformGrid>
+          <Label Content="_Tytuł" Target="{Binding ElementName=TitleBox}" />
+          <TextBox x:Name="TitleBox" Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" />
+        </StackPanel>
+        <DockPanel Grid.Row="1">
+          <Label DockPanel.Dock="Top" Content="_Opis" Target="{Binding ElementName=DescriptionBox}" />
+          <TextBlock DockPanel.Dock="Bottom" Margin="0,4,0,0" Style="{StaticResource Hint}" Text="{Binding DescriptionNote}" />
+          <TextBox x:Name="DescriptionBox" MinHeight="150" Style="{StaticResource LinesBox}" Text="{Binding Description, UpdateSourceTrigger=PropertyChanged}" />
+        </DockPanel>
+      </Grid>
+    </ScrollViewer>
+  </DockPanel>
+</Window>

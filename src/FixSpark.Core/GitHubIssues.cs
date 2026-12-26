@@ -50,6 +50,20 @@ public sealed class IssueChangeException(string message, IssueData? current) : E
     public IssueData? Current { get; } = current;
 }
 
+/// <summary>Zgłoszenie razem z tytułem i treścią dokładnie takimi, jakie są na GitHubie, do edycji.</summary>
+public sealed record IssueSource(IssueData Data, string RawTitle, string RawBody)
+{
+    /// <summary>Część napisana przez osobę; bez budowy FixSparka cała treść.</summary>
+    public string Description => GitHubIssues.Clean(IssueBody.Read(RawBody).Description);
+}
+
+/// <summary>Ktoś zmienił w międzyczasie to, co miało się zapisać. Nic nie zostało zapisane.</summary>
+/// <param name="current">Co jest teraz na GitHubie.</param>
+public sealed class IssueConflictException(IssueSource current) : Exception("Ktoś zmienił to zgłoszenie na GitHubie.")
+{
+    public IssueSource Current { get; } = current;
+}
+
 /// <summary>
 /// Czyta i zmienia zgłoszenia na GitHubie. Etykiety zmienia pojedynczo, więc te dodane w międzyczasie zostają.
 /// Metody zmieniające zwracają zgłoszenie takie, jakie jest po zmianie na GitHubie.
@@ -108,6 +122,86 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
     /// <summary>Zgłoszenie takie, jakie jest teraz na GitHubie.</summary>
     /// <exception cref="GitHubException">Nie udało się go wczytać albo zostało przeniesione.</exception>
     public Task<IssueData> FreshAsync(IssueItem issue, CancellationToken cancellationToken) => FreshAsync(Access(issue).Access, issue, cancellationToken);
+
+    /// <summary>To samo, z nietkniętym tekstem do edycji.</summary>
+    /// <exception cref="GitHubException">Nie udało się go wczytać albo zostało przeniesione.</exception>
+    public Task<IssueSource> SourceAsync(IssueItem issue, CancellationToken cancellationToken) => SourceAsync(Access(issue).Access, issue, cancellationToken);
+
+    /// <summary>Zapisuje tytuł i opis. Zmienia tylko to, co jest podane.</summary>
+    /// <param name="opened">Zgłoszenie, które osoba zobaczyła przed zmianą.</param>
+    /// <param name="title">Null = bez zmiany.</param>
+    /// <param name="description">Część osoby, zobacz <see cref="IssueSource.Description"/>; null = bez zmiany.</param>
+    /// <param name="publicAllowed">Czy osoba zgodziła się na publiczne repozytorium.</param>
+    /// <exception cref="IssueConflictException">Ktoś zmienił ten sam tekst.</exception>
+    /// <exception cref="PublicRepositoryException">Brakuje zgody na publiczne repozytorium.</exception>
+    /// <exception cref="IssueChangeException">Nie udało się.</exception>
+    public async Task<IssueSource> SetTextAsync(
+        IssueItem issue, IssueSource opened, string? title, string? description, bool publicAllowed, CancellationToken cancellationToken)
+    {
+        IssueSource? current = null;
+        try
+        {
+            var repository = Access(issue).Access;
+            current = await SourceAsync(repository, issue, cancellationToken).ConfigureAwait(false);
+            var newTitle = title is null ? null : ReportText.OneLine(SecretRedactor.Text(title));
+            var newBody = description is null ? null : IssueBody.Read(current.RawBody).With(description);
+
+            // Taki sam tekst jak nasz to poprzednia próba, po której nie przyszła odpowiedź.
+            newTitle = newTitle == current.RawTitle ? null : newTitle;
+            newBody = newBody == current.RawBody ? null : newBody;
+            if (newTitle is null && newBody is null)
+            {
+                return current;
+            }
+
+            if ((newTitle is not null && current.RawTitle != opened.RawTitle) || (newBody is not null && current.RawBody != opened.RawBody))
+            {
+                throw new IssueConflictException(current);
+            }
+
+            if (newTitle?.Length > ReportText.MaxTitle || newBody?.Length > ReportText.MaxBody)
+            {
+                throw new GitHubException(newTitle?.Length > ReportText.MaxTitle
+                    ? $"Tytuł jest za długi. Może mieć najwyżej {ReportText.MaxTitle} znaków."
+                    : "Opis jest za długi. Skróć go.");
+            }
+
+            if (!publicAllowed && (await gitHub.GetRepositoryAsync(repository, cancellationToken).ConfigureAwait(false)).IsPublic)
+            {
+                throw new PublicRepositoryException($"Repozytorium „{repository}” jest publiczne.", PublicPart.Issues);
+            }
+
+            var fields = new Dictionary<string, string>();
+            if (newTitle is not null)
+            {
+                fields["title"] = newTitle;
+            }
+
+            if (newBody is not null)
+            {
+                fields["body"] = newBody;
+            }
+
+            var reply = await SaveAsync(repository, fields).ConfigureAwait(false);
+            return ReadSource(issue.Repository, reply.Body) is { } saved && reply.Status == HttpStatusCode.OK ? saved : throw Refused(reply, repository);
+        }
+        catch (GitHubException ex)
+        {
+            throw new IssueChangeException(ex.Message, current?.Data) { IsGone = ex.IsGone };
+        }
+
+        async Task<GitHubReply> SaveAsync(RepositoryAccess repository, Dictionary<string, string> fields)
+        {
+            try
+            {
+                return await gitHub.SendAsync(HttpMethod.Patch, repository, Path(issue), Json(fields), cancellationToken).ConfigureAwait(false);
+            }
+            catch (GitHubException ex) when (IsUncertain(ex))
+            {
+                throw new IssueChangeException($"Nie wiadomo, czy GitHub zapisał zmianę. {ex.Message} Naciśnij „Zapisz” jeszcze raz.", null);
+            }
+        }
+    }
 
     /// <summary>Odpowiedzi od najstarszej.</summary>
     /// <exception cref="GitHubException">Nie udało się ich wczytać.</exception>
@@ -394,6 +488,9 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
             url);
     }
 
+    private static IssueSource? ReadSource(string repository, JsonElement json) =>
+        Read(repository, json) is { } data ? new IssueSource(data, GitHubClient.Text(json, "title") ?? "", GitHubClient.Text(json, "body") ?? "") : null;
+
     private static IssueComment ReadComment(JsonElement json) => new(
         GitHubClient.Text(GitHubClient.Property(json, "user"), "login") ?? "",
         Date(json, "created_at") ?? default,
@@ -404,7 +501,7 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
         : [];
 
     /// <summary>Niewidoczny znak, który FixSpark dodaje przy wysyłaniu, przeszkadzałby w szukaniu i kopiowaniu.</summary>
-    private static string Clean(string? text) => (text ?? "").Replace(ReportText.Joiner, "", StringComparison.Ordinal);
+    internal static string Clean(string? text) => (text ?? "").Replace(ReportText.Joiner, "", StringComparison.Ordinal);
 
     private static DateTimeOffset? Date(JsonElement json, string name) =>
         DateTimeOffset.TryParse(GitHubClient.Text(json, name), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var date) ? date : null;
@@ -521,15 +618,18 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
     private static bool IsUncertain(GitHubException error) => error.Status is null || (int)error.Status is >= 500 or 408 or < 300;
 
     /// <summary>Zgłoszenie takie, jakie jest teraz. Przeniesione jest już czym innym, więc nie wolno go zmieniać.</summary>
-    private async Task<IssueData> FreshAsync(RepositoryAccess repository, IssueItem issue, CancellationToken cancellationToken)
+    private async Task<IssueData> FreshAsync(RepositoryAccess repository, IssueItem issue, CancellationToken cancellationToken) =>
+        (await SourceAsync(repository, issue, cancellationToken).ConfigureAwait(false)).Data;
+
+    private async Task<IssueSource> SourceAsync(RepositoryAccess repository, IssueItem issue, CancellationToken cancellationToken)
     {
         var reply = await gitHub.SendAsync(HttpMethod.Get, repository, Path(issue), null, cancellationToken).ConfigureAwait(false);
-        if (reply.Status != HttpStatusCode.OK || Read(issue.Repository, reply.Body) is not { } fresh)
+        if (reply.Status != HttpStatusCode.OK || ReadSource(issue.Repository, reply.Body) is not { } fresh)
         {
             throw Refused(reply, repository);
         }
 
-        return string.Equals(fresh.Url, issue.Url, StringComparison.OrdinalIgnoreCase)
+        return string.Equals(fresh.Data.Url, issue.Url, StringComparison.OrdinalIgnoreCase)
             ? fresh
             : throw new GitHubException("Zgłoszenie ma na GitHubie inny adres, np. zostało przeniesione. FixSpark wczytuje listę od nowa.") { IsGone = true };
     }

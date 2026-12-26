@@ -21,7 +21,7 @@ public static partial class ReportText
     public const string ModelPrefix = "model";
     public const string ProgramPrefix = "program";
 
-    private const int MaxTitle = 256;
+    internal const int MaxTitle = 256;
     private const int MaxLabel = 50;
 
     // Razem z 14 plikami i danymi na końcu części mieszczą się w MaxBody.
@@ -263,13 +263,13 @@ public static partial class ReportText
     private static string Context(Report report) =>
         BreakLongRuns(Lines(SecretRedactor.Data(report.Context ?? "")).Trim('\n'));
 
-    private static string Lines(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
+    internal static string Lines(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
 
     /// <summary>
     /// Osoby i inne zgłoszenia nie dostają powiadomień, a wpisane „&lt;…&gt;” zostaje widocznym tekstem.
     /// Adresy http zostają bez zmian, żeby dalej działały.
     /// </summary>
-    private static string Quiet(string text) =>
+    internal static string Quiet(string text) =>
         Special().Replace(text, match => match.Groups["address"].Success ? match.Value : match.Value + Joiner);
 
     private static string Inline(string text)
@@ -282,7 +282,7 @@ public static partial class ReportText
         url.Replace(" ", "%20").Replace("(", "%28").Replace(")", "%29").Replace("<", "%3C").Replace(">", "%3E");
 
     // Bez tego sam blok kodu musiałby mieć ogranicznik dłuższy niż cała treść.
-    private static string BreakLongRuns(string text) => LongFence().Replace(text, "$0" + Joiner);
+    internal static string BreakLongRuns(string text) => LongFence().Replace(text, "$0" + Joiner);
 
     private static int LongestBacktickRun(string text)
     {
@@ -299,7 +299,7 @@ public static partial class ReportText
     /// Zakończenie bloku kodu, którego osoba nie zamknęła; inaczej wchłonąłby zdjęcia i dane.
     /// W liście ma wcięcie takie jak otwarcie, bo bez wcięcia zakończyłoby listę i zaczęło nowy blok.
     /// </summary>
-    private static string ClosingFence(string text)
+    internal static string ClosingFence(string text)
     {
         string? open = null;
         var openIndent = 0;

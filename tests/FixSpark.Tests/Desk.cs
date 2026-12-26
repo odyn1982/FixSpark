@@ -79,6 +79,19 @@ internal sealed class FakeDialogs : IDialogs
     public AiPromptViewModel? Prompt { get; private set; }
 
     public void ShowAiPrompt(AiPromptViewModel prompt) => Prompt = prompt;
+
+    public EditIssueViewModel? Edit { get; private set; }
+
+    public IssueListViewModel? EditedList { get; set; }
+
+    /// <summary>Co się dzieje, gdy okno „Edytuj zgłoszenie” jest otwarte.</summary>
+    public Action<IssueListViewModel, EditIssueViewModel>? OnEdit { get; set; }
+
+    public void ShowEditIssue(EditIssueViewModel edit)
+    {
+        Edit = edit;
+        OnEdit?.Invoke(EditedList!, edit);
+    }
 }
 
 internal sealed class FakeClipboard : IClipboardFiles, IClipboardText
