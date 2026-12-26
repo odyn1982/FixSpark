@@ -74,6 +74,7 @@ public static partial class SecretRedactor
     private static partial Regex ConnectionStringPassword();
 
     // nazwa=wartość, nazwa: wartość, "nazwa":"wartość" i "nazwa":[…], także wewnątrz tekstu z odwrotnymi ukośnikami.
+    // Słowo schematu przed wartością („token: Bearer …”) znika razem z nią.
     // Bez cudzysłowu wartość w JSON kończy się przecinkiem lub nawiasem, a poza nim odstępem, „&” albo „;”.
     [GeneratedRegex(
         @"(?<![\w-])(?<name>" + Names + @"(?<json>\\*[""']|%(?:25)*22)?" + Separator + @"[ \t]*)" +
@@ -82,7 +83,7 @@ public static partial class SecretRedactor
         @"|(?<quote>')(?>(?:''|[^'\r\n])*)'?" +
         @"|\[(?>(?:\\+""[^""\\]*(?:\\+""|\z)|""(?:\\.|[^""\\])*(?:""|\z)|[^\]""])*)\]?" +
         @"|\{[^}]*\}?" +
-        @"|(?(json)[^\s&;,}\]]+|[^\s&;]+))",
+        @"|(?:(?:Bearer|Basic|Token|ApiKey|OAuth)[ \t]+)?(?(json)[^\s&;,}\]]+|[^\s&;]+))",
         Options)]
     private static partial Regex NamedValue();
 
