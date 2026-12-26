@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 using FixSpark.Core;
 
 namespace FixSpark;
@@ -24,7 +25,13 @@ public partial class SettingsWindow : Window
             Close();
         };
         settings.PropertyChanged += OnSettingsChanged;
-        Loaded += (_, _) => NameBox.Focus();
+        Loaded += (_, _) =>
+        {
+            NameBox.Focus();
+
+            // Dopiero gdy to okno już widać, bo następne otwiera się na nim.
+            Dispatcher.BeginInvoke(_settings.Open, DispatcherPriority.Background);
+        };
     }
 
     protected override void OnClosing(CancelEventArgs e)

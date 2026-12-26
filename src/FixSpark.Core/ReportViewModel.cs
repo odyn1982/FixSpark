@@ -381,7 +381,11 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     private Task PreviewAsync() => WorkAsync(async () =>
     {
         ShownLog = null;
-        ShownLog = LogPath is { } path ? await ReadLogAsync(path) : null;
+        if (LogPath is { } path && (ShownLog = await ReadLogAsync(path)) is null)
+        {
+            return;
+        }
+
         if (await BuildAsync() is not { } report)
         {
             return;

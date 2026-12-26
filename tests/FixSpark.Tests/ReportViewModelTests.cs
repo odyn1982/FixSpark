@@ -962,6 +962,30 @@ public sealed class ReportViewModelTests
         Assert.Null(report.LogNote);
     }
 
+    /// <summary>Drugie czytanie mogłoby się już udać i pokazać dziennik, którego okno nie zapamiętało.</summary>
+    [Fact]
+    public async Task Preview_does_not_open_when_the_log_cannot_be_read()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var log = desk.Folder.File("program.log");
+        await desk.Settings.UpdateAsync(config => config with { Programs = [Desk.Program(log: log)] });
+        var report = await desk.TypedAsync();
+        report.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(report.Message) && report.Message?.Contains("dziennika") == true)
+            {
+                File.WriteAllText(log, "wpis, który pojawił się za późno");
+            }
+        };
+
+        await report.PreviewCommand.ExecuteAsync(null);
+
+        Assert.Null(desk.Dialogs.Preview);
+        Assert.True(report.IsError);
+        Assert.Null(report.LogNote);
+    }
+
     [Fact]
     public async Task Draft_deleted_while_a_file_is_copied_does_not_come_back()
     {

@@ -50,7 +50,8 @@
               <TextBox x:Name="PersonBox" Text="{Binding Person, UpdateSourceTrigger=PropertyChanged}" />
             </StackPanel>
             <StackPanel DockPanel.Dock="Bottom">
-              <Button Margin="0,8,0,0" Content="_Dodaj program" Command="{Binding AddCommand}" />
+              <Button Margin="0,8,0,0" Content="Dodaj z Git_Huba…" ToolTip="Wybierz repozytoria z listy" Command="{Binding AddFromGitHubCommand}" />
+              <Button Margin="0,8,0,0" Content="_Dodaj ręcznie" Command="{Binding AddCommand}" />
               <Grid Margin="0,8,0,0">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*" />
@@ -70,7 +71,7 @@
             </ListBox>
           </DockPanel>
 
-          <TextBlock Grid.Column="1" Margin="24,0,20,0" Style="{StaticResource InfoText}" Text="Dodaj pierwszy program, do którego chcesz wysyłać zgłoszenia. Wystarczy nazwa, repozytorium na GitHubie i token." Visibility="{Binding HasSelected, Converter={StaticResource ShownWhenEmpty}}" />
+          <TextBlock Grid.Column="1" Margin="24,0,20,0" Style="{StaticResource InfoText}" Text="Dodaj programy z listy repozytoriów na GitHubie albo ręcznie. Wystarczy nazwa, repozytorium i token." Visibility="{Binding HasSelected, Converter={StaticResource ShownWhenEmpty}}" />
           <ScrollViewer Focusable="False" x:Name="ProgramScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto" Visibility="{Binding HasSelected, Converter={StaticResource Shown}}">
             <StackPanel Margin="24,0,20,20" DataContext="{Binding Selected}">
               <Label Margin="0,0,0,4" Content="_Nazwa programu" Target="{Binding ElementName=NameBox}" />

@@ -386,7 +386,7 @@ public sealed partial class GitHubClient(HttpClient http, TimeProvider? time = n
     private static string Code(GitHubReply reply) => ((int)reply.Status).ToString(CultureInfo.InvariantCulture);
 
     /// <summary>Co odpisał GitHub, bez tajnych danych. Skracanie jest na końcu, żeby nie przeciąć tokenu przed ukryciem.</summary>
-    private static string Answer(GitHubReply reply, RepositoryAccess repository)
+    internal static string Answer(GitHubReply reply, RepositoryAccess repository)
     {
         var parts = new List<string?> { Text(reply.Body, "message") };
         if (Property(reply.Body, "errors") is { ValueKind: JsonValueKind.Array } errors)

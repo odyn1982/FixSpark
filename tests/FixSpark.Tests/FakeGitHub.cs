@@ -35,6 +35,9 @@ internal sealed class FakeGitHub : HttpMessageHandler
 
     public List<JsonObject> Issues { get; } = [];
 
+    /// <summary>Repozytoria widoczne dla tokenu w „/user/repos”; token spoza listy jest nieważny.</summary>
+    public Dictionary<string, List<JsonObject>> Visible { get; } = [];
+
     /// <summary>Odpowiedzi z „{repozytorium}#{numer}”.</summary>
     public Dictionary<string, JsonArray> Comments { get; } = [];
 
@@ -79,6 +82,17 @@ internal sealed class FakeGitHub : HttpMessageHandler
         ["permissions"] = new JsonObject { ["push"] = true },
     };
 
+    /// <summary>Pozycja listy „/user/repos”.</summary>
+    public static JsonObject Listed(string name, bool isPrivate = true, bool push = true, bool triage = true, bool issues = true, bool archived = false) => new()
+    {
+        ["full_name"] = name,
+        ["private"] = isPrivate,
+        ["has_issues"] = issues,
+        ["archived"] = archived,
+        ["pushed_at"] = "2026-12-20T10:00:00Z",
+        ["permissions"] = new JsonObject { ["admin"] = false, ["push"] = push, ["triage"] = triage, ["pull"] = true },
+    };
+
     public static HttpResponseMessage Reply(int status, string message, params (string Name, string Value)[] headers)
     {
         var response = Json(status, new JsonObject { ["message"] = message });
@@ -120,6 +134,11 @@ internal sealed class FakeGitHub : HttpMessageHandler
 
     private HttpResponseMessage Handle(Request request)
     {
+        if (request.Path == "/user/repos")
+        {
+            return ListVisible(request);
+        }
+
         var parts = request.Path.Split('/', 5, StringSplitOptions.RemoveEmptyEntries);
         var name = $"{parts[1]}/{parts[2]}";
         if (parts[0] != "repos" || !Repositories.TryGetValue(name, out var repository))
@@ -202,6 +221,24 @@ internal sealed class FakeGitHub : HttpMessageHandler
             default:
                 return Reply(404, "Not Found");
         }
+    }
+
+    private HttpResponseMessage ListVisible(Request request)
+    {
+        if (!Visible.TryGetValue(request.Token ?? "", out var visible))
+        {
+            return Reply(401, "Bad credentials");
+        }
+
+        var query = System.Web.HttpUtility.ParseQueryString(request.Query);
+        var (page, size) = (int.Parse(query["page"] ?? "1"), int.Parse(query["per_page"] ?? "30"));
+        var response = Json(200, new JsonArray([.. visible.Skip((page - 1) * size).Take(size).Select(repository => repository.DeepClone())]));
+        if (visible.Count > page * size)
+        {
+            response.Headers.TryAddWithoutValidation("Link", $"<https://api.github.com/user/repos?per_page={size}&sort=full_name&page={page + 1}>; rel=\"next\"");
+        }
+
+        return response;
     }
 
     private HttpResponseMessage HandleIssue(Request request, string name, string[] parts)

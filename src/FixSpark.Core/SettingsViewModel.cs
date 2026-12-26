@@ -11,11 +11,14 @@ public sealed partial class TokenEditor : ObservableObject
 {
     private readonly string? _saved;
     private readonly bool _isUnreadable;
+    private readonly bool _isNew;
     private string? _entered;
     private bool _isCleared;
 
-    internal TokenEditor(string? saved, bool isUnreadable)
+    /// <param name="saved">Token programu; przy dodanym programie jeszcze niezapisany.</param>
+    internal TokenEditor(string? saved, bool isUnreadable, bool isNew)
     {
+        _isNew = isNew;
         _saved = saved;
         _isUnreadable = isUnreadable;
     }
@@ -30,6 +33,7 @@ public sealed partial class TokenEditor : ObservableObject
     public string Status =>
         _entered is not null ? "Nowy token wpisany. Zapisze się po „Zapisz”."
         : _isCleared ? "Token zostanie usunięty po „Zapisz”."
+        : _saved is not null && _isNew ? "Token jest wpisany. Zapisze się po „Zapisz”."
         : _saved is not null ? "Token jest zapisany. Wpisz nowy tylko wtedy, gdy chcesz go zmienić."
         : _isUnreadable ? "Token jest z innego komputera albo konta Windows. Wpisz go jeszcze raz."
         : "Brak tokenu.";
@@ -69,8 +73,8 @@ public sealed partial class ProgramEditor : ObservableObject
     {
         _isNew = settings is null;
         Id = program.Id;
-        IssuesToken = new TokenEditor(program.IssuesToken, settings?.HasUnreadableToken(Id, files: false) == true);
-        FilesToken = new TokenEditor(program.FilesToken, settings?.HasUnreadableToken(Id, files: true) == true);
+        IssuesToken = new TokenEditor(program.IssuesToken, settings?.HasUnreadableToken(Id, files: false) == true, _isNew);
+        FilesToken = new TokenEditor(program.FilesToken, settings?.HasUnreadableToken(Id, files: true) == true, _isNew);
         Name = program.Name;
         IssuesRepository = program.IssuesRepository;
         Areas = TextLines.Join(program.Areas);
@@ -273,6 +277,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly GitHubClient _gitHub;
     private readonly IDialogs _dialogs;
     private readonly string _opened;
+    private readonly bool _isFirst;
 
     public SettingsViewModel(AppSettings settings, ReportQueue queue, GitHubClient gitHub, IDialogs dialogs)
     {
@@ -288,7 +293,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         SelectedModel = Models.FirstOrDefault();
         BugPrompt = config.BugPrompt ?? DefaultPrompts.Bug;
         IdeaPrompt = config.IdeaPrompt ?? DefaultPrompts.Idea;
-        if (Programs.Count == 0)
+        _isFirst = Programs.Count == 0;
+        if (_isFirst)
         {
             Add(); // Pierwsze uruchomienie: od razu puste pola do wypełnienia.
         }
@@ -339,9 +345,59 @@ public sealed partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private void Add()
     {
-        var program = new ProgramEditor(new ProgramProfile(NewId(), "", "", null, [], [], false, null, null, null, null, null), null);
+        var program = NewProgram("", "", null);
         Programs.Add(program);
         Selected = program;
+    }
+
+    private static ProgramEditor NewProgram(string name, string repository, string? token) =>
+        new(new ProgramProfile(NewId(), name, repository, token, [], [], false, null, null, null, null, null), null);
+
+    /// <summary>Okno jest już widoczne. Bez programów od razu pokazuje listę repozytoriów.</summary>
+    public void Open()
+    {
+        if (_isFirst)
+        {
+            AddFromGitHub();
+        }
+    }
+
+    /// <summary>Wybrane repozytoria stają się programami na liście; zapisuje je dopiero „Zapisz”.</summary>
+    [RelayCommand]
+    private void AddFromGitHub()
+    {
+        using var repositories = new AddRepositoriesViewModel(new RepositoryList(_gitHub), [.. Programs.Select(program => program.Build())], _dialogs);
+        _dialogs.ShowAddRepositories(repositories);
+        if (repositories.Chosen.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var blank in Programs.Where(program => program.IsBlank).ToList())
+        {
+            Programs.Remove(blank);
+        }
+
+        var first = Programs.Count;
+        foreach (var (repository, token) in repositories.Chosen)
+        {
+            Programs.Add(NewProgram(FreeName(repository.FullName), repository.FullName, token));
+        }
+
+        Selected = Programs[first];
+    }
+
+    /// <summary>„nazwa”, a gdy jest zajęta, „nazwa (właściciel)” i kolejne numery.</summary>
+    private string FreeName(string repository)
+    {
+        var (owner, name) = (repository.Split('/')[0], repository.Split('/')[1]);
+        var free = name;
+        for (var number = 1; Programs.Any(program => IsNamed(program, free)); number++)
+        {
+            free = number == 1 ? $"{name} ({owner})" : $"{name} ({owner}) {number}";
+        }
+
+        return free;
     }
 
     [RelayCommand(CanExecute = nameof(HasSelected))]

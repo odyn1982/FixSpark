@@ -25,6 +25,19 @@ internal sealed class UiThread : SynchronizationContext, IDisposable
         }
     }
 
+    /// <summary>Jak ShowDialog w WPF: wywołana w wątku okna czeka, a wątek okna dalej pracuje.</summary>
+    public void PumpUntil(Func<bool> isTrue)
+    {
+        for (var i = 0; !isTrue(); i++)
+        {
+            Assert.True(i < 1000, "Nie doczekano się");
+            if (_work.TryTake(out var action, 10))
+            {
+                action();
+            }
+        }
+    }
+
     public Awaiter GetAwaiter() => new(this);
 
     public void Dispose() => _work.CompleteAdding();

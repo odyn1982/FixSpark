@@ -21,6 +21,9 @@ public interface IDialogs
 
     void ShowSettings();
 
+    /// <summary>Okno z listą repozytoriów; wraca po zamknięciu.</summary>
+    void ShowAddRepositories(AddRepositoriesViewModel repositories);
+
     /// <summary>Otwiera okno nowego zgłoszenia albo pokazuje już otwarte.</summary>
     void ShowReport();
 

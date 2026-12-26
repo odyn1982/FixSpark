@@ -23,7 +23,7 @@ public sealed partial class XamlTests
 
     [Fact]
     public void All_windows_are_checked() =>
-        Assert.Superset(new HashSet<string> { "AiPromptWindow", "MainWindow", "MessageWindow", "PreviewWindow", "ReportWindow", "SettingsWindow" }, WindowNames().ToHashSet());
+        Assert.Superset(new HashSet<string> { "AddRepositoriesWindow", "AiPromptWindow", "MainWindow", "MessageWindow", "PreviewWindow", "ReportWindow", "SettingsWindow" }, WindowNames().ToHashSet());
 
     [Theory]
     [MemberData(nameof(Windows))]
@@ -224,6 +224,8 @@ public sealed partial class XamlTests
     {
         var root = Load("SettingsWindow");
         Assert.Single(root.Descendants(Ui + "PasswordBox"));
+        Assert.Single(Load("AddRepositoriesWindow").Descendants(Ui + "PasswordBox"));
+        Assert.Contains("TokenBox.Clear()", File.ReadAllText(Folder("AddRepositoriesWindow.xaml.cs")));
         Assert.Equal(2, root.Descendants(Ui + "ContentControl").Count(e => ((string?)e.Attribute("ContentTemplate"))!.Contains("TokenTemplate")));
         Assert.DoesNotContain(root.Descendants(Ui + "TextBox"), e => ((string?)e.Attribute("Text"))!.Contains("Token"));
     }

@@ -46,6 +46,8 @@ public sealed class WpfDialogs(Func<SettingsViewModel> settings, Action showRepo
 
     public void ShowSettings() => Owned(new SettingsWindow(settings())).ShowDialog();
 
+    public void ShowAddRepositories(AddRepositoriesViewModel repositories) => Owned(new AddRepositoriesWindow(repositories)).ShowDialog();
+
     public void ShowReport() => showReport();
 
     public void ShowAiPrompt(AiPromptViewModel prompt) => Owned(new AiPromptWindow(prompt)).ShowDialog();

@@ -61,6 +61,17 @@ internal sealed class FakeDialogs : IDialogs
 
     public void ShowReport() => ReportsShown++;
 
+    /// <summary>Co osoba robi w oknie z listą repozytoriów; bez tego od razu je zamyka.</summary>
+    public Action<AddRepositoriesViewModel>? OnRepositories { get; set; }
+
+    public int RepositoriesShown { get; private set; }
+
+    public void ShowAddRepositories(AddRepositoriesViewModel repositories)
+    {
+        RepositoriesShown++;
+        OnRepositories?.Invoke(repositories);
+    }
+
     public AiPromptViewModel? Prompt { get; private set; }
 
     public void ShowAiPrompt(AiPromptViewModel prompt) => Prompt = prompt;
