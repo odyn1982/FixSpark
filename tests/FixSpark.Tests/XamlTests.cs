@@ -153,6 +153,20 @@ public sealed partial class XamlTests
     }
 
     /// <summary>Po tej nazwie WPF znajduje treść zakładki dla czytnika ekranu. Bez niej całe Ustawienia są dla niego puste.</summary>
+    /// <summary>Oba pola na token są z jednego szablonu, a czytnik ekranu musi powiedzieć, który to token.</summary>
+    [Fact]
+    public void Token_fields_have_different_names()
+    {
+        var root = Load("SettingsWindow");
+        Assert.StartsWith("{Binding Tag, RelativeSource=", (string?)root.Descendants(Ui + "PasswordBox").Single().Attribute("AutomationProperties.Name"));
+
+        var fields = root.Descendants(Ui + "ContentControl").Where(control => (string?)control.Attribute("ContentTemplate") == "{StaticResource TokenTemplate}").ToList();
+
+        Assert.Equal(2, fields.Count);
+        Assert.All(fields, field => Assert.Equal((string?)((XElement)field.PreviousNode!).Attribute("Text"), (string?)field.Attribute("Tag")));
+        Assert.Equal(2, fields.Select(field => (string?)field.Attribute("Tag")).Distinct().Count());
+    }
+
     [Fact]
     public void Tab_content_is_visible_to_a_screen_reader()
     {
@@ -469,6 +483,12 @@ public sealed partial class XamlTests
             {
                 mistakes.Add($"Niezamknięte wiązanie {value}");
                 return null;
+            }
+
+            // Tag elementu, w którym jest szablon, a nie danych; zobacz Token_fields_have_different_names.
+            if (value == "{Binding Tag, RelativeSource={RelativeSource AncestorType=ContentControl}}")
+            {
+                return typeof(string);
             }
 
             if (ElementName().Match(value) is { Success: true } other)

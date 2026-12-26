@@ -21,7 +21,7 @@
       <StackPanel>
         <DockPanel>
           <Button DockPanel.Dock="Right" Margin="8,0,0,0" Content="Usuń token" Click="OnTokenRemoved" Command="{Binding ClearCommand}" />
-          <PasswordBox AutomationProperties.Name="Token GitHub" PasswordChanged="OnTokenChanged" DataContextChanged="OnTokenOwnerChanged" />
+          <PasswordBox AutomationProperties.Name="{Binding Tag, RelativeSource={RelativeSource AncestorType=ContentControl}}" PasswordChanged="OnTokenChanged" DataContextChanged="OnTokenOwnerChanged" />
         </DockPanel>
         <TextBlock Margin="0,4,0,0" Style="{StaticResource Hint}" Text="{Binding Status}" />
       </StackPanel>
@@ -89,7 +89,7 @@
               <TextBlock Margin="0,4,0,0" Style="{StaticResource Hint}" Text="Na przykład właściciel/nazwa. Możesz też wkleić adres strony repozytorium." />
 
               <TextBlock Style="{StaticResource FieldName}" Text="Token GitHub do zgłoszeń" />
-              <ContentControl Focusable="False" Content="{Binding IssuesToken}" ContentTemplate="{StaticResource TokenTemplate}" />
+              <ContentControl Focusable="False" Tag="Token GitHub do zgłoszeń" Content="{Binding IssuesToken}" ContentTemplate="{StaticResource TokenTemplate}" />
 
               <TextBlock Style="{StaticResource FieldName}" Text="Zdjęcia i pliki" />
               <RadioButton Margin="0,4" GroupName="FilesTarget" Content="W _tym samym repozytorium" IsChecked="{Binding IsSameRepository}" />
@@ -98,7 +98,7 @@
                 <Label Content="R_epozytorium na zdjęcia i pliki" Target="{Binding ElementName=FilesBox}" />
                 <TextBox x:Name="FilesBox" Text="{Binding FilesRepository, UpdateSourceTrigger=PropertyChanged}" />
                 <TextBlock Style="{StaticResource FieldName}" Text="Token GitHub do zdjęć i plików" />
-                <ContentControl Focusable="False" Content="{Binding FilesToken}" ContentTemplate="{StaticResource TokenTemplate}" />
+                <ContentControl Focusable="False" Tag="Token GitHub do zdjęć i plików" Content="{Binding FilesToken}" ContentTemplate="{StaticResource TokenTemplate}" />
                 <TextBlock Margin="0,8,0,0" Style="{StaticResource Hint}" Text="Token do zgłoszeń potrzebuje wtedy tylko uprawnienia Issues – Read and write, a token do plików Contents – Read and write wyłącznie w repozytorium na pliki." />
               </StackPanel>
               <Border Margin="0,8,0,0" Style="{StaticResource WarningBox}" Visibility="{Binding ShowsTokenWarning, Converter={StaticResource Shown}}">
