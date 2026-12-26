@@ -57,12 +57,12 @@ public static partial class ReportText
             .Select(link => $"Link „{link.Trim()}” musi zaczynać się od http:// albo https://."));
         if (report.Attachments.Count > MaxAttachments)
         {
-            problems.Add($"Można dodać najwyżej {MaxAttachments} zdjęć i plików.");
+            problems.Add(TooMany);
         }
 
         problems.AddRange(report.Attachments
             .Where(file => file.Size > MaxAttachmentBytes)
-            .Select(file => $"Plik „{file.FileName}” ma ponad 25 MB."));
+            .Select(file => TooBig(file.FileName)));
         return problems;
     }
 
@@ -184,12 +184,12 @@ public static partial class ReportText
 
         if (Context(report).Length > MaxContext)
         {
-            files.Add((ContextFile, SecretRedactor.Text(report.Context!)));
+            files.Add((ContextFile, SecretRedactor.Data(report.Context!)));
         }
 
         if (!string.IsNullOrWhiteSpace(report.Log))
         {
-            files.Add((LogFile, SecretRedactor.Text(report.Log)));
+            files.Add((LogFile, SecretRedactor.Data(report.Log)));
         }
 
         return files;
@@ -197,6 +197,10 @@ public static partial class ReportText
 
     /// <summary>Niewidoczny znacznik, po którym FixSpark poznaje, że zgłoszenie już jest na GitHubie.</summary>
     public static string Marker(string id) => $"<!-- zgloszenie:{id} -->";
+
+    internal static string TooMany => $"Można dodać najwyżej {MaxAttachments} zdjęć i plików.";
+
+    internal static string TooBig(string fileName) => $"Plik „{fileName}” ma ponad 25 MB.";
 
     /// <summary>Dane dopisywane przez program: nazwa i wartość, bez pustych.</summary>
     internal static IEnumerable<(string Name, string Value)> Details(Report report) =>
@@ -244,7 +248,7 @@ public static partial class ReportText
         BreakLongRuns(Quiet(Lines(SecretRedactor.Text(report.Description)).Trim('\n')));
 
     private static string Context(Report report) =>
-        BreakLongRuns(Lines(SecretRedactor.Text(report.Context ?? "")).Trim('\n'));
+        BreakLongRuns(Lines(SecretRedactor.Data(report.Context ?? "")).Trim('\n'));
 
     private static string Lines(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
 
@@ -278,30 +282,55 @@ public static partial class ReportText
         return longest;
     }
 
-    /// <summary>Zakończenie bloku kodu, którego osoba nie zamknęła; inaczej wchłonąłby zdjęcia i dane.</summary>
+    /// <summary>
+    /// Zakończenie bloku kodu, którego osoba nie zamknęła; inaczej wchłonąłby zdjęcia i dane.
+    /// W liście ma wcięcie takie jak otwarcie, bo bez wcięcia zakończyłoby listę i zaczęło nowy blok.
+    /// </summary>
     private static string ClosingFence(string text)
     {
         string? open = null;
-        foreach (var line in text.Split('\n'))
+        var openIndent = 0;
+        var openList = 0; // gdzie zaczyna się tekst punktu listy z otwartym blokiem
+        var list = 0; // to samo dla bieżącego wiersza; 0 = poza listą
+        foreach (var line in text.Split('\n').Where(line => !string.IsNullOrWhiteSpace(line)))
         {
-            var match = Fence().Match(line);
-            if (!match.Success)
+            var indent = line.Length - line.TrimStart(' ').Length;
+            if (open is not null && indent < openList)
             {
+                open = null; // koniec punktu listy kończy też blok
+            }
+
+            if (open is not null)
+            {
+                var closing = Fence().Match(line[openList..]);
+                if (closing.Success && closing.Groups["mark"].Value is var mark && mark[0] == open[0] && mark.Length >= open.Length
+                    && string.IsNullOrWhiteSpace(closing.Groups["rest"].Value))
+                {
+                    open = null;
+                }
+
                 continue;
             }
 
-            var mark = match.Groups["mark"].Value;
-            if (open is null)
+            if (ListItem().Match(line) is { Success: true } item)
             {
-                open = mark;
+                list = indent = item.Length;
             }
-            else if (mark[0] == open[0] && mark.Length >= open.Length && string.IsNullOrWhiteSpace(match.Groups["rest"].Value))
+            else if (indent < list)
             {
-                open = null;
+                list = 0;
+            }
+
+            var opening = Fence().Match(line[list..]);
+            if (opening.Success)
+            {
+                open = opening.Groups["mark"].Value;
+                openIndent = Math.Max(indent, list);
+                openList = list;
             }
         }
 
-        return open is null ? "" : "\n" + open;
+        return open is null ? "" : "\n" + new string(' ', openIndent) + open;
     }
 
     [GeneratedRegex(@"\s+")]
@@ -318,6 +347,9 @@ public static partial class ReportText
 
     [GeneratedRegex(@"^ {0,3}(?<mark>`{3,}(?=[^`]*$)|~{3,})(?<rest>.*)$")]
     private static partial Regex Fence();
+
+    [GeneratedRegex(@"^ *(?:(?:[-*+]|[0-9]{1,9}[.)]) +)+")]
+    private static partial Regex ListItem();
 
     [GeneratedRegex(
         @"(?<address>(?<=^|[\s*_~(<])https?://[a-z0-9][a-z0-9.-]*\.[a-z0-9-]+(?:[/?#:][^\s<>()\[\]`]*)?)" +

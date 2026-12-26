@@ -18,7 +18,7 @@ public sealed class ReportQueueTests : IDisposable
         var report = Sample.Report() with { Kind = ReportKind.Idea, Description = "Zażółć „gęślą”\njaźń" };
         await Queue().AddAsync(report, [Sample.File("zrzut-1.png", "obraz", true), Sample.File("ż.txt", "plik")], default);
         Queue().MarkSent("abc123", new("zrzut-1.png", "https://github.com/x", true));
-        Queue().MarkUncertain("abc123");
+        Assert.True(Queue().MarkUncertain("abc123"));
         Queue().MarkFailed("abc123", "Brak internetu");
 
         var waiting = Assert.Single(Queue().Waiting());
@@ -137,21 +137,27 @@ public sealed class ReportQueueTests : IDisposable
     public async Task Broken_report_does_not_stop_the_others()
     {
         await Queue().AddAsync(Sample.Report("dobre"), [], default);
-        foreach (var (id, content) in new[] { ("ucięte", "{ \"Report\":"), ("puste", "{}"), ("nic", "null") })
+        var withNull = File.ReadAllText(Path.Combine(ReportFolder("dobre"), "zgloszenie.json"))
+            .Replace("\"dobre\"", "\"lista\"").Replace("\"Attachments\": []", "\"Attachments\": [null]");
+        Assert.Contains("[null]", withNull);
+        foreach (var (id, content) in new[] { ("ucięte", "{ \"Report\":"), ("puste", "{}"), ("nic", "null"), ("lista", withNull) })
         {
             Directory.CreateDirectory(ReportFolder(id));
             File.WriteAllText(Path.Combine(ReportFolder(id), "zgloszenie.json"), content);
         }
 
         Assert.Equal("dobre", Assert.Single(Queue().Waiting()).Report.Id);
-        Assert.Equal(3, Queue().Unreadable().Count);
+        Assert.Equal(4, Queue().Unreadable().Count);
+        Assert.False(Queue().MarkUncertain("puste"));
         Assert.True(File.Exists(Path.Combine(ReportFolder("puste"), "zgloszenie.json")));
     }
 
     [Fact]
-    public void Marking_a_removed_report_does_nothing()
+    public void Marking_a_missing_report_says_so()
     {
-        Queue().MarkFailed("abc123", "x");
+        Assert.False(Queue().MarkFailed("abc123", "x"));
+        Assert.False(Queue().MarkUncertain("abc123"));
+        Assert.False(Queue().MarkSent("abc123", new("a.txt", "https://github.com/x", false)));
         Queue().Remove("abc123");
         Assert.Empty(Queue().Waiting());
     }
@@ -213,18 +219,22 @@ public sealed class ReportQueueTests : IDisposable
         Assert.Equal(["b.txt", "c.txt"], draft.MissingFiles);
     }
 
-    [Fact]
-    public void Broken_draft_is_kept_aside_and_reported()
+    [Theory]
+    [InlineData("{ „Kwota")]
+    [InlineData(null)]
+    public void Broken_draft_is_kept_aside_and_reported(string? content)
     {
         Queue().SaveDraft(Sample.Report(), []);
-        File.WriteAllText(Path.Combine(_folder.Path, "szkic", "szkic.json"), "{ „Kwota");
+        var path = Path.Combine(_folder.Path, "szkic", "szkic.json");
+        content ??= File.ReadAllText(path).Replace("\"Files\": []", "\"Files\": [null]");
+        File.WriteAllText(path, content);
         var queue = Queue();
 
         Assert.Null(queue.LoadDraft());
 
         var aside = Assert.Single(Directory.GetDirectories(_folder.Path));
         Assert.Contains(Path.GetFileName(aside), queue.DraftProblem);
-        Assert.Equal("{ „Kwota", File.ReadAllText(Path.Combine(aside, "szkic.json")));
+        Assert.Equal(content, File.ReadAllText(Path.Combine(aside, "szkic.json")));
     }
 
     [Fact]
@@ -234,5 +244,83 @@ public sealed class ReportQueueTests : IDisposable
         await Queue().AddAsync(Sample.Report(), [], default);
 
         Assert.Null(Queue().LoadDraft());
+    }
+
+    [Fact]
+    public async Task Sent_report_does_not_come_back_as_a_draft()
+    {
+        Queue().SaveDraft(Sample.Report(), []);
+        await Queue().AddAsync(Sample.Report(), [], default);
+
+        // Awaria przed ClearDraft, a po ponownym uruchomieniu zgłoszenie wychodzi.
+        Queue().Remove("abc123");
+        Assert.Null(Queue().LoadDraft());
+
+        Queue().SaveDraft(Sample.Report("inny"), []);
+        await Queue().AddAsync(Sample.Report(), [], default);
+        Queue().Remove("abc123");
+        Assert.Equal("inny", Queue().LoadDraft()?.Report.Id);
+    }
+
+    [Fact]
+    public async Task Only_files_listed_in_the_report_are_opened()
+    {
+        await Queue().AddAsync(Sample.Report(), [Sample.File("a.txt", "a")], default);
+        var path = Path.Combine(ReportFolder("abc123"), "zgloszenie.json");
+        File.WriteAllText(Path.Combine(ReportFolder("abc123"), "pliki", "obcy.txt"), "x");
+        File.WriteAllText(Path.Combine(ReportFolder("abc123"), "pliki", " a.txt"), "ze spacją");
+
+        Assert.Throws<FileNotFoundException>(() => Queue().OpenAttachment("abc123", "obcy.txt"));
+
+        var json = File.ReadAllText(path);
+        File.WriteAllText(path, json.Replace("\"a.txt\"", "\" a.txt\""));
+        Assert.Equal("ze spacją", Sample.Read(Queue().OpenAttachment("abc123", " a.txt")));
+
+        foreach (var name in new[] { "../zgloszenie.json", "..", "C:a.txt" })
+        {
+            File.WriteAllText(path, json.Replace("\"a.txt\"", $"\"{name}\""));
+            Assert.Throws<FileNotFoundException>(() => Queue().OpenAttachment("abc123", name));
+        }
+    }
+
+    [Fact]
+    public async Task Too_many_or_too_big_files_are_refused()
+    {
+        var file = Sample.File("a.txt", "a");
+        var error = await Assert.ThrowsAsync<AttachmentLimitException>(() =>
+            Queue().AddAsync(Sample.Report("a"), [.. Enumerable.Repeat(file, 11)], default));
+        Assert.Contains("10", error.Message);
+
+        AttachmentSource Big(int size) => new("duży.bin", false, () => new MemoryStream(new byte[size]));
+        error = await Assert.ThrowsAsync<AttachmentLimitException>(() =>
+            Queue().AddAsync(Sample.Report("b"), [Big(25 * 1024 * 1024 + 1)], default));
+        Assert.Contains("„duży.bin”", error.Message);
+        Assert.Empty(Directory.GetDirectories(Path.Combine(_folder.Path, "kolejka")));
+
+        await Queue().AddAsync(Sample.Report("c") with { Log = "dziennik" }, [Big(25 * 1024 * 1024), .. Enumerable.Repeat(file, 9)], default);
+        Assert.Equal(11, Assert.Single(Queue().Waiting()).Report.Attachments.Count);
+    }
+
+    [Fact]
+    public async Task Old_half_written_folders_are_removed_at_start()
+    {
+        await Queue().AddAsync(Sample.Report("cale"), [], default);
+        foreach (var id in new[] { "stare", "nowe", "odlozone" })
+        {
+            Directory.CreateDirectory(Path.Combine(ReportFolder(id), "pliki"));
+        }
+
+        File.WriteAllText(Path.Combine(ReportFolder("odlozone"), "zgloszenie-uszkodzone-1.json"), "x");
+        File.WriteAllText(Path.Combine(ReportFolder("stare"), "pliki", "a.txt"), "x");
+        foreach (var path in Directory.GetFileSystemEntries(Path.Combine(_folder.Path, "kolejka"), "*", SearchOption.AllDirectories)
+            .Where(path => !path.Contains("nowe")).OrderDescending(StringComparer.Ordinal))
+        {
+            Directory.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddHours(-25));
+        }
+
+        _ = Queue();
+
+        Assert.Equal(["cale", "nowe", "odlozone"],
+            Directory.GetDirectories(Path.Combine(_folder.Path, "kolejka")).Select(path => Path.GetFileName(path)).Order(StringComparer.Ordinal));
     }
 }

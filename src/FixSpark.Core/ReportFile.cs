@@ -140,7 +140,7 @@ public static class ReportFile
 
         if (!string.IsNullOrWhiteSpace(report.Context))
         {
-            await page.WriteAsync($"<h2>Dane z programu</h2>\n<pre>{Encode(report.Context)}</pre>\n").ConfigureAwait(false);
+            await page.WriteAsync($"<h2>Dane z programu</h2>\n<pre>{HtmlEncode(SecretRedactor.Data(report.Context))}</pre>\n").ConfigureAwait(false);
         }
 
         await page.WriteAsync("</body>\n</html>\n").ConfigureAwait(false);

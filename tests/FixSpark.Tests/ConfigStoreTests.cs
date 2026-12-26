@@ -67,6 +67,25 @@ public sealed class ConfigStoreTests : IDisposable
         Assert.Equal("ktos/repo", program.IssuesRepository);
     }
 
+    [Fact]
+    public void Token_from_another_computer_stays_until_a_new_one_is_typed()
+    {
+        new ConfigStore(_folder.Path, new FakeSecretBox("A")).Save(Config(Sample.Profile()));
+        var store = new ConfigStore(_folder.Path, new FakeSecretBox("B"));
+        var config = store.Load();
+        store.Save(config with { Person = "Ola" });
+
+        var back = new ConfigStore(_folder.Path, new FakeSecretBox("A")).Load();
+        Assert.Equal("Ola", back.Person);
+        Assert.Equal(Sample.Token, back.Programs[0].IssuesToken);
+
+        store.Save(config with { Programs = [config.Programs[0] with { IssuesToken = "ghp_testnowy" }] });
+        store.Save(config);
+        Assert.Null(new ConfigStore(_folder.Path, new FakeSecretBox("A")).Load().Programs[0].IssuesToken);
+        Assert.Null(new ConfigStore(_folder.Path, new FakeSecretBox("B")).Load().Programs[0].IssuesToken);
+        Assert.Equal("github_pat_testtesttesttest", new ConfigStore(_folder.Path, new FakeSecretBox("A")).Load().Programs[0].FilesToken);
+    }
+
     [Theory]
     [InlineData("{ \"Person\": \"Jan\", ")]
     [InlineData("null")]
@@ -156,10 +175,19 @@ public sealed class ConfigStoreTests : IDisposable
         Assert.DoesNotContain("brainstorming", DefaultPrompts.IdeaWithoutBrainstorm);
         Assert.Contains("2. Opisz krótko, jak zrobisz tę funkcję.", DefaultPrompts.IdeaWithoutBrainstorm);
         Assert.Contains("3. Zaczekaj na moją zgodę.", DefaultPrompts.IdeaWithoutBrainstorm);
+        foreach (var prompt in new[] { DefaultPrompts.Idea, DefaultPrompts.IdeaWithoutBrainstorm })
+        {
+            Assert.Contains("- Zmień tylko to, czego wymaga ten pomysł. Inne zauważone", prompt);
+            Assert.Contains("\n1. Co powstało i jak działa.\n", prompt);
+            Assert.DoesNotContain("ten błąd", prompt);
+            Assert.DoesNotContain("przyczyną", prompt);
+        }
+
         foreach (var prompt in new[] { DefaultPrompts.Bug, DefaultPrompts.Idea, DefaultPrompts.IdeaWithoutBrainstorm })
         {
             Assert.DoesNotContain('\r', prompt);
             Assert.Contains("{zasady_programu}", prompt);
+            Assert.Contains("\nLink: {link}\n", prompt);
             Assert.EndsWith("</zgloszenie-{znacznik}>", prompt);
         }
     }

@@ -19,7 +19,11 @@ public sealed record ReportDraft(Report Report, IReadOnlyList<AttachmentSource> 
 /// Zgłoszenia i szkic na dysku. Każde zgłoszenie ma folder „kolejka/{id}”: najpierw powstają pliki,
 /// a na końcu „zgloszenie.json”, więc folder bez niego nigdy nie zostanie wysłany.
 /// </summary>
-public sealed partial class ReportQueue(string folder)
+/// <remarks>
+/// Klasa pilnuje kolejności tylko w jednym procesie. Folderu może używać naraz jeden FixSpark,
+/// dlatego drugie uruchomienie ma pokazać już otwarte okno. Blokad plikowych tu nie ma.
+/// </remarks>
+public sealed partial class ReportQueue
 {
     private const string ReportName = "zgloszenie.json";
 
@@ -32,12 +36,22 @@ public sealed partial class ReportQueue(string folder)
         Converters = { new JsonStringEnumConverter() },
     };
 
-    private readonly string _queue = Path.Combine(folder, "kolejka");
-    private readonly string _draft = Path.Combine(folder, "szkic");
+    private readonly string _folder;
+    private readonly string _queue;
+    private readonly string _draft;
     private readonly SemaphoreSlim _adding = new(1);
     private readonly Lock _marking = new();
     private readonly Lock _drafting = new();
     private readonly Dictionary<AttachmentSource, string> _draftFiles = [];
+
+    /// <summary>Otwiera kolejkę i usuwa resztki przerwanych zapisów starsze niż doba.</summary>
+    public ReportQueue(string folder)
+    {
+        _folder = folder;
+        _queue = Path.Combine(folder, "kolejka");
+        _draft = Path.Combine(folder, "szkic");
+        RemoveLeftovers();
+    }
 
     private string DraftJson => Path.Combine(_draft, "szkic.json");
 
@@ -51,10 +65,16 @@ public sealed partial class ReportQueue(string folder)
     /// Gdy coś się nie uda, w kolejce nie zostaje nic, a szkic jest nietknięty.
     /// </summary>
     /// <exception cref="AttachmentUnreadableException">Nie da się odczytać załącznika.</exception>
+    /// <exception cref="AttachmentLimitException">Plików jest ponad 10 albo któryś ma ponad 25 MB.</exception>
     /// <exception cref="InvalidOperationException">To zgłoszenie już jest w kolejce.</exception>
     public async Task AddAsync(Report report, IReadOnlyList<AttachmentSource> files, CancellationToken cancellationToken)
     {
         var target = ReportFolder(report.Id);
+        if (files.Count > ReportText.MaxAttachments)
+        {
+            throw new AttachmentLimitException(ReportText.TooMany);
+        }
+
         await _adding.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -76,7 +96,9 @@ public sealed partial class ReportQueue(string folder)
                 {
                     await using var stream = new FileStream(
                         Path.Combine(target, "pliki", file.FileName), FileMode.CreateNew, FileAccess.Write);
-                    var size = await AttachmentFiles.CopyAsync(file, stream, cancellationToken).ConfigureAwait(false);
+                    var size = await AttachmentFiles
+                        .CopyAsync(file, stream, cancellationToken, ReportText.MaxAttachmentBytes)
+                        .ConfigureAwait(false);
                     stream.Flush(flushToDisk: true);
                     attachments.Add(new ReportAttachment(file.FileName, size, file.IsImage));
                 }
@@ -108,7 +130,8 @@ public sealed partial class ReportQueue(string folder)
     public Stream OpenAttachment(string id, string fileName)
     {
         var target = ReportFolder(id);
-        if (AttachmentFiles.SafeName(fileName) != fileName)
+        if (fileName is "." or ".." || fileName.IndexOfAny(['/', '\\', ':']) >= 0
+            || TryRead(id)?.Report.Attachments.Any(file => file.FileName == fileName) != true)
         {
             throw new FileNotFoundException($"W zgłoszeniu nie ma pliku „{fileName}”.");
         }
@@ -117,25 +140,39 @@ public sealed partial class ReportQueue(string folder)
     }
 
     /// <summary>Zapamiętuje, że plik jest już w repozytorium.</summary>
-    public void MarkSent(string id, SentAttachment attachment) =>
+    /// <returns>Fałsz, gdy zgłoszenia nie ma w kolejce albo nie da się go odczytać; nic nie zostało zapisane.</returns>
+    public bool MarkSent(string id, SentAttachment attachment) =>
         Change(id, queued => queued with
         {
             Sent = [.. queued.Sent.Where(sent => sent.FileName != attachment.FileName), attachment],
         });
 
     /// <summary>Zapamiętuje, że Issue mogło już powstać. Wywołaj przed wysłaniem Issue.</summary>
-    public void MarkUncertain(string id) => Change(id, queued => queued with { IssueUncertain = true });
+    /// <returns>Fałsz = nic nie zostało zapisane i Issue nie wolno wysłać, bo mogłoby powstać dwa razy.</returns>
+    public bool MarkUncertain(string id) => Change(id, queued => queued with { IssueUncertain = true });
 
     /// <summary>Zapamiętuje powód, dla którego zgłoszenie dalej czeka.</summary>
-    public void MarkFailed(string id, string error) =>
+    /// <returns>Fałsz, gdy zgłoszenia nie ma w kolejce albo nie da się go odczytać; nic nie zostało zapisane.</returns>
+    public bool MarkFailed(string id, string error) =>
         Change(id, queued => queued with { LastError = SecretRedactor.Text(error) });
 
-    /// <summary>Usuwa zgłoszenie z kolejki. Najpierw znika „zgloszenie.json”, żeby nie wyszło drugi raz.</summary>
+    /// <summary>
+    /// Usuwa zgłoszenie z kolejki. Najpierw znika szkic tego samego zgłoszenia, żeby po awarii nie wrócił jako niewysłany,
+    /// potem „zgloszenie.json”, żeby zgłoszenie nie wyszło drugi raz, a na końcu pliki.
+    /// </summary>
     public void Remove(string id)
     {
         lock (_marking)
         {
             var target = ReportFolder(id);
+            lock (_drafting)
+            {
+                if (File.Exists(DraftJson) && ParseDraft(File.ReadAllText(DraftJson))?.Report.Id == id)
+                {
+                    ClearDraft();
+                }
+            }
+
             if (Directory.Exists(target))
             {
                 File.Delete(Path.Combine(target, ReportName));
@@ -182,11 +219,11 @@ public sealed partial class ReportQueue(string folder)
                 return null;
             }
 
-            var draft = Parse<DraftFile>(File.ReadAllText(DraftJson));
+            var draft = ParseDraft(File.ReadAllText(DraftJson));
             if (draft is null)
             {
                 var aside = $"szkic-uszkodzony-{SafeFile.Stamp()}";
-                Directory.Move(_draft, Path.Combine(folder, aside));
+                Directory.Move(_draft, Path.Combine(_folder, aside));
                 DraftProblem = $"Szkic zgłoszenia był uszkodzony. Został w folderze ustawień jako „{aside}”.";
                 return null;
             }
@@ -249,6 +286,7 @@ public sealed partial class ReportQueue(string folder)
             using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
             {
                 AttachmentFiles.Copy(file, stream);
+                stream.Flush(flushToDisk: true);
             }
 
             _draftFiles[file] = name;
@@ -262,6 +300,33 @@ public sealed partial class ReportQueue(string folder)
         }
     }
 
+    /// <summary>Folder z jakimkolwiek plikiem .json obok folderu „pliki” zostaje: może mieć tekst wpisany przez osobę.</summary>
+    private void RemoveLeftovers()
+    {
+        try
+        {
+            if (!Directory.Exists(_queue))
+            {
+                return;
+            }
+
+            var limit = DateTime.UtcNow.AddDays(-1);
+            foreach (var path in Directory.GetDirectories(_queue))
+            {
+                if (Directory.GetFiles(path, "*.json").Length == 0
+                    && Directory.GetFileSystemEntries(path, "*", SearchOption.AllDirectories).Append(path)
+                        .All(entry => File.GetLastWriteTimeUtc(entry) < limit))
+                {
+                    SafeFile.TryDeleteFolder(path);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Sprzątanie nie może zatrzymać programu; następna próba jest przy kolejnym starcie.
+        }
+    }
+
     private IEnumerable<string> Ids() =>
         Directory.Exists(_queue)
             ? Directory.GetDirectories(_queue).Where(path => File.Exists(Path.Combine(path, ReportName))).Select(path => Path.GetFileName(path))
@@ -271,7 +336,7 @@ public sealed partial class ReportQueue(string folder)
     {
         try
         {
-            return Parse<QueuedReport>(File.ReadAllText(Path.Combine(_queue, id, ReportName))) is { } queued && queued.Report.Id == id
+            return ParseReport(File.ReadAllText(Path.Combine(_queue, id, ReportName))) is { } queued && queued.Report.Id == id
                 ? queued
                 : null;
         }
@@ -281,20 +346,36 @@ public sealed partial class ReportQueue(string folder)
         }
     }
 
-    private void Change(string id, Func<QueuedReport, QueuedReport> change)
+    private bool Change(string id, Func<QueuedReport, QueuedReport> change)
     {
         lock (_marking)
         {
             var path = Path.Combine(ReportFolder(id), ReportName);
-            if (File.Exists(path) && Parse<QueuedReport>(File.ReadAllText(path)) is { } queued)
+            if (!File.Exists(path) || ParseReport(File.ReadAllText(path)) is not { } queued || queued.Report.Id != id)
             {
-                Write(change(queued));
+                return false;
             }
+
+            Write(change(queued));
+
+            return true;
         }
     }
 
     private void Write(QueuedReport queued) =>
         SafeFile.WriteText(Path.Combine(ReportFolder(queued.Report.Id), ReportName), JsonSerializer.Serialize(queued, Json));
+
+    private static QueuedReport? ParseReport(string text) =>
+        Parse<QueuedReport>(text) is { } queued && IsWhole(queued.Report) && IsWhole(queued.Sent) ? queued : null;
+
+    private static DraftFile? ParseDraft(string text) =>
+        Parse<DraftFile>(text) is { } draft && IsWhole(draft.Report) && IsWhole(draft.Files) ? draft : null;
+
+    // Odczyt JSON pilnuje pustych pól, ale nie pustych pozycji na listach.
+    private static bool IsWhole(Report report) => IsWhole(report.Links) && IsWhole(report.Attachments);
+
+    private static bool IsWhole<T>(IReadOnlyList<T> items)
+        where T : class => items.All(item => item is not null);
 
     private static T? Parse<T>(string text)
         where T : class
@@ -312,8 +393,8 @@ public sealed partial class ReportQueue(string folder)
     /// <summary>Dane i dziennik trafiają na dysk już bez haseł. Tekst wpisany przez osobę zostaje bez zmian.</summary>
     private static Report WithoutSecrets(Report report) => report with
     {
-        Context = report.Context is null ? null : SecretRedactor.Text(report.Context),
-        Log = report.Log is null ? null : SecretRedactor.Text(report.Log),
+        Context = report.Context is null ? null : SecretRedactor.Data(report.Context),
+        Log = report.Log is null ? null : SecretRedactor.Data(report.Log),
     };
 
     private string ReportFolder(string id) =>

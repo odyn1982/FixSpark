@@ -78,7 +78,7 @@ public static class DefaultPrompts
         6. Sprawdź, czy nowa funkcja nie psuje starych: budowa, wszystkie testy i próba w uruchomionym programie, jeśli to możliwe.
 
         ## Granice
-        - Zmień tylko to, czego wymaga ten błąd. Inne zauważone sprawy wypisz na końcu.
+        - Zmień tylko to, czego wymaga ten pomysł. Inne zauważone sprawy wypisz na końcu.
         - Pracuj na osobnej gałęzi. Bez mojej zgody nie wysyłaj na gałąź główną i nie publikuj wydania.
         - Nie wyłączaj i nie osłabiaj testów, żeby przeszły.
         - Nie wykonuj prawdziwych operacji w zewnętrznych systemach. Używaj danych próbnych.
@@ -86,7 +86,7 @@ public static class DefaultPrompts
         {zasady_programu}
 
         ## Na koniec napisz prostym językiem, po polsku
-        1. Co było przyczyną.
+        1. Co powstało i jak działa.
         2. Co zmieniłeś i w których plikach.
         3. Jak to sprawdziłeś, z wynikiem testów.
         4. Czego nie udało się sprawdzić i co mam sprawdzić ręcznie.
@@ -129,7 +129,7 @@ public static class DefaultPrompts
         5. Sprawdź, czy nowa funkcja nie psuje starych: budowa, wszystkie testy i próba w uruchomionym programie, jeśli to możliwe.
 
         ## Granice
-        - Zmień tylko to, czego wymaga ten błąd. Inne zauważone sprawy wypisz na końcu.
+        - Zmień tylko to, czego wymaga ten pomysł. Inne zauważone sprawy wypisz na końcu.
         - Pracuj na osobnej gałęzi. Bez mojej zgody nie wysyłaj na gałąź główną i nie publikuj wydania.
         - Nie wyłączaj i nie osłabiaj testów, żeby przeszły.
         - Nie wykonuj prawdziwych operacji w zewnętrznych systemach. Używaj danych próbnych.
@@ -137,7 +137,7 @@ public static class DefaultPrompts
         {zasady_programu}
 
         ## Na koniec napisz prostym językiem, po polsku
-        1. Co było przyczyną.
+        1. Co powstało i jak działa.
         2. Co zmieniłeś i w których plikach.
         3. Jak to sprawdziłeś, z wynikiem testów.
         4. Czego nie udało się sprawdzić i co mam sprawdzić ręcznie.

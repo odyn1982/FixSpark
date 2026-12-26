@@ -23,6 +23,9 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
 
     private readonly string _path = Path.Combine(folder, "ustawienia.json");
 
+    // Tokeny z innego komputera lub konta: zaszyfrowany tekst zostaje w pliku, dopóki osoba nie wpisze nowego.
+    private readonly Dictionary<(string ProgramId, string Field), string> _unreadableTokens = [];
+
     /// <summary>Komunikat dla osoby po ostatnim <see cref="Load"/>; null, gdy wszystko w porządku.</summary>
     public string? Problem { get; private set; }
 
@@ -33,6 +36,7 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
     public AppConfig Load()
     {
         Problem = null;
+        _unreadableTokens.Clear();
         if (!File.Exists(_path))
         {
             return AppConfig.Default;
@@ -88,41 +92,73 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
         var text = JsonSerializer.Serialize(file, Json);
         Directory.CreateDirectory(folder);
         SafeFile.WriteText(_path, text);
+        foreach (var program in config.Programs)
+        {
+            Forget(program.Id, nameof(program.IssuesToken), program.IssuesToken);
+            Forget(program.Id, nameof(program.FilesToken), program.FilesToken);
+        }
+
+        void Forget(string id, string field, string? token)
+        {
+            if (!string.IsNullOrWhiteSpace(token))
+            {
+                _unreadableTokens.Remove((id, field));
+            }
+        }
     }
 
-    private ProgramProfile Read(ProgramEntry entry) => new(
-        string.IsNullOrWhiteSpace(entry.Id) ? Guid.NewGuid().ToString("N") : entry.Id,
-        entry.Name ?? "",
-        entry.IssuesRepository ?? "",
-        Unprotect(entry.IssuesTokenProtected),
-        Clean(entry.Areas),
-        Clean(entry.Services),
-        entry.SeparateFiles,
-        entry.FilesRepository,
-        Unprotect(entry.FilesTokenProtected),
-        entry.ProgramFile,
-        entry.LogFile,
-        entry.AiRules);
+    private ProgramProfile Read(ProgramEntry entry)
+    {
+        var id = string.IsNullOrWhiteSpace(entry.Id) ? Guid.NewGuid().ToString("N") : entry.Id;
+        return new ProgramProfile(
+            id,
+            entry.Name ?? "",
+            entry.IssuesRepository ?? "",
+            Unprotect(id, nameof(ProgramProfile.IssuesToken), entry.IssuesTokenProtected),
+            Clean(entry.Areas),
+            Clean(entry.Services),
+            entry.SeparateFiles,
+            entry.FilesRepository,
+            Unprotect(id, nameof(ProgramProfile.FilesToken), entry.FilesTokenProtected),
+            entry.ProgramFile,
+            entry.LogFile,
+            entry.AiRules);
+    }
 
     private ProgramEntry Write(ProgramProfile program) => new()
     {
         Id = program.Id,
         Name = program.Name,
         IssuesRepository = program.IssuesRepository,
-        IssuesTokenProtected = Protect(program.IssuesToken),
+        IssuesTokenProtected = Protect(program.Id, nameof(program.IssuesToken), program.IssuesToken),
         Areas = [.. program.Areas],
         Services = [.. program.Services],
         SeparateFiles = program.SeparateFiles,
         FilesRepository = program.FilesRepository,
-        FilesTokenProtected = Protect(program.FilesToken),
+        FilesTokenProtected = Protect(program.Id, nameof(program.FilesToken), program.FilesToken),
         ProgramFile = program.ProgramFile,
         LogFile = program.LogFile,
         AiRules = program.AiRules,
     };
 
-    private string? Protect(string? token) => string.IsNullOrWhiteSpace(token) ? null : secrets.Protect(token);
+    private string? Protect(string id, string field, string? token) =>
+        string.IsNullOrWhiteSpace(token) ? _unreadableTokens.GetValueOrDefault((id, field)) : secrets.Protect(token);
 
-    private string? Unprotect(string? text) => string.IsNullOrWhiteSpace(text) ? null : secrets.Unprotect(text);
+    private string? Unprotect(string id, string field, string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        var token = secrets.Unprotect(text);
+        if (token is null)
+        {
+            _unreadableTokens[(id, field)] = text;
+        }
+
+        return token;
+    }
 
     private static IReadOnlyList<string> Clean(List<string?>? values) => [.. (values ?? []).OfType<string>()];
 

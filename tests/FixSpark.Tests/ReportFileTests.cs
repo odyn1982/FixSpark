@@ -20,7 +20,7 @@ public sealed class ReportFileTests : IDisposable
     [Fact]
     public async Task Saved_zip_holds_the_page_the_text_and_the_files()
     {
-        await ReportFile.WriteAsync(Target, Sample.Report() with { Context = "SKU: AB-1", Log = "Password=TAJNE" },
+        await ReportFile.WriteAsync(Target, Sample.Report() with { Context = "SKU: AB-1 ola@example.com", Log = "Password=TAJNE" },
             [Sample.File("zrzut 1.png", "obraz", true), Sample.File("dane.xlsx", "arkusz")], default);
 
         var entries = Read();
@@ -35,7 +35,7 @@ public sealed class ReportFileTests : IDisposable
         Assert.Contains("data:image/png;base64," + Convert.ToBase64String("obraz"u8), page);
         Assert.Contains("href=\"pliki/dane.xlsx\"", page);
         Assert.Contains("Kwota jest zła.", page);
-        Assert.Contains("SKU: AB-1", page);
+        Assert.Contains("SKU: AB-1 ***@***", page);
         Assert.Contains("Mój program 1.2.3", page);
         Assert.Single(Directory.GetFiles(_folder.Path));
     }

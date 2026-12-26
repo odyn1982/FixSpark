@@ -99,6 +99,31 @@ public sealed class ReportTextTests
         Assert.Contains("````\nkod\n```\n````\n\n", body);
     }
 
+    [Theory]
+    [InlineData("- a\n  ```\n  kod", "\n  kod\n  ```\n\n")]
+    [InlineData("- ```\n  kod", "\n  kod\n  ```\n\n")]
+    [InlineData("10. a\n    ~~~\n    kod", "\n    kod\n    ~~~\n\n")]
+    [InlineData("- a\n  ```\n  kod\n```\nb", "\n```\nb\n```\n\n")]
+    [InlineData("- a\n  ```\n  kod\n  ```", "\n  kod\n  ```\n\n")]
+    [InlineData("- a\n  ```\n  kod\ndalej", "\n  kod\ndalej\n\n")]
+    public void Open_code_block_in_a_list_is_closed_with_its_indent(string description, string end)
+    {
+        var body = ReportText.Body(Sample.Report() with { Description = description, Links = [] }, []);
+
+        Assert.EndsWith(end, body[..body.IndexOf("---", StringComparison.Ordinal)]);
+        Assert.StartsWith(description, body);
+    }
+
+    [Fact]
+    public void Mail_addresses_are_hidden_in_context_and_log_only()
+    {
+        var report = Sample.Report() with { Description = "pisz na jan@example.com", Context = "ola@example.com", Log = "ela@example.com" };
+
+        Assert.Contains($"jan@{Joiner}example.com", ReportText.Body(report, []));
+        Assert.Contains("```text\n***@***\n```", ReportText.Body(report, []));
+        Assert.Equal("***@***", Assert.Single(ReportText.TextFiles(report)).Text);
+    }
+
     [Fact]
     public void Context_cannot_leave_its_block()
     {

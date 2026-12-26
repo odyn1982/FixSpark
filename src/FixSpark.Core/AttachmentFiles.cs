@@ -76,7 +76,9 @@ internal static class AttachmentFiles
     /// Kopiuje załącznik i zwraca jego rozmiar. Błąd odczytu to <see cref="AttachmentUnreadableException"/>,
     /// a błąd zapisu (np. pełny dysk) zostaje taki, jaki jest.
     /// </summary>
-    public static async Task<long> CopyAsync(AttachmentSource file, Stream target, CancellationToken cancellationToken)
+    /// <exception cref="AttachmentLimitException">Plik ma więcej niż <paramref name="maxBytes"/> bajtów.</exception>
+    public static async Task<long> CopyAsync(
+        AttachmentSource file, Stream target, CancellationToken cancellationToken, long maxBytes = long.MaxValue)
     {
         var buffer = ArrayPool<byte>.Shared.Rent(81920);
         try
@@ -101,8 +103,13 @@ internal static class AttachmentFiles
                     return size;
                 }
 
-                await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
                 size += read;
+                if (size > maxBytes)
+                {
+                    throw new AttachmentLimitException(ReportText.TooBig(file.FileName));
+                }
+
+                await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
             }
         }
         finally
