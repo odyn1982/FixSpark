@@ -134,7 +134,7 @@
           </Grid>
           <TextBlock Margin="0,6,0,0" Style="{StaticResource WarningText}" Text="{Binding Missing}" Visibility="{Binding Missing, Converter={StaticResource Shown}}" />
           <Border Margin="0,10,0,0" Style="{StaticResource DangerBox}" Visibility="{Binding IsPublic, Converter={StaticResource Shown}}">
-            <TextBlock Style="{StaticResource DangerText}" Text="Repozytorium tego programu jest publiczne. Zgłoszenie, zdjęcia i dziennik zobaczy każdy w internecie." />
+            <TextBlock Style="{StaticResource DangerText}" Text="Repozytorium tego programu jest publiczne. Zgłoszenie, zdjęcia, dziennik i dane z programu zobaczy każdy w internecie." />
           </Border>
           <!-- Pola bez listy znikają, a pozostałe zajmują całą szerokość. -->
           <UniformGrid Margin="-10,0" Rows="1">

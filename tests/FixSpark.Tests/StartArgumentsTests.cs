@@ -170,7 +170,7 @@ public sealed class StartArgumentsTests
         desk.Report.Description = "Moje słowa";
         var data = new StartData(new("Mój program", null, null, null, "Oferta", null, null), null);
 
-        desk.Dialogs.Answers.Enqueue("Zostaw moją treść");
+        desk.Dialogs.Answers.Enqueue("Zostaw to zgłoszenie");
         Assert.True(await desk.Report.ReceiveAsync(data));
         Assert.Equal(("Moje słowa", ""), (desk.Report.Description, desk.Report.Title));
 

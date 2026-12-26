@@ -72,6 +72,11 @@ public sealed class ReceivedDataTests
         Assert.True(await next.ReceiveAsync(new(Offer, null)));
         AssertOffer(next);
         Assert.Empty(desk.Dialogs.Questions);
+
+        // Szkicu już nie ma w oknie, więc napis o nim byłby nieprawdą.
+        Assert.Contains(next.Notices, notice => notice.StartsWith("Wrócił"));
+        Assert.True(next.Prefill(Offer with { Title = "Oferta 13" }, replace: true));
+        Assert.Empty(next.Notices);
     }
 
     [Theory]

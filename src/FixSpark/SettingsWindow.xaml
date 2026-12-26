@@ -12,7 +12,7 @@
         Width="960"
         Height="800"
         MinWidth="680"
-        MinHeight="420"
+        MinHeight="460"
         ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner">
   <Window.Resources>
@@ -118,7 +118,7 @@
                 </TextBlock.Style>
               </TextBlock>
               <Border Margin="0,8,0,0" Style="{StaticResource DangerBox}" Visibility="{Binding IsPublic, Converter={StaticResource Shown}}">
-                <TextBlock Style="{StaticResource DangerText}" Text="Repozytorium jest publiczne. Zgłoszenia, zdjęcia i dziennik zobaczy każdy w internecie. FixSpark zapyta o zgodę przed każdą wysyłką." />
+                <TextBlock Style="{StaticResource DangerText}" Text="Repozytorium jest publiczne. Zgłoszenia, zdjęcia, dziennik i dane z programu zobaczy każdy w internecie. FixSpark zapyta o zgodę przed każdą wysyłką." />
               </Border>
 
               <Grid>

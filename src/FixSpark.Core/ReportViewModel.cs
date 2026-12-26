@@ -31,6 +31,8 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     // Na wynik sprawdzenia repozytorium przy wysyłaniu czekamy krótko; w razie czego i tak sprawdzi je sama wysyłka.
     private static readonly TimeSpan CheckWait = TimeSpan.FromSeconds(5);
 
+    private const string DraftNotice = "Wrócił niewysłany szkic zgłoszenia.";
+
     private static readonly HashSet<string> DraftProperties =
     [
         nameof(Program), nameof(Kind), nameof(Area), nameof(Service), nameof(AiModel), nameof(Title), nameof(Description),
@@ -423,7 +425,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
                     "W oknie jest już zgłoszenie",
                     "Inny program przekazał dane do nowego zgłoszenia. Możesz zastąpić nimi treść okna razem z plikami albo najpierw dokończyć to zgłoszenie i przekazać dane jeszcze raz.",
                     "Zastąp danymi z programu",
-                    "Zostaw moją treść") != 0)
+                    "Zostaw to zgłoszenie") != 0)
                 {
                     return true;
                 }
@@ -909,7 +911,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
 
         if (HasContent)
         {
-            Notices.Add("Wrócił niewysłany szkic zgłoszenia.");
+            Notices.Add(DraftNotice);
         }
     }
 
@@ -923,6 +925,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
         _logWanted = null;
         ShownLog = null;
         _emptyKind = Kind;
+        Notices.Remove(DraftNotice);
         Title = Description = Links = "";
         Context = null;
         AiModel = None;
