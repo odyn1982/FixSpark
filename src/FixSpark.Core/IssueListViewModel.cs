@@ -32,6 +32,9 @@ public sealed partial class IssueListViewModel : ObservableObject
     private const int MaxWhole = 300;
 
     private static readonly TimeSpan RefreshEvery = TimeSpan.FromMinutes(5);
+
+    // Bez internetu przy uruchomieniu lista ma się pojawić zaraz po jego powrocie.
+    private static readonly TimeSpan[] OfflineEvery = [TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(1)];
     private static readonly TimeSpan CloseWait = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(1);
 
@@ -73,6 +76,8 @@ public sealed partial class IssueListViewModel : ObservableObject
     private bool _stopsChanging;
     private CancellationTokenSource? _preparing;
     private bool _isClosing;
+    private bool _hasLoaded;
+    private bool _isOffline;
     private EditIssueViewModel? _editing;
     private Task _changing = Task.CompletedTask;
     private long _change;
@@ -289,14 +294,16 @@ public sealed partial class IssueListViewModel : ObservableObject
         await RefreshAsync(whole: true);
     }
 
-    /// <summary>Odświeża co 5 minut, aż do przerwania.</summary>
+    /// <summary>Odświeża co 5 minut, a bez połączenia z GitHubem częściej, aż do przerwania.</summary>
     public async Task KeepRefreshingAsync(CancellationToken cancellationToken)
     {
+        var tries = 0;
         try
         {
             while (true)
             {
-                await Task.Delay(RefreshEvery, _time, cancellationToken);
+                tries = _isOffline ? tries + 1 : 0;
+                await Task.Delay(tries == 0 ? RefreshEvery : OfflineEvery[Math.Min(tries, OfflineEvery.Length) - 1], _time, cancellationToken);
                 await RefreshAsync();
             }
         }
@@ -488,6 +495,7 @@ public sealed partial class IssueListViewModel : ObservableObject
         var config = _settings.Current;
         _loadedPrograms = config.Programs;
         IsLoading = true;
+        var isOffline = false;
         using var slots = new SemaphoreSlim(MaxLoads);
         try
         {
@@ -505,6 +513,7 @@ public sealed partial class IssueListViewModel : ObservableObject
             return; // Okno jest zamknięte.
         }
 
+        (_hasLoaded, _isOffline) = (true, isOffline);
         IsLoading = false;
 
         // Od wczoraj „dziś” mogło zmienić się na „wczoraj”.
@@ -534,6 +543,7 @@ public sealed partial class IssueListViewModel : ObservableObject
             }
             catch (GitHubException ex)
             {
+                isOffline |= ex.Status is null or >= System.Net.HttpStatusCode.InternalServerError;
                 return (programs.Key, ex.Message);
             }
             finally
@@ -704,11 +714,12 @@ public sealed partial class IssueListViewModel : ObservableObject
         }
 
         InCache(() => _cache.KeepOnly(kept));
-        ShowData();
         if (!isLoaded)
         {
-            _ = RefreshAsync();
+            _ = RefreshAsync(); // Przed pokazaniem, żeby pusta lista od razu mówiła, że się wczytuje.
         }
+
+        ShowData();
     }
 
     private void OnSendingChanged(object? sender, NotifyCollectionChangedEventArgs? e)
@@ -996,13 +1007,9 @@ public sealed partial class IssueListViewModel : ObservableObject
             }
         }
 
-        var all = _loaded.Values.Sum(loaded => loaded.Rows.Count);
-        EmptyText = Rows.Count > 0 ? null
-            : _settings.Current.Programs.Count == 0 ? "Dodaj program w Ustawieniach, żeby zobaczyć jego zgłoszenia."
-            : all > 0 ? (_filter.IsEmpty ? "W tej zakładce nie ma zgłoszeń." : "Żadne zgłoszenie w tej zakładce nie pasuje do filtrów.")
-            : IsLoading ? "Wczytuję zgłoszenia…"
-            : Problems.Count > 0 ? "Nie udało się wczytać zgłoszeń." : "Nie ma jeszcze żadnych zgłoszeń.";
+        ShowEmptyText();
         var times = _loaded.Values.Where(loaded => loaded.IsLoaded).Select(loaded => loaded.LoadedAt).ToList();
+        var all = _loaded.Values.Sum(loaded => loaded.Rows.Count);
         Note = times.Count == 0 ? null : $"Stan z {Dates.Full(times.Min(), _time.LocalTimeZone)} · widać {Rows.Count} z {all}";
         Headers = MakeHeaders();
         ProgramLinks = _filter.Programs is [{ Length: > 0 } only] ? Links(_settings.Current.Programs.FirstOrDefault(program => program.Id == only))
@@ -1013,6 +1020,14 @@ public sealed partial class IssueListViewModel : ObservableObject
         OnPropertyChanged(nameof(IsClosedTab));
         ClearFiltersCommand.NotifyCanExecuteChanged();
     }
+
+    partial void OnIsLoadingChanged(bool value) => ShowEmptyText();
+
+    private void ShowEmptyText() => EmptyText = Rows.Count > 0 ? null
+        : _settings.Current.Programs.Count == 0 ? "Dodaj program w Ustawieniach, żeby zobaczyć jego zgłoszenia."
+        : AllRows().Any() ? (_filter.IsEmpty ? "W tej zakładce nie ma zgłoszeń." : "Żadne zgłoszenie w tej zakładce nie pasuje do filtrów.")
+        : IsLoading && (!_hasLoaded || Repositories(_settings.Current).Any(group => _loaded.GetValueOrDefault(group.Key) is not { IsLoaded: true })) ? "Wczytuję zgłoszenia…"
+        : Problems.Count > 0 ? "Nie udało się wczytać zgłoszeń." : "Nie ma jeszcze żadnych zgłoszeń.";
 
     private Comparer<IssueRow> RowOrder()
     {
