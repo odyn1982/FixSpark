@@ -29,6 +29,11 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
     /// <summary>Komunikat dla osoby po ostatnim <see cref="Load"/>; null, gdy wszystko w porządku.</summary>
     public string? Problem { get; private set; }
 
+    /// <summary>Czy w pliku jest token programu, którego to konto Windows nie umie odszyfrować.</summary>
+    /// <param name="files">Token do repozytorium na pliki zamiast tokenu zgłoszeń.</param>
+    public bool HasUnreadableToken(string programId, bool files) =>
+        _unreadableTokens.ContainsKey((programId, files ? nameof(ProgramProfile.FilesToken) : nameof(ProgramProfile.IssuesToken)));
+
     /// <summary>
     /// Czyta ustawienia. Uszkodzony plik zostaje odłożony pod inną nazwą, a <see cref="Problem"/> mówi, pod jaką.
     /// Gdy pliku nie da się otworzyć (np. jest zajęty), zgłasza wyjątek, żeby puste ustawienia nie zastąpiły dobrych.

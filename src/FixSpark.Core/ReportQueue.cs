@@ -160,10 +160,11 @@ public sealed partial class ReportQueue
 
     /// <summary>
     /// „Wyślij mimo to”: osoba godzi się wysłać zgłoszenie, choć nie da się sprawdzić, czy już powstało.
-    /// Zobacz <see cref="ReportResult.NeedsResendConsent"/>.
     /// </summary>
-    /// <returns>Fałsz, gdy zgłoszenia nie ma w kolejce albo nie da się go odczytać; nic nie zostało zapisane.</returns>
-    public bool AllowResend(string id) => ClearUncertain(id);
+    /// <param name="seen">Próba, którą widziała osoba: <see cref="ReportResult.UncertainAttempt"/>. Nowszej zgoda nie dotyczy.</param>
+    /// <returns>Fałsz, gdy zgłoszenia nie ma w kolejce, nie da się go odczytać albo była już inna próba; nic nie zostało zapisane.</returns>
+    public bool AllowResend(string id, UncertainIssue seen) =>
+        Change(id, queued => queued.Uncertain == seen ? queued with { Uncertain = null } : null);
 
     /// <summary>Zapamiętuje powód, dla którego zgłoszenie dalej czeka.</summary>
     /// <returns>Fałsz, gdy zgłoszenia nie ma w kolejce albo nie da się go odczytać; nic nie zostało zapisane.</returns>
@@ -368,18 +369,19 @@ public sealed partial class ReportQueue
         }
     }
 
-    private bool Change(string id, Func<QueuedReport, QueuedReport> change)
+    /// <param name="change">Null = zostaw bez zmian.</param>
+    private bool Change(string id, Func<QueuedReport, QueuedReport?> change)
     {
         lock (_marking)
         {
             var path = Path.Combine(ReportFolder(id), ReportName);
-            if (!File.Exists(path) || ParseReport(File.ReadAllText(path)) is not { } queued || queued.Report.Id != id)
+            if (!File.Exists(path) || ParseReport(File.ReadAllText(path)) is not { } queued || queued.Report.Id != id
+                || change(queued) is not { } changed)
             {
                 return false;
             }
 
-            Write(change(queued));
-
+            Write(changed);
             return true;
         }
     }

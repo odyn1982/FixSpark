@@ -1,0 +1,163 @@
+using System.Runtime.InteropServices;
+using FixSpark.Core;
+
+namespace FixSpark.Tests;
+
+/// <summary>Atrapa pytań i okien: zapamiętuje pytania, odpowiada z kolejki, a bez odpowiedzi rezygnuje.</summary>
+internal sealed class FakeDialogs : IDialogs
+{
+    public List<string> Questions { get; } = [];
+
+    public Queue<string> Answers { get; } = [];
+
+    public IReadOnlyList<string> Files { get; set; } = [];
+
+    public string? SavePath { get; set; }
+
+    public string? SuggestedName { get; private set; }
+
+    public ReportPreview? Preview { get; private set; }
+
+    public int SettingsShown { get; private set; }
+
+    public Action? OnSettings { get; set; }
+
+    public List<string> Opened { get; } = [];
+
+    public int Ask(string title, string text, params string[] buttons)
+    {
+        Questions.Add($"{title}\n{text}\n{string.Join('|', buttons)}");
+        if (!Answers.TryDequeue(out var answer))
+        {
+            return -1;
+        }
+
+        var index = Array.IndexOf(buttons, answer);
+        Assert.True(index >= 0, $"Nie ma przycisku „{answer}”, są: {string.Join(", ", buttons)}");
+        return index;
+    }
+
+    public IReadOnlyList<string> PickFiles() => Files;
+
+    public string? PickFile(string title, string filter) => Files.FirstOrDefault();
+
+    public string? PickSaveFile(string fileName)
+    {
+        SuggestedName = fileName;
+        return SavePath;
+    }
+
+    public void ShowPreview(ReportPreview preview) => Preview = preview;
+
+    public void ShowSettings()
+    {
+        SettingsShown++;
+        OnSettings?.Invoke();
+    }
+
+    public void OpenAddress(string url) => Opened.Add(url);
+}
+
+internal sealed class FakeClipboard : IClipboardFiles
+{
+    public IReadOnlyList<AttachmentSource> Content { get; set; } = [];
+
+    public bool Busy { get; set; }
+
+    public IReadOnlyList<AttachmentSource> Read() => Busy ? throw new ExternalException("CLIPBRD_E_CANT_OPEN") : Content;
+}
+
+/// <summary>Cały program bez okien: ustawienia, kolejka, wysyłka do atrapy GitHuba i ViewModele.</summary>
+internal sealed class Desk : IDisposable
+{
+    public Desk(params ProgramProfile[] programs)
+    {
+        Store = new ConfigStore(Folder.Path, new FakeSecretBox());
+        if (programs.Length > 0)
+        {
+            Store.Save(AppConfig.Default with { Person = "Jan", Programs = programs });
+        }
+
+        Settings = new AppSettings(Store);
+        Queue = new ReportQueue(Folder.Path);
+        Http = new HttpClient(GitHub);
+        Sender = new ReportSender(Http, Queue, () => Settings.Current, Time);
+        Sending = new SendingViewModel(Queue, Sender, Dialogs, action => Ui.Post(_ => action(), null));
+        Report = NewReport();
+    }
+
+    public UiThread Ui { get; } = new();
+
+    public TempFolder Folder { get; } = new();
+
+    public ManualTime Time { get; } = new();
+
+    public FakeGitHub GitHub { get; } = new();
+
+    public FakeDialogs Dialogs { get; } = new();
+
+    public FakeClipboard Clipboard { get; } = new();
+
+    public ConfigStore Store { get; }
+
+    public AppSettings Settings { get; }
+
+    public ReportQueue Queue { get; }
+
+    public HttpClient Http { get; }
+
+    public ReportSender Sender { get; }
+
+    public SendingViewModel Sending { get; }
+
+    public ReportViewModel Report { get; }
+
+    public static ProgramProfile Program(string id = "p1", string name = "Mój program", string? log = null) =>
+        Sample.Profile(id) with
+        {
+            Name = name, SeparateFiles = false, FilesRepository = null, FilesToken = null, ProgramFile = null, LogFile = log,
+        };
+
+    /// <summary>Jak ponowne uruchomienie: nowa kolejka z tego samego folderu.</summary>
+    public ReportViewModel NewReport(ReportQueue? queue = null) =>
+        new(Settings, queue ?? Queue, Sending, new GitHubClient(Http, Time), Clipboard, Dialogs, source => "miniatura " + source.FileName, Time);
+
+    public SettingsViewModel NewSettings() => new(Settings, Queue, new GitHubClient(Http, Time), Dialogs);
+
+    /// <summary>Otwiera okno i wpisuje poprawne zgłoszenie.</summary>
+    public async Task<ReportViewModel> TypedAsync()
+    {
+        await Report.StartAsync();
+        await Report.Checking;
+        Report.Title = "Zła kwota";
+        Report.Description = "Kwota jest zła.";
+        return Report;
+    }
+
+    public string LogFile(string text)
+    {
+        var path = Folder.File("program.log");
+        File.WriteAllText(path, text);
+        return path;
+    }
+
+    /// <summary>Szkic i ustawienia zapisują się w tle, więc folder znika dopiero po ich zapisie.</summary>
+    public void Dispose()
+    {
+        Report.Dispose();
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                Folder.Dispose();
+                break;
+            }
+            catch (IOException) when (attempt < 100)
+            {
+                Thread.Sleep(20);
+            }
+        }
+
+        Ui.Dispose();
+    }
+}

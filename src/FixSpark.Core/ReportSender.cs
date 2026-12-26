@@ -15,10 +15,12 @@ public sealed record ReportResult(string Id, int? Number, string? Url, string? E
     public bool NeedsConsent { get; init; }
 
     /// <summary>
-    /// Nie da się sprawdzić, czy zgłoszenie już powstało w poprzednim repozytorium. Po „Wyślij mimo to” wywołaj
-    /// <see cref="ReportQueue.AllowResend"/> i wyślij jeszcze raz.
+    /// Próba, po której nie da się sprawdzić, czy zgłoszenie już powstało w poprzednim repozytorium. Po „Wyślij mimo to”
+    /// przekaż ją do <see cref="ReportQueue.AllowResend"/> i wyślij jeszcze raz. Null, gdy zgoda nie jest potrzebna.
     /// </summary>
-    public bool NeedsResendConsent { get; init; }
+    public UncertainIssue? UncertainAttempt { get; init; }
+
+    public bool NeedsResendConsent => UncertainAttempt is not null;
 }
 
 /// <summary>
@@ -51,6 +53,12 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
 
     // Czym wysłano niepewne zgłoszenie. Tylko w pamięci, bo token nie może trafić do kolejki na dysku.
     private readonly Dictionary<string, RepositoryAccess> _sentWith = [];
+
+    /// <summary>Zgłoszenie, które właśnie wychodzi; null, gdy żadne. Pozostałe czekają na swoją kolej.</summary>
+    public string? CurrentId { get; private set; }
+
+    /// <summary>Zmienił się <see cref="CurrentId"/>. Wywoływane w tle; wyjątek odbiorcy nie zatrzymuje wysyłki.</summary>
+    public event Action? CurrentChanged;
 
     /// <summary>
     /// Wysyła jedno zgłoszenie. Błąd jest w wyniku i w kolejce, a nie w wyjątku.
@@ -128,6 +136,7 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
                 return null;
             }
 
+            SetCurrent(id);
             if (!_created.TryGetValue(id, out var result))
             {
                 result = await SendAsync(queued, cancellationToken).ConfigureAwait(false);
@@ -156,12 +165,31 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
             return new ReportResult(id, null, null, error)
             {
                 NeedsConsent = ex is SendException { NeedsConsent: true },
-                NeedsResendConsent = ex is SendException { NeedsResendConsent: true },
+                UncertainAttempt = (ex as SendException)?.UncertainAttempt,
             };
         }
         finally
         {
+            SetCurrent(null);
             _sending.Release();
+        }
+    }
+
+    private void SetCurrent(string? id)
+    {
+        if (CurrentId == id)
+        {
+            return;
+        }
+
+        CurrentId = id;
+        try
+        {
+            CurrentChanged?.Invoke();
+        }
+        catch (Exception)
+        {
+            // To tylko informacja dla okna.
         }
     }
 
@@ -257,7 +285,7 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
             }
         }
 
-        throw new SendException($"Nie da się sprawdzić, czy zgłoszenie powstało już w „{attempt.Repository}”.") { NeedsResendConsent = true };
+        throw new SendException($"Nie da się sprawdzić, czy zgłoszenie powstało już w „{attempt.Repository}”.") { UncertainAttempt = attempt };
 
         static string Owner(string repository) => repository.Split('/')[0];
     }
@@ -286,7 +314,11 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
         }
     }
 
-    private static bool IsRepository(ProgramProfile program, string name) =>
+    /// <summary>Czy kilka programów ma zgłoszenia w tym samym repozytorium.</summary>
+    internal static bool IsShared(AppConfig settings, string name) =>
+        settings.Programs.Count(program => IsRepository(program, name)) > 1;
+
+    internal static bool IsRepository(ProgramProfile program, string name) =>
         string.Equals(ProgramProfile.ParseRepository(program.IssuesRepository), name, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Program usunięty i dodany od nowa ma inny identyfikator, dlatego liczy się też nazwa.</summary>
@@ -498,7 +530,7 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
         CancellationToken cancellationToken)
     {
         var type = await FindTypeAsync(repository, report.Kind, cancellationToken).ConfigureAwait(false);
-        var shared = settings.Programs.Count(program => IsRepository(program, repository.Name)) > 1;
+        var shared = IsShared(settings, repository.Name);
         var body = new Dictionary<string, object>
         {
             ["title"] = ReportText.Title(report),
@@ -620,6 +652,6 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
     {
         public bool NeedsConsent { get; init; }
 
-        public bool NeedsResendConsent { get; init; }
+        public UncertainIssue? UncertainAttempt { get; init; }
     }
 }

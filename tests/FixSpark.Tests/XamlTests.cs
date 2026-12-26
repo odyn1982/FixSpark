@@ -1,0 +1,369 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using FixSpark.Core;
+
+namespace FixSpark.Tests;
+
+/// <summary>
+/// Okna jako tekst, bo WPF nie działa na Linuksie. Literówka w nazwie wiązania, zasobu albo obsługi zdarzenia
+/// nie jest błędem budowania, więc ma być błędem testu. Nowe okno jest sprawdzane samo.
+/// </summary>
+public sealed partial class XamlTests
+{
+    private static readonly XNamespace Ui = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+    private static readonly XNamespace X = "http://schemas.microsoft.com/winfx/2006/xaml";
+    private static readonly XNamespace Design = "http://schemas.microsoft.com/expression/blend/2008";
+
+    private static readonly string[] TwoWayProperties = ["Text", "IsChecked", "SelectedItem", "SelectedIndex", "SelectedValue"];
+
+    public static TheoryData<string> Windows =>
+        [.. WindowNames()];
+
+    [Fact]
+    public void All_windows_are_checked() =>
+        Assert.Superset(new HashSet<string> { "MessageWindow", "PreviewWindow", "ReportWindow", "SettingsWindow" }, WindowNames().ToHashSet());
+
+    [Theory]
+    [MemberData(nameof(Windows))]
+    public void Bindings_point_to_existing_properties(string name)
+    {
+        var window = Load(name);
+        Assert.Empty(FindBindingMistakes(window, ViewModel(window)));
+    }
+
+    [Theory]
+    [InlineData("""<TextBlock Text="{Binding Titel}" />""", "Titel")]
+    [InlineData("""<TextBlock Text="{Binding Sending.Problm}" />""", "Sending.Problm")]
+    [InlineData("""<TextBox Text="{Binding Message}" />""", "Message")]
+    [InlineData("""<ItemsControl ItemsSource="{Binding Attachments}"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>""", "Name")]
+    [InlineData("""<Button Command="{Binding DataContext.RemovCommand, RelativeSource={RelativeSource AncestorType=Window}}" />""", "RemovCommand")]
+    [InlineData("""<TextBlock><TextBlock.Style><Style><Style.Triggers><DataTrigger Binding="{Binding IsEror}" /></Style.Triggers></Style></TextBlock.Style></TextBlock>""", "IsEror")]
+    [InlineData("""<ComboBox ItemsSource="{Binding Programs}" DisplayMemberPath="Nme" />""", "Nme")]
+    [InlineData("""<TextBlock Text="{Binding Text, ElementName=Brak}" />""", "Brak")]
+    [InlineData("""<Button Click="{Binding Title}" Content="{Binding Title" />""", "{Binding Title")]
+    public void Binding_check_catches_a_typo(string xaml, string typo)
+    {
+        var window = XElement.Parse($"""<Window xmlns="{Ui}" xmlns:x="{X}">{xaml}</Window>""");
+        Assert.Contains(FindBindingMistakes(window, typeof(ReportViewModel)), mistake => mistake.Contains(typo));
+    }
+
+    [Theory]
+    [MemberData(nameof(Windows))]
+    [InlineData("Theme")]
+    public void Resources_and_handlers_exist(string name)
+    {
+        var root = Load(name);
+        var keys = Load("Theme").Descendants().Concat(root.Descendants())
+            .Select(element => (string?)element.Attribute(X + "Key"))
+            .OfType<string>()
+            .ToHashSet();
+        foreach (var attribute in root.DescendantsAndSelf().Attributes())
+        {
+            foreach (Match match in Resource().Matches(attribute.Value))
+            {
+                Assert.True(keys.Contains(match.Groups[1].Value), $"Nie ma zasobu {match.Groups[1].Value}");
+            }
+        }
+
+        if (name == "Theme")
+        {
+            return;
+        }
+
+        var code = File.ReadAllText(Folder(name + ".xaml.cs"));
+        foreach (var attribute in root.DescendantsAndSelf().Attributes().Where(attribute => Handler().IsMatch(attribute.Value)))
+        {
+            Assert.True(Regex.IsMatch(code, $@"void {attribute.Value}\("), $"{name}: brak metody {attribute.Value}");
+        }
+
+        foreach (Match used in Regex.Matches(code, @"\b(\w+(?:Box|Button|Scroll|Text))\."))
+        {
+            var field = used.Groups[1].Value;
+            Assert.True(char.IsLower(field[0]) || field is "MessageBox" or "PasswordBox" || Named(root).ContainsKey(field), $"{name}: brak elementu {field}");
+        }
+    }
+
+    /// <summary>StaticResource widzi tylko to, co jest wyżej w pliku; inaczej okno nie otworzy się w ogóle.</summary>
+    [Fact]
+    public void Theme_defines_resources_before_their_use()
+    {
+        var known = new HashSet<string>();
+        foreach (var resource in Load("Theme").Elements())
+        {
+            foreach (var match in resource.DescendantsAndSelf().Attributes().SelectMany(attribute => Resource().Matches(attribute.Value)))
+            {
+                Assert.True(known.Contains(match.Groups[1].Value), $"{match.Groups[1].Value} jest użyty przed definicją");
+            }
+
+            known.Add((string?)resource.Attribute(X + "Key") ?? "");
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Windows))]
+    public void Every_field_has_a_name_and_every_label_leads_to_a_field(string name)
+    {
+        var root = Load(name);
+        var named = Named(root);
+        var targets = new HashSet<string>();
+        foreach (var label in root.Descendants(Ui + "Label"))
+        {
+            var target = ElementName().Match((string?)label.Attribute("Target") ?? "").Groups[1].Value;
+            Assert.True(named.ContainsKey(target), $"{name}: etykieta „{(string?)label.Attribute("Content")}” bez pola");
+            Assert.Contains("_", (string?)label.Attribute("Content"));
+            targets.Add(target);
+        }
+
+        foreach (var field in root.Descendants().Where(e => e.Name.LocalName is "TextBox" or "ComboBox" or "PasswordBox" or "ListBox"))
+        {
+            Assert.True(
+                targets.Contains((string?)field.Attribute(X + "Name") ?? "") || field.Attribute("AutomationProperties.Name") is not null,
+                $"{name}: pole bez nazwy: {field}");
+        }
+
+        foreach (var button in root.Descendants(Ui + "Button"))
+        {
+            Assert.True(
+                Regex.IsMatch((string?)button.Attribute("Content") ?? "", @"\p{L}{2}") || button.Attribute("AutomationProperties.Name") is not null,
+                $"{name}: przycisk bez nazwy: {button}");
+        }
+    }
+
+    /// <summary>Alt z literą nie może oznaczać dwóch rzeczy naraz widocznych.</summary>
+    [Theory]
+    [MemberData(nameof(Windows))]
+    public void Access_keys_do_not_repeat(string name)
+    {
+        var root = Load(name);
+        var tabs = root.Descendants(Ui + "TabItem").ToList();
+        var common = Keys(root.DescendantsAndSelf().Where(e => e.Name == Ui + "TabItem" || !e.Ancestors(Ui + "TabItem").Any())).ToList();
+        foreach (var tab in tabs.Count == 0 ? [root] : tabs)
+        {
+            var keys = tabs.Count == 0 ? common : [.. common, .. Keys(tab.Descendants())];
+            Assert.Empty(keys.GroupBy(key => key.Key).Where(group => group.Count() > 1).Select(group => string.Join(" / ", group.Select(key => key.Text))));
+        }
+
+        static IEnumerable<(char Key, string Text)> Keys(IEnumerable<XElement> elements) =>
+            from element in elements
+            let text = (string?)element.Attribute("Content") ?? (string?)element.Attribute("Header") ?? ""
+            where text.Contains('_')
+            select (char.ToLowerInvariant(text[text.IndexOf('_') + 1]), text);
+    }
+
+    /// <summary>Przy 1366×768 i powiększeniu 150% zostaje około 910×480.</summary>
+    [Theory]
+    [MemberData(nameof(Windows))]
+    public void Windows_fit_a_small_screen_and_do_not_cut_text(string name)
+    {
+        var root = Load(name);
+        Assert.Equal("{StaticResource AppWindow}", (string?)root.Attribute("Style"));
+        Assert.InRange((double?)root.Attribute("MinWidth") ?? 0, 0, 900);
+        Assert.InRange((double?)root.Attribute("MinHeight") ?? 0, 0, 460);
+        if (root.Attribute("SizeToContent") is null)
+        {
+            Assert.Contains("FitToScreen()", File.ReadAllText(Folder(name + ".xaml.cs")));
+        }
+
+        Assert.NotEmpty(root.Descendants(Ui + "ScrollViewer"));
+        Assert.All(
+            root.Descendants().Where(e => e.Name.LocalName is "TextBox" or "ComboBox" or "Button" or "TextBlock" or "Label" or "CheckBox" or "RadioButton"),
+            element => Assert.Null(element.Attribute("Height")));
+
+        // Skrócony tekst musi dać się przeczytać w całości.
+        Assert.All(
+            root.Descendants().Where(e => e.Attribute("TextTrimming") is not null && ((string?)e.Attribute("Text"))!.StartsWith('{')),
+            element => Assert.Contains(element.AncestorsAndSelf(), e => e.Attribute("ToolTip") is not null));
+    }
+
+    [Theory]
+    [InlineData("TextBrush", "PageBrush")]
+    [InlineData("TextBrush", "AccentSoftBrush")]
+    [InlineData("MutedBrush", "PageBrush")]
+    [InlineData("MutedBrush", "SurfaceBrush")]
+    [InlineData("AccentBrush", "PageBrush")]
+    [InlineData("AccentDarkBrush", "AccentSoftBrush")]
+    [InlineData("OnAccentBrush", "AccentBrush")]
+    [InlineData("DisabledTextBrush", "DisabledBrush")]
+    [InlineData("DangerBrush", "DangerSoftBrush")]
+    [InlineData("DangerBrush", "SurfaceBrush")]
+    [InlineData("WarningBrush", "WarningSoftBrush")]
+    [InlineData("WarningBrush", "PageBrush")]
+    [InlineData("GoodBrush", "SurfaceBrush")]
+    [InlineData("GoodBrush", "PageBrush")]
+    public void Text_is_readable_on_its_background(string text, string background)
+    {
+        var colours = Load("Theme").Elements(Ui + "SolidColorBrush").ToDictionary(e => (string)e.Attribute(X + "Key")!, e => (string)e.Attribute("Color")!);
+        var (a, b) = (Luminance(colours[text]), Luminance(colours[background]));
+        Assert.True((Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05) >= 4.5, $"{text} na {background} jest za mało widoczny");
+
+        static double Luminance(string colour)
+        {
+            var parts = new[] { 1, 3, 5 }
+                .Select(start => Convert.ToInt32(colour.Substring(start, 2), 16) / 255.0)
+                .Select(part => part <= 0.03928 ? part / 12.92 : Math.Pow((part + 0.055) / 1.055, 2.4))
+                .ToArray();
+            return (0.2126 * parts[0]) + (0.7152 * parts[1]) + (0.0722 * parts[2]);
+        }
+    }
+
+    [Fact]
+    public void Icon_is_in_the_program_and_in_every_window()
+    {
+        var project = File.ReadAllText(Folder("FixSpark.csproj"));
+        Assert.Contains(@"<ApplicationIcon>Assets\FixSpark.ico</ApplicationIcon>", project);
+        Assert.Contains(@"<Resource Include=""Assets\FixSpark.ico"" />", project);
+        Assert.Contains("Assets/FixSpark.ico", File.ReadAllText(Folder("Theme.xaml")));
+    }
+
+    /// <summary>Token idzie tylko z pola hasła do ViewModelu; w XAML nie ma niczego, co by go pokazało.</summary>
+    [Fact]
+    public void Token_fields_are_password_boxes()
+    {
+        var root = Load("SettingsWindow");
+        Assert.Single(root.Descendants(Ui + "PasswordBox"));
+        Assert.Equal(2, root.Descendants(Ui + "ContentControl").Count(e => ((string?)e.Attribute("ContentTemplate"))!.Contains("TokenTemplate")));
+        Assert.DoesNotContain(root.Descendants(Ui + "TextBox"), e => ((string?)e.Attribute("Text"))!.Contains("Token"));
+    }
+
+    private static IEnumerable<string> WindowNames() =>
+        Directory.GetFiles(Folder(), "*Window.xaml").Select(path => Path.GetFileNameWithoutExtension(path)!).Order(StringComparer.Ordinal);
+
+    private static string Folder(string file = "", [CallerFilePath] string here = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", "..", "src", "FixSpark", file));
+
+    private static XElement Load(string name) => XDocument.Load(Folder(name + ".xaml")).Root!;
+
+    private static Dictionary<string, XElement> Named(XElement root) =>
+        root.DescendantsAndSelf().Where(e => e.Attribute(X + "Name") is not null).ToDictionary(e => (string)e.Attribute(X + "Name")!);
+
+    /// <summary>Typ danych okna z „d:DataContext”; okno bez danych nie ma wiązań.</summary>
+    private static Type? ViewModel(XElement window) =>
+        DesignType().Match((string?)window.Attribute(Design + "DataContext") ?? "") is { Success: true } match ? CoreType(match.Groups[1].Value) : null;
+
+    private static Type CoreType(string name) =>
+        typeof(ReportViewModel).Assembly.GetType("FixSpark.Core." + name) ?? throw new InvalidOperationException($"Nie ma typu {name}");
+
+    private static List<string> FindBindingMistakes(XElement window, Type? viewModel)
+    {
+        var mistakes = new List<string>();
+        var names = Named(window);
+        Walk(window, viewModel);
+        return mistakes;
+
+        void Walk(XElement element, Type? context)
+        {
+            if ((string?)element.Attribute("DataContext") is { } changed && !changed.StartsWith("{d:", StringComparison.Ordinal))
+            {
+                context = Check(element, "DataContext", changed, context);
+            }
+
+            // Szablon pozycji widzi jedną pozycję listy, a szablon z DataType swój typ.
+            if (element.Name == Ui + "DataTemplate")
+            {
+                var owner = element.Parent?.Parent;
+                context = TypeName().Match((string?)element.Attribute("DataType") ?? "") is { Success: true } type ? CoreType(type.Groups[1].Value)
+                    : element.Parent?.Name.LocalName.EndsWith(".ItemTemplate", StringComparison.Ordinal) == true
+                        && (string?)owner?.Attribute("ItemsSource") is { } source ? Item(Resolve(source, context).Type)
+                    : throw new InvalidOperationException($"Nie wiadomo, jakie dane ma szablon: {element}");
+            }
+
+            foreach (var attribute in element.Attributes().Where(attribute => attribute.Name != "DataContext" && attribute.Name.Namespace != Design))
+            {
+                Check(element, attribute.Name.LocalName, attribute.Value, context);
+            }
+
+            if ((string?)element.Attribute("DisplayMemberPath") is { } member
+                && Item(Resolve((string)element.Attribute("ItemsSource")!, context).Type) is { } item && item.GetProperty(member) is null)
+            {
+                mistakes.Add($"{item.Name}.{member}");
+            }
+
+            foreach (var child in element.Elements())
+            {
+                Walk(child, context);
+            }
+        }
+
+        Type? Check(XElement element, string property, string value, Type? context)
+        {
+            if (!value.StartsWith("{Binding", StringComparison.Ordinal))
+            {
+                return context;
+            }
+
+            if (!value.EndsWith('}') || value.Count(c => c == '{') != value.Count(c => c == '}'))
+            {
+                mistakes.Add($"Niezamknięte wiązanie {value}");
+                return null;
+            }
+
+            if (ElementName().Match(value) is { Success: true } other)
+            {
+                if (!names.ContainsKey(other.Groups[1].Value))
+                {
+                    mistakes.Add($"Nie ma elementu {other.Groups[1].Value}");
+                }
+
+                return null;
+            }
+
+            var (type, last) = Resolve(value, context);
+            if (type is null)
+            {
+                mistakes.Add($"{context?.Name}: {element.Name.LocalName}.{property} = {value}");
+            }
+
+            // Wiązanie w obie strony do właściwości bez zapisu wywraca okno przy otwarciu.
+            if (TwoWayProperties.Contains(property) && element.Name.LocalName is not ("TextBlock" or "Run")
+                && !value.Contains("Mode=OneWay", StringComparison.Ordinal) && last?.SetMethod is not { IsPublic: true })
+            {
+                mistakes.Add($"{context?.Name}: nie można zapisać {value}");
+            }
+
+            return type;
+        }
+
+        (Type? Type, PropertyInfo? Last) Resolve(string value, Type? context)
+        {
+            var path = BindingPath().Match(value).Groups[1].Value;
+            if (value.Contains("AncestorType=Window", StringComparison.Ordinal))
+            {
+                Assert.StartsWith("DataContext.", path);
+                (path, context) = (path["DataContext.".Length..], viewModel);
+            }
+
+            PropertyInfo? last = null;
+            foreach (var part in path.Split('.', StringSplitOptions.RemoveEmptyEntries))
+            {
+                last = context?.GetInterfaces().Prepend(context).Select(type => type.GetProperty(part)).FirstOrDefault(found => found is not null);
+                context = last?.PropertyType;
+            }
+
+            return (context, last);
+        }
+    }
+
+    private static Type? Item(Type? list) =>
+        list?.GetInterfaces().Prepend(list)
+            .FirstOrDefault(type => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GetGenericArguments()[0];
+
+    [GeneratedRegex(@"^\{Binding\s*(?:Path=)?([\w.]*)(?=[,}])")]
+    private static partial Regex BindingPath();
+
+    [GeneratedRegex(@"ElementName=(\w+)")]
+    private static partial Regex ElementName();
+
+    [GeneratedRegex(@"\{StaticResource (\w+)\}")]
+    private static partial Regex Resource();
+
+    [GeneratedRegex(@"^On[A-Z]\w+$")]
+    private static partial Regex Handler();
+
+    [GeneratedRegex(@"\{d:DesignInstance core:(\w+)\}")]
+    private static partial Regex DesignType();
+
+    [GeneratedRegex(@"\{x:Type core:(\w+)\}")]
+    private static partial Regex TypeName();
+}

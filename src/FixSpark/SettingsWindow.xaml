@@ -1,0 +1,223 @@
+<Window x:Class="FixSpark.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:core="clr-namespace:FixSpark.Core;assembly=FixSpark.Core"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance core:SettingsViewModel}"
+        Style="{StaticResource AppWindow}"
+        Title="FixSpark – ustawienia"
+        Width="960"
+        Height="800"
+        MinWidth="680"
+        MinHeight="420"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+  <Window.Resources>
+    <!-- Token można wpisać albo usunąć; okno nigdy go nie pokazuje. -->
+    <DataTemplate x:Key="TokenTemplate" DataType="{x:Type core:TokenEditor}">
+      <StackPanel>
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Margin="8,0,0,0" Content="Usuń token" Command="{Binding ClearCommand}" />
+          <PasswordBox AutomationProperties.Name="Token GitHub" PasswordChanged="OnTokenChanged" DataContextChanged="OnTokenOwnerChanged" />
+        </DockPanel>
+        <TextBlock Margin="0,4,0,0" Style="{StaticResource Hint}" Text="{Binding Status}" />
+      </StackPanel>
+    </DataTemplate>
+  </Window.Resources>
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" Style="{StaticResource Footer}">
+      <DockPanel>
+        <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Bottom">
+          <Button Margin="0,3,8,3" Content="_Anuluj" Command="{Binding CancelCommand}" IsCancel="True" />
+          <Button Margin="0,3" Style="{StaticResource PrimaryButton}" Content="_Zapisz" Command="{Binding SaveCommand}" />
+        </WrapPanel>
+        <TextBlock Margin="0,0,16,0" VerticalAlignment="Center" Style="{StaticResource DangerText}" Text="{Binding Error}" AutomationProperties.LiveSetting="Assertive" />
+      </DockPanel>
+    </Border>
+    <TabControl SelectedIndex="{Binding Tab}">
+
+      <TabItem Header="_Programy">
+        <Grid Margin="20,16,0,0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="230" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <DockPanel Margin="0,0,0,16">
+            <StackPanel DockPanel.Dock="Bottom" Margin="0,16,0,0">
+              <Label Margin="0,0,0,4" Content="Twoje _imię w zgłoszeniach" Target="{Binding ElementName=PersonBox}" />
+              <TextBox x:Name="PersonBox" Text="{Binding Person, UpdateSourceTrigger=PropertyChanged}" />
+            </StackPanel>
+            <StackPanel DockPanel.Dock="Bottom">
+              <Button Margin="0,8,0,0" Content="_Dodaj program" Command="{Binding AddCommand}" />
+              <Grid Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="8" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Button Content="Po_wiel" ToolTip="Kopia programu razem z tokenem" Command="{Binding DuplicateCommand}" />
+                <Button Grid.Column="2" Content="_Usuń" Command="{Binding DeleteCommand}" />
+              </Grid>
+            </StackPanel>
+            <ListBox AutomationProperties.Name="Programy" ItemsSource="{Binding Programs}" SelectedItem="{Binding Selected}">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding DisplayName}" />
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </DockPanel>
+
+          <TextBlock Grid.Column="1" Margin="24,0,20,0" Style="{StaticResource InfoText}" Text="Dodaj pierwszy program, do którego chcesz wysyłać zgłoszenia. Wystarczy nazwa, repozytorium na GitHubie i token." Visibility="{Binding HasSelected, Converter={StaticResource ShownWhenEmpty}}" />
+          <ScrollViewer Focusable="False" x:Name="ProgramScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto" Visibility="{Binding HasSelected, Converter={StaticResource Shown}}">
+            <StackPanel Margin="24,0,20,20" DataContext="{Binding Selected}">
+              <Label Margin="0,0,0,4" Content="_Nazwa programu" Target="{Binding ElementName=NameBox}" />
+              <TextBox x:Name="NameBox" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
+
+              <Label Content="_Repozytorium na zgłoszenia" Target="{Binding ElementName=IssuesBox}" />
+              <TextBox x:Name="IssuesBox" Text="{Binding IssuesRepository, UpdateSourceTrigger=PropertyChanged}" />
+              <TextBlock Margin="0,4,0,0" Style="{StaticResource Hint}" Text="Na przykład właściciel/nazwa. Możesz też wkleić adres strony repozytorium." />
+
+              <TextBlock Style="{StaticResource FieldName}" Text="Token GitHub do zgłoszeń" />
+              <ContentControl Focusable="False" Content="{Binding IssuesToken}" ContentTemplate="{StaticResource TokenTemplate}" />
+
+              <TextBlock Style="{StaticResource FieldName}" Text="Zdjęcia i pliki" />
+              <RadioButton Margin="0,4" GroupName="FilesTarget" Content="W _tym samym repozytorium" IsChecked="{Binding IsSameRepository}" />
+              <RadioButton Margin="0,4" GroupName="FilesTarget" Content="W _osobnym repozytorium" IsChecked="{Binding SeparateFiles}" />
+              <StackPanel Margin="24,0,0,0" Visibility="{Binding SeparateFiles, Converter={StaticResource Shown}}">
+                <Label Content="R_epozytorium na zdjęcia i pliki" Target="{Binding ElementName=FilesBox}" />
+                <TextBox x:Name="FilesBox" Text="{Binding FilesRepository, UpdateSourceTrigger=PropertyChanged}" />
+                <TextBlock Style="{StaticResource FieldName}" Text="Token GitHub do zdjęć i plików" />
+                <ContentControl Focusable="False" Content="{Binding FilesToken}" ContentTemplate="{StaticResource TokenTemplate}" />
+                <TextBlock Margin="0,8,0,0" Style="{StaticResource Hint}" Text="Token do zgłoszeń potrzebuje wtedy tylko uprawnienia Issues – Read and write, a token do plików Contents – Read and write wyłącznie w repozytorium na pliki." />
+              </StackPanel>
+              <Border Margin="0,8,0,0" Style="{StaticResource WarningBox}" Visibility="{Binding ShowsTokenWarning, Converter={StaticResource Shown}}">
+                <TextBlock Style="{StaticResource WarningText}" Text="Token potrzebuje uprawnień Issues i Contents – Read and write. Kto ma taki token, może zmienić kod w tym repozytorium. Na komputerach innych osób wybierz osobne repozytorium na pliki." />
+              </Border>
+
+              <WrapPanel Margin="0,14,0,0">
+                <Button Content="Sprawdź połą_czenie" Command="{Binding DataContext.CheckCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
+                <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="Sprawdzam…" Visibility="{Binding IsChecking, Converter={StaticResource Shown}}" />
+              </WrapPanel>
+              <TextBlock Margin="0,8,0,0" Text="{Binding CheckResult}" Visibility="{Binding CheckResult, Converter={StaticResource Shown}}" AutomationProperties.LiveSetting="Polite">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock" BasedOn="{StaticResource DangerText}">
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding IsCheckGood}" Value="True">
+                        <Setter Property="Foreground" Value="{StaticResource GoodBrush}" />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
+              <Border Margin="0,8,0,0" Style="{StaticResource DangerBox}" Visibility="{Binding IsPublic, Converter={StaticResource Shown}}">
+                <TextBlock Style="{StaticResource DangerText}" Text="Repozytorium jest publiczne. Zgłoszenia, zdjęcia i dziennik zobaczy każdy w internecie. FixSpark zapyta o zgodę przed każdą wysyłką." />
+              </Border>
+
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="20" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                  <Label Content="O_bszary (lista „Dotyczy”)" Target="{Binding ElementName=AreasBox}" />
+                  <TextBox x:Name="AreasBox" MinHeight="96" MaxHeight="180" Style="{StaticResource LinesBox}" Text="{Binding Areas, UpdateSourceTrigger=PropertyChanged}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                  <Label Content="_Serwisy (nieobowiązkowe)" Target="{Binding ElementName=ServicesBox}" />
+                  <TextBox x:Name="ServicesBox" MinHeight="96" MaxHeight="180" Style="{StaticResource LinesBox}" Text="{Binding Services, UpdateSourceTrigger=PropertyChanged}" />
+                </StackPanel>
+              </Grid>
+              <TextBlock Margin="0,4,0,0" Style="{StaticResource Hint}" Text="Po jednym w wierszu." />
+
+              <Label Content="Plik programu E_XE (nieobowiązkowe)" Target="{Binding ElementName=ProgramFileBox}" />
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Content="Wybierz…" AutomationProperties.Name="Wybierz plik programu" Command="{Binding DataContext.PickProgramFileCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
+                <TextBox x:Name="ProgramFileBox" Text="{Binding ProgramFile, UpdateSourceTrigger=PropertyChanged}" />
+              </DockPanel>
+              <TextBlock Margin="0,4,0,0" Style="{StaticResource Hint}" Text="Z niego FixSpark odczytuje wersję programu." />
+
+              <Label Content="Plik dzienni_ka (nieobowiązkowe)" Target="{Binding ElementName=LogFileBox}" />
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Content="Wybierz…" AutomationProperties.Name="Wybierz plik dziennika" Command="{Binding DataContext.PickLogFileCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
+                <TextBox x:Name="LogFileBox" Text="{Binding LogFile, UpdateSourceTrigger=PropertyChanged}" />
+              </DockPanel>
+              <TextBlock Margin="0,4,0,0" Style="{StaticResource Hint}" Text="Do błędu FixSpark dołącza jego ostatnie 300 wierszy." />
+
+              <Label Content="Zasady pro_gramu dla AI (nieobowiązkowe)" Target="{Binding ElementName=RulesBox}" />
+              <TextBox x:Name="RulesBox" MinHeight="72" MaxHeight="240" Style="{StaticResource LinesBox}" Text="{Binding AiRules, UpdateSourceTrigger=PropertyChanged}" />
+              <TextBlock Margin="0,4,0,0" Style="{StaticResource Hint}" Text="FixSpark dopisuje je do każdego polecenia, na przykład „Baza tylko do odczytu”." />
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+      </TabItem>
+
+      <TabItem Header="_Modele AI">
+        <Grid Margin="20,16,0,0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="230" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <DockPanel Margin="0,0,0,16">
+            <Grid DockPanel.Dock="Bottom" Margin="0,8,0,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="8" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+              <Button Content="_Dodaj" Command="{Binding AddModelCommand}" />
+              <Button Grid.Column="2" Content="_Usuń" ToolTip="Zgłoszenia, które mają już ten model, zostają bez zmian" Command="{Binding DeleteModelCommand}" />
+            </Grid>
+            <ListBox AutomationProperties.Name="Modele AI" ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel}">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding DisplayName}" />
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </DockPanel>
+          <ScrollViewer Focusable="False" Grid.Column="1" VerticalScrollBarVisibility="Auto" Visibility="{Binding HasSelectedModel, Converter={StaticResource Shown}}">
+            <StackPanel Margin="24,0,20,20" DataContext="{Binding SelectedModel}">
+              <TextBlock Style="{StaticResource Hint}" Text="Lista jest wspólna dla wszystkich programów. Model przy zgłoszeniu to informacja, kto ma się nim zająć; FixSpark sam go nie uruchamia." />
+              <Label Content="_Nazwa modelu" Target="{Binding ElementName=ModelNameBox}" />
+              <TextBox x:Name="ModelNameBox" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
+              <Label Content="_Stopień myślenia" Target="{Binding ElementName=ThinkingBox}" />
+              <ComboBox x:Name="ThinkingBox" Width="200" HorizontalAlignment="Left" ItemsSource="{Binding ThinkingLevels}" SelectedItem="{Binding Thinking}" />
+              <Label Content="Skille przy _błędzie" Target="{Binding ElementName=BugSkillsBox}" />
+              <TextBox x:Name="BugSkillsBox" MinHeight="110" MaxHeight="260" Style="{StaticResource LinesBox}" Text="{Binding BugSkills, UpdateSourceTrigger=PropertyChanged}" />
+              <Label Content="Skille przy p_omyśle" Target="{Binding ElementName=IdeaSkillsBox}" />
+              <TextBox x:Name="IdeaSkillsBox" MinHeight="110" MaxHeight="260" Style="{StaticResource LinesBox}" Text="{Binding IdeaSkills, UpdateSourceTrigger=PropertyChanged}" />
+              <TextBlock Margin="0,4,0,0" Style="{StaticResource Hint}" Text="Po jednym w wierszu." />
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+      </TabItem>
+
+      <TabItem Header="Po_lecenia dla AI">
+        <Grid Margin="20,16">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" MinHeight="70" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" MinHeight="70" />
+          </Grid.RowDefinitions>
+          <TextBlock Style="{StaticResource Hint}" Text="Te teksty kopiuje „Kopiuj polecenie dla AI”. W miejsca w nawiasach klamrowych FixSpark wstawia dane zgłoszenia, więc zostaw te nawiasy." />
+          <DockPanel Grid.Row="1" Margin="0,12,0,6">
+            <Button DockPanel.Dock="Right" Content="Przywróć domyślne" AutomationProperties.Name="Przywróć domyślne polecenie przy błędzie" Command="{Binding RestoreBugPromptCommand}" />
+            <Label Margin="0" VerticalAlignment="Bottom" Content="Polecenie przy _błędzie" Target="{Binding ElementName=BugPromptBox}" />
+          </DockPanel>
+          <TextBox x:Name="BugPromptBox" Grid.Row="2" Style="{StaticResource LinesBox}" Text="{Binding BugPrompt, UpdateSourceTrigger=PropertyChanged}" />
+          <DockPanel Grid.Row="3" Margin="0,12,0,6">
+            <Button DockPanel.Dock="Right" Content="Przywróć domyślne" AutomationProperties.Name="Przywróć domyślne polecenie przy pomyśle" Command="{Binding RestoreIdeaPromptCommand}" />
+            <Label Margin="0" VerticalAlignment="Bottom" Content="Polecenie przy p_omyśle" Target="{Binding ElementName=IdeaPromptBox}" />
+          </DockPanel>
+          <TextBox x:Name="IdeaPromptBox" Grid.Row="4" Margin="0,0,0,2" Style="{StaticResource LinesBox}" Text="{Binding IdeaPrompt, UpdateSourceTrigger=PropertyChanged}" />
+        </Grid>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</Window>

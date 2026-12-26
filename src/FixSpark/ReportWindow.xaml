@@ -1,0 +1,212 @@
+<Window x:Class="FixSpark.ReportWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:core="clr-namespace:FixSpark.Core;assembly=FixSpark.Core"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance core:ReportViewModel}"
+        Style="{StaticResource AppWindow}"
+        Title="FixSpark – nowe zgłoszenie"
+        Width="860"
+        Height="830"
+        MinWidth="600"
+        MinHeight="420"
+        AllowDrop="True"
+        PreviewDragOver="OnDragOver"
+        PreviewDrop="OnDrop"
+        PreviewKeyDown="OnPreviewKeyDown"
+        WindowStartupLocation="CenterScreen">
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Background="{StaticResource HeaderBrush}" Padding="20,10">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" VerticalAlignment="Center" Content="_Ustawienia" Command="{Binding OpenSettingsCommand}" IsEnabled="{Binding IsReady}" />
+        <Image Width="40" Height="40" Source="Assets/fixspark-96.png" RenderOptions.BitmapScalingMode="HighQuality" />
+        <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource OnAccentBrush}" FontSize="20" FontWeight="SemiBold" Text="Nowe zgłoszenie" TextTrimming="CharacterEllipsis" />
+      </DockPanel>
+    </Border>
+
+    <Border DockPanel.Dock="Bottom" Style="{StaticResource Footer}">
+      <StackPanel>
+        <TextBlock x:Name="MessageText" Margin="0,2,0,8" Text="{Binding Message}" Visibility="{Binding Message, Converter={StaticResource Shown}}" AutomationProperties.LiveSetting="Assertive">
+          <TextBlock.Style>
+            <Style TargetType="TextBlock" BasedOn="{StaticResource InfoText}">
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding IsError}" Value="True">
+                  <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                  <Setter Property="FontWeight" Value="SemiBold" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
+        <WrapPanel HorizontalAlignment="Right" IsEnabled="{Binding IsReady}">
+          <Button Margin="0,3,24,3" Content="Zapisz do _pliku…" Command="{Binding SaveToFileCommand}" />
+          <Button Margin="0,3,8,3" Content="_Anuluj" Command="{Binding CancelCommand}" />
+          <Button Margin="0,3" Style="{StaticResource PrimaryButton}" Content="_Wyślij zgłoszenie" Command="{Binding SendCommand}" />
+        </WrapPanel>
+      </StackPanel>
+    </Border>
+
+    <ScrollViewer Focusable="False" x:Name="Scroll" VerticalScrollBarVisibility="Auto" SizeChanged="OnScrollSizeChanged">
+      <Grid Margin="20,4,20,16">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" />
+          <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel>
+          <ItemsControl ItemsSource="{Binding Notices}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Margin="0,10,0,0" Style="{StaticResource InfoBox}">
+                  <DockPanel>
+                    <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Top" Style="{StaticResource CloseIconButton}" AutomationProperties.Name="Ukryj tę wiadomość" ToolTip="Ukryj" Command="{Binding DataContext.HideNoticeCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
+                    <TextBlock Style="{StaticResource InfoText}" VerticalAlignment="Center" Text="{Binding}" />
+                  </DockPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Border Margin="0,10,0,0" Style="{StaticResource WarningBox}" Visibility="{Binding Sending.Problem, Converter={StaticResource Shown}}">
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Top" Style="{StaticResource CloseIconButton}" AutomationProperties.Name="Ukryj tę wiadomość" ToolTip="Ukryj" Command="{Binding Sending.HideProblemCommand}" />
+              <TextBlock Style="{StaticResource WarningText}" VerticalAlignment="Center" Text="{Binding Sending.Problem}" />
+            </DockPanel>
+          </Border>
+          <!-- Wysłane i czekające -->
+          <ScrollViewer Focusable="False" MaxHeight="190" Margin="0,10,0,0" VerticalScrollBarVisibility="Auto" Visibility="{Binding Sending.Items.Count, Converter={StaticResource Shown}}">
+            <ItemsControl ItemsSource="{Binding Sending.Items}" Focusable="False" AutomationProperties.Name="Wysłane i czekające zgłoszenia">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Margin="0,0,0,6" Style="{StaticResource Card}">
+                    <DockPanel>
+                      <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource CloseIconButton}" AutomationProperties.Name="Usuń z listy" ToolTip="Usuń z listy" Command="{Binding DataContext.Sending.RemoveCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" Visibility="{Binding IsWorking, Converter={StaticResource ShownWhenEmpty}}" />
+                      <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" Content="Otwórz na GitHubie" Command="{Binding DataContext.Sending.OpenCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" Visibility="{Binding IsDone, Converter={StaticResource Shown}}" />
+                      <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" Content="Spróbuj teraz" Command="{Binding DataContext.Sending.RetryCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" Visibility="{Binding CanRetry, Converter={StaticResource Shown}}" />
+                      <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" Content="Wyślij mimo to…" Command="{Binding DataContext.Sending.AgreeCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" Visibility="{Binding CanAgree, Converter={StaticResource Shown}}" />
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
+                        <TextBlock Text="{Binding Status}" AutomationProperties.LiveSetting="Polite">
+                          <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                              <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsProblem}" Value="True">
+                                  <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsDone}" Value="True">
+                                  <Setter Property="Foreground" Value="{StaticResource GoodBrush}" />
+                                </DataTrigger>
+                              </Style.Triggers>
+                            </Style>
+                          </TextBlock.Style>
+                        </TextBlock>
+                      </StackPanel>
+                    </DockPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </StackPanel>
+
+        <StackPanel Grid.Row="1" IsEnabled="{Binding IsReady}">
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="20" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+              <Label Content="P_rogram" Target="{Binding ElementName=ProgramBox}" />
+              <ComboBox x:Name="ProgramBox" ItemsSource="{Binding Programs}" SelectedItem="{Binding Program}" DisplayMemberPath="Name" />
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+              <TextBlock Style="{StaticResource FieldName}" Text="Rodzaj" />
+              <WrapPanel MinHeight="32">
+                <RadioButton Margin="0,6,24,6" GroupName="Kind" Content="_Błąd" IsChecked="{Binding IsBug}" />
+                <RadioButton Margin="0,6" GroupName="Kind" Content="Pomysł na _funkcję" IsChecked="{Binding IsIdea}" />
+              </WrapPanel>
+            </StackPanel>
+          </Grid>
+          <TextBlock Margin="0,6,0,0" Style="{StaticResource WarningText}" Text="{Binding Missing}" Visibility="{Binding Missing, Converter={StaticResource Shown}}" />
+          <Border Margin="0,10,0,0" Style="{StaticResource DangerBox}" Visibility="{Binding IsPublic, Converter={StaticResource Shown}}">
+            <TextBlock Style="{StaticResource DangerText}" Text="Repozytorium tego programu jest publiczne. Zgłoszenie, zdjęcia i dziennik zobaczy każdy w internecie." />
+          </Border>
+          <!-- Pola bez listy znikają, a pozostałe zajmują całą szerokość. -->
+          <UniformGrid Margin="-10,0" Rows="1">
+            <StackPanel Margin="10,0" Visibility="{Binding HasAreas, Converter={StaticResource Shown}}">
+              <Label Content="_Dotyczy" Target="{Binding ElementName=AreaBox}" />
+              <ComboBox x:Name="AreaBox" ItemsSource="{Binding Areas}" SelectedItem="{Binding Area}" />
+            </StackPanel>
+            <StackPanel Margin="10,0" Visibility="{Binding HasServices, Converter={StaticResource Shown}}">
+              <Label Content="_Serwis" Target="{Binding ElementName=ServiceBox}" />
+              <ComboBox x:Name="ServiceBox" ItemsSource="{Binding Services}" SelectedItem="{Binding Service}" />
+            </StackPanel>
+            <StackPanel Margin="10,0">
+              <Label Content="_Model AI" Target="{Binding ElementName=ModelBox}" />
+              <ComboBox x:Name="ModelBox" ItemsSource="{Binding AiModels}" SelectedItem="{Binding AiModel}" />
+            </StackPanel>
+          </UniformGrid>
+          <Label Content="_Tytuł" Target="{Binding ElementName=TitleBox}" />
+          <TextBox x:Name="TitleBox" Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" />
+        </StackPanel>
+
+        <DockPanel Grid.Row="2" IsEnabled="{Binding IsReady}">
+          <Label DockPanel.Dock="Top" Content="_Opis" Target="{Binding ElementName=DescriptionBox}" />
+          <TextBlock DockPanel.Dock="Top" Margin="0,0,0,4" Style="{StaticResource Hint}" Text="Co robiłeś, co się stało i jak ma być." />
+          <TextBox x:Name="DescriptionBox" MinHeight="120" Style="{StaticResource LinesBox}" Text="{Binding Description, UpdateSourceTrigger=PropertyChanged}" />
+        </DockPanel>
+
+        <StackPanel Grid.Row="3" IsEnabled="{Binding IsReady}">
+          <TextBlock Style="{StaticResource FieldName}" Text="Zdjęcia i pliki" />
+          <WrapPanel>
+            <Button Margin="0,0,8,4" Content="Dodaj p_lik…" Command="{Binding PickFilesCommand}" />
+            <Button Margin="0,0,12,4" Content="Wkl_ej" ToolTip="Ctrl+V: obraz albo pliki ze schowka" Command="{Binding PasteCommand}" />
+            <TextBlock Margin="0,0,0,4" VerticalAlignment="Center" Style="{StaticResource Hint}" Text="Możesz też wcisnąć Ctrl+V albo przeciągnąć pliki do okna. Do 10 sztuk po 25 MB." />
+          </WrapPanel>
+          <ItemsControl ItemsSource="{Binding Attachments}" Focusable="False" AutomationProperties.Name="Dodane zdjęcia i pliki">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Width="150" Margin="0,6,8,0" Padding="6" Style="{StaticResource Card}" ToolTip="{Binding FileName}">
+                  <Grid>
+                    <StackPanel>
+                      <Grid Height="76">
+                        <Path HorizontalAlignment="Center" VerticalAlignment="Center" Data="{StaticResource FileIcon}" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.4" Visibility="{Binding Thumbnail, Converter={StaticResource ShownWhenEmpty}}" />
+                        <Image Source="{Binding Thumbnail}" Stretch="Uniform" />
+                      </Grid>
+                      <TextBlock Margin="0,4,0,0" FontSize="13" Text="{Binding FileName}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Style="{StaticResource Hint}" Text="{Binding SizeText}" />
+                    </StackPanel>
+                    <Button HorizontalAlignment="Right" VerticalAlignment="Top" Style="{StaticResource CloseIconButton}" AutomationProperties.Name="{Binding RemoveText}" ToolTip="{Binding RemoveText}" Command="{Binding DataContext.RemoveCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Margin="0,6,0,0" Style="{StaticResource WarningText}" Text="Sprawdź, czy na zdjęciach i w plikach nie ma danych klientów albo haseł." Visibility="{Binding Attachments.Count, Converter={StaticResource Shown}}" />
+
+          <Label Content="L_inki" Target="{Binding ElementName=LinksBox}" />
+          <TextBox x:Name="LinksBox" MaxHeight="96" Style="{StaticResource LinesBox}" ToolTip="Adresy http i https, po jednym w wierszu" Text="{Binding Links, UpdateSourceTrigger=PropertyChanged}" />
+
+          <DockPanel Margin="0,14,0,0" Visibility="{Binding HasContext, Converter={StaticResource Shown}}">
+            <Button DockPanel.Dock="Right" Margin="8,0,0,0" Content="Usuń te dane" Command="{Binding RemoveContextCommand}" />
+            <TextBlock VerticalAlignment="Center" Style="{StaticResource InfoText}" Text="Zgłoszenie ma dane przekazane przez program. Zobaczysz je w „Pokaż, co wyślę”." />
+          </DockPanel>
+
+          <WrapPanel Margin="0,14,0,0">
+            <CheckBox Margin="0,4,16,4" VerticalAlignment="Center" Content="Dołącz ostatnie wpisy d_ziennika" IsChecked="{Binding AttachLog}" Visibility="{Binding HasLog, Converter={StaticResource Shown}}" />
+            <Button Content="Po_każ, co wyślę" Command="{Binding PreviewCommand}" />
+          </WrapPanel>
+        </StackPanel>
+      </Grid>
+    </ScrollViewer>
+  </DockPanel>
+</Window>

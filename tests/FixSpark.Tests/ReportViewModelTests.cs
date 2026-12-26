@@ -1,0 +1,721 @@
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json.Nodes;
+using FixSpark.Core;
+
+namespace FixSpark.Tests;
+
+public sealed class ReportViewModelTests
+{
+    private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 1, 2, 3];
+
+    private static AttachmentSource Pasted() => new("", true, () => new MemoryStream(Png));
+
+    private static Report Waiting(Desk desk) => Assert.Single(desk.Queue.Waiting()).Report;
+
+    [Fact]
+    public async Task First_start_opens_settings()
+    {
+        using var desk = new Desk();
+        await desk.Ui;
+        desk.Dialogs.OnSettings = () => Task.Run(() => desk.Settings.UpdateAsync(config => config with { Programs = [Desk.Program()] })).Wait();
+
+        await desk.Report.StartAsync();
+
+        Assert.Equal(1, desk.Dialogs.SettingsShown);
+        Assert.Equal("Mój program", desk.Report.Program?.Name);
+    }
+
+    [Fact]
+    public async Task Start_with_programs_does_not_open_settings_and_picks_the_last_one()
+    {
+        using var desk = new Desk(Desk.Program(), Desk.Program("p2", "Drugi"));
+        await desk.Ui;
+        await desk.Report.StartAsync();
+        Assert.Equal("p1", desk.Report.Program?.Id);
+        desk.Report.Program = desk.Report.Programs[1];
+        await desk.Report.Remembering;
+
+        var next = desk.NewReport();
+        await next.StartAsync();
+
+        Assert.Equal(0, desk.Dialogs.SettingsShown);
+        Assert.Equal("p2", next.Program?.Id);
+        Assert.Equal("p2", desk.Store.Load().LastProgramId);
+    }
+
+    [Fact]
+    public async Task Changing_the_program_changes_areas_and_services()
+    {
+        using var desk = new Desk(Desk.Program(), Desk.Program("p2", "Drugi") with { Areas = ["Wykres"], Services = [] });
+        await desk.Ui;
+        await desk.Report.StartAsync();
+        Assert.Equal([ReportViewModel.None, "Interfejs", "API"], desk.Report.Areas);
+        Assert.Equal([ReportViewModel.None, "Sklep"], desk.Report.Services);
+        Assert.True(desk.Report.HasServices);
+        desk.Report.Area = "API";
+        desk.Report.Service = "Sklep";
+
+        desk.Report.Program = desk.Report.Programs[1];
+
+        Assert.Equal([ReportViewModel.None, "Wykres"], desk.Report.Areas);
+        Assert.Equal(ReportViewModel.None, desk.Report.Area);
+        Assert.Equal(ReportViewModel.None, desk.Report.Service);
+        Assert.False(desk.Report.HasServices);
+    }
+
+    [Fact]
+    public async Task Area_kept_when_the_new_program_has_it()
+    {
+        using var desk = new Desk(Desk.Program(), Desk.Program("p2", "Drugi") with { Areas = ["Wykres", "API"] });
+        await desk.Ui;
+        await desk.Report.StartAsync();
+        desk.Report.Area = "API";
+
+        desk.Report.Program = desk.Report.Programs[1];
+
+        Assert.Equal("API", desk.Report.Area);
+    }
+
+    /// <summary>Lista w oknie po podmianie programów wpisuje na chwilę „nic”; wybór ma zostać.</summary>
+    [Fact]
+    public async Task Changed_settings_keep_the_program_and_what_was_typed()
+    {
+        using var desk = new Desk(Desk.Program(), Desk.Program("p2", "Drugi"));
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+        report.Program = report.Programs[1];
+        report.Area = "API";
+        report.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(report.Programs))
+            {
+                report.Program = null;
+            }
+        };
+
+        await desk.Settings.UpdateAsync(config => config with { Programs = [config.Programs[1] with { Name = "Drugi po zmianie", Areas = ["API", "Nowy"] }] });
+
+        Assert.Equal("Drugi po zmianie", report.Program?.Name);
+        Assert.Equal("API", report.Area);
+        Assert.Contains("Nowy", report.Areas);
+        Assert.Equal("Zła kwota", report.Title);
+    }
+
+    [Fact]
+    public async Task Bug_attaches_the_log_and_idea_does_not()
+    {
+        using var desk = new Desk();
+        await desk.Ui;
+        await desk.Settings.UpdateAsync(config => config with { Programs = [Desk.Program(log: desk.LogFile("wiersz dziennika"))] });
+        var report = await desk.TypedAsync();
+        Assert.True(report.IsBug);
+        Assert.True(report.AttachLog);
+
+        report.IsIdea = true;
+        Assert.False(report.IsBug);
+        Assert.False(report.AttachLog);
+
+        report.IsBug = true;
+        Assert.True(report.AttachLog);
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+        Assert.Contains(desk.GitHub.Files, file => file.Key.EndsWith("/dziennik.txt", StringComparison.Ordinal) && file.Value == "wiersz dziennika");
+    }
+
+    [Fact]
+    public async Task Choice_about_the_log_survives_a_change_of_kind_and_a_restart()
+    {
+        using var desk = new Desk();
+        await desk.Ui;
+        await desk.Settings.UpdateAsync(config => config with { Programs = [Desk.Program(log: desk.LogFile("x"))] });
+        var report = await desk.TypedAsync();
+        report.AttachLog = false;
+        report.IsIdea = true;
+        report.IsBug = true;
+        Assert.False(report.AttachLog);
+        await report.CloseAsync();
+
+        var next = desk.NewReport(new ReportQueue(desk.Folder.Path));
+        await next.StartAsync();
+        await next.Checking;
+
+        Assert.Equal("Zła kwota", next.Title);
+        Assert.False(next.AttachLog);
+    }
+
+    [Fact]
+    public async Task Missing_log_stops_the_report_and_says_so()
+    {
+        using var desk = new Desk(Desk.Program(log: "/brak/dziennik.log"));
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+
+        await report.SendCommand.ExecuteAsync(null);
+
+        Assert.True(report.IsError);
+        Assert.Contains("dziennik", report.Message);
+        Assert.Empty(desk.Queue.Waiting());
+        report.AttachLog = false;
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+        Assert.Single(desk.GitHub.Issues);
+    }
+
+    [Fact]
+    public void Log_is_read_while_the_program_writes_it()
+    {
+        using var folder = new TempFolder();
+        var path = folder.File("program.log");
+        using var writer = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
+        writer.Write(Encoding.UTF8.GetBytes(string.Concat(Enumerable.Range(1, 1000).Select(i => $"wiersz {i} – ąę\n"))));
+        writer.Flush();
+
+        var lines = LogTail.Read(path).Split('\n');
+
+        Assert.Equal(300, lines.Length);
+        Assert.Equal("wiersz 701 – ąę", lines[0]);
+        Assert.Equal("wiersz 1000 – ąę", lines[^1]);
+    }
+
+    [Fact]
+    public void Huge_log_gives_only_its_end()
+    {
+        using var folder = new TempFolder();
+        var path = folder.File("program.log");
+        File.WriteAllText(path, string.Concat(Enumerable.Repeat(new string('ż', 5000) + "\r\n", 1000)) + "koniec\r\n");
+
+        var text = LogTail.Read(path);
+
+        Assert.EndsWith("koniec", text);
+        Assert.InRange(text.Length, 100_000, 2_000_000);
+        Assert.DoesNotContain('\uFFFD', text);
+        Assert.DoesNotContain('\r', text);
+    }
+
+    [Theory]
+    [InlineData("utf-16")]
+    [InlineData("windows-1250")]
+    public void Log_in_an_older_encoding_is_readable(string encoding)
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        using var folder = new TempFolder();
+        var path = folder.File("program.log");
+        File.WriteAllText(path, "zażółć\ngęślą", Encoding.GetEncoding(encoding));
+
+        Assert.Equal("zażółć\ngęślą", LogTail.Read(path));
+    }
+
+    [Fact]
+    public async Task Pasted_image_gets_a_thumbnail_and_can_be_removed()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+        desk.Clipboard.Content = [Pasted()];
+
+        await report.PasteCommand.ExecuteAsync(null);
+        await report.PasteCommand.ExecuteAsync(null);
+
+        Assert.Equal(["zrzut-1.png", "zrzut-2.png"], report.Attachments.Select(item => item.FileName));
+        Assert.Equal("miniatura zrzut-1.png", report.Attachments[0].Thumbnail);
+        Assert.Equal(Png.Length, report.Attachments[0].Size);
+
+        report.RemoveCommand.Execute(report.Attachments[0]);
+        Assert.Equal("zrzut-2.png", Assert.Single(report.Attachments).FileName);
+        await report.PasteCommand.ExecuteAsync(null);
+        Assert.Equal(2, report.Attachments.Select(item => item.FileName).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task Clipboard_with_an_image_and_its_file_gives_one_attachment()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+        var path = desk.Folder.File("Zrzut z Greenshota.png");
+        File.WriteAllBytes(path, Png);
+        desk.Clipboard.Content = ClipboardFiles.From([path], () => new MemoryStream(Png));
+
+        await report.PasteCommand.ExecuteAsync(null);
+
+        var item = Assert.Single(report.Attachments);
+        Assert.Equal("Zrzut z Greenshota.png", item.FileName);
+        Assert.True(item.Source.IsImage);
+
+        // Plik, którego już nie ma, nie zabiera obrazu ze schowka.
+        var image = Assert.Single(ClipboardFiles.From([desk.Folder.File("usuniety.png")], () => new MemoryStream(Png)));
+        Assert.Equal("", image.FileName);
+        Assert.Empty(ClipboardFiles.From([], null));
+    }
+
+    /// <summary>Greenshot i poczta kasują swoje pliki tymczasowe, zanim zgłoszenie wyjdzie.</summary>
+    [Fact]
+    public async Task Attachment_survives_the_deletion_of_its_file()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+        var path = desk.Folder.File("dane.csv");
+        File.WriteAllText(path, "a;b");
+        await report.AddFilesAsync([path]);
+        File.Delete(path);
+
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+
+        Assert.Contains(desk.GitHub.Files, file => file.Key.EndsWith("/dane.csv", StringComparison.Ordinal) && file.Value == "a;b");
+    }
+
+    [Fact]
+    public async Task Busy_clipboard_shows_a_message()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        await desk.Report.StartAsync();
+        desk.Clipboard.Busy = true;
+        await desk.Report.PasteCommand.ExecuteAsync(null);
+        Assert.Contains("Schowek jest zajęty", desk.Report.Message);
+        Assert.True(desk.Report.IsError);
+
+        desk.Clipboard.Busy = false;
+        await desk.Report.PasteCommand.ExecuteAsync(null);
+        Assert.Contains("nie ma obrazu ani pliku", desk.Report.Message);
+        Assert.Empty(desk.Report.Attachments);
+    }
+
+    [Fact]
+    public async Task Eleventh_file_and_a_file_over_25_MB_are_refused_with_a_reason()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+        var big = desk.Folder.File("film.mp4");
+        using (var stream = File.Create(big))
+        {
+            stream.SetLength(ReportText.MaxAttachmentBytes + 1);
+        }
+
+        var limit = desk.Folder.File("rowno.bin");
+        using (var stream = File.Create(limit))
+        {
+            stream.SetLength(ReportText.MaxAttachmentBytes);
+        }
+
+        await report.AddFilesAsync([big, limit, desk.Folder.Path, desk.Folder.File("brak.txt")]);
+        Assert.Equal("rowno.bin", Assert.Single(report.Attachments).FileName);
+        Assert.Contains("„film.mp4” ma ponad 25 MB", report.Message);
+        Assert.Contains("folder", report.Message);
+        Assert.Contains("brak.txt", report.Message);
+
+        desk.Clipboard.Content = [.. Enumerable.Repeat(Pasted(), 10)];
+        await report.PasteCommand.ExecuteAsync(null);
+        Assert.Equal(10, report.Attachments.Count);
+        Assert.Contains("najwyżej 10", report.Message);
+        Assert.True(report.IsError);
+    }
+
+    [Fact]
+    public async Task Preview_shows_exactly_what_will_be_sent()
+    {
+        using var desk = new Desk();
+        await desk.Ui;
+        var log = desk.LogFile("wpis jan@example.com");
+        await desk.Settings.UpdateAsync(config => config with { Programs = [Desk.Program(log: log), Desk.Program("p2", "Drugi")] });
+        var report = await desk.TypedAsync();
+        report.Area = "API";
+        report.AiModel = "Claude";
+        report.Description = "@ktos: " + new string('x', 30_000);
+        report.Links = "https://example.com/a\nhttps://example.com/b";
+        report.Prefill(new(null, null, null, null, null, null, null));
+        desk.Clipboard.Content = [Pasted()];
+        await report.PasteCommand.ExecuteAsync(null);
+
+        await report.PreviewCommand.ExecuteAsync(null);
+        var preview = desk.Dialogs.Preview!;
+        File.AppendAllText(log, "\nwpis po podglądzie");
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+
+        var issue = Assert.Single(desk.GitHub.Sent("POST", "/issues")).Json;
+        Assert.Equal((string)issue["title"]!, preview.Title);
+        Assert.Equal(string.Join(", ", issue["labels"]!.AsArray().Select(label => (string)label!)), preview.Labels + ", bug");
+        var body = System.Text.RegularExpressions.Regex.Replace((string)issue["body"]!, @"\(https://github\.com/[^)]*\)", "(adres-po-wysłaniu)");
+        Assert.Equal(body, preview.Body);
+        Assert.Equal(["opis.txt", "dziennik.txt"], preview.Texts.Select(text => text.Name));
+        Assert.All(preview.Texts, text => Assert.Contains(desk.GitHub.Files, file => file.Key.EndsWith("/" + text.Name, StringComparison.Ordinal) && file.Value == text.Text));
+        Assert.DoesNotContain("jan@example.com", preview.Texts[1].Text);
+        Assert.Contains("zrzut-1.png", Assert.Single(preview.Attachments));
+        Assert.Contains("ktos/repo", preview.Target);
+        Assert.Contains(ReportSender.FilesBranch, preview.Files);
+    }
+
+    [Fact]
+    public async Task Preview_works_before_everything_is_filled_in()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        await desk.Report.StartAsync();
+
+        await desk.Report.PreviewCommand.ExecuteAsync(null);
+
+        Assert.Equal("", desk.Dialogs.Preview!.Title);
+        Assert.Contains("Jan", desk.Dialogs.Preview.Body);
+    }
+
+    [Fact]
+    public async Task Without_a_token_the_report_can_still_be_saved_to_a_file()
+    {
+        using var desk = new Desk(Desk.Program() with { IssuesToken = null });
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+        desk.Dialogs.SavePath = desk.Folder.File("zgłoszenie.zip");
+
+        await report.SaveToFileCommand.ExecuteAsync(null);
+
+        using var zip = ZipFile.OpenRead(desk.Dialogs.SavePath);
+        Assert.Contains(zip.Entries, entry => entry.FullName == "zgloszenie.html");
+        Assert.StartsWith("Mój program - Zła kwota", desk.Dialogs.SuggestedName);
+        Assert.Contains("zgłoszenie.zip", report.Message);
+        Assert.False(report.IsError);
+        Assert.Equal("Zła kwota", report.Title);
+        Assert.Empty(desk.GitHub.Requests);
+        Assert.Empty(desk.Queue.Waiting());
+    }
+
+    [Fact]
+    public async Task Without_a_token_the_sent_report_waits_and_says_why()
+    {
+        using var desk = new Desk(Desk.Program() with { IssuesToken = null });
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+
+        Assert.Contains("Brakuje tokenu", Assert.Single(report.Sending.Items).Status);
+        Assert.Single(desk.Queue.Waiting());
+    }
+
+    [Theory]
+    [InlineData("", "opis", "", "Wpisz tytuł")]
+    [InlineData("tytuł", " ", "", "Wpisz opis")]
+    [InlineData("tytuł", "opis", "ftp://example.com", "ftp://example.com")]
+    public async Task Incomplete_report_is_not_sent_or_saved(string title, string description, string links, string message)
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+        (report.Title, report.Description, report.Links) = (title, description, links);
+        desk.Dialogs.SavePath = desk.Folder.File("x.zip");
+
+        await report.SendCommand.ExecuteAsync(null);
+        Assert.Contains(message, report.Message);
+        await report.SaveToFileCommand.ExecuteAsync(null);
+
+        Assert.True(report.IsError);
+        Assert.False(File.Exists(desk.Dialogs.SavePath));
+        Assert.Empty(desk.Queue.Waiting());
+        Assert.Equal(description, report.Description);
+    }
+
+    [Fact]
+    public async Task Sending_puts_the_report_in_the_queue_first()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+        var waiting = new List<string>();
+        desk.GitHub.Requests.Clear();
+        desk.GitHub.Before = request =>
+        {
+            waiting.AddRange(desk.Queue.Waiting().Select(queued => queued.Report.Title));
+            return null;
+        };
+
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+
+        Assert.NotEmpty(waiting);
+        Assert.All(waiting, title => Assert.Equal("Zła kwota", title));
+        Assert.Null(desk.Queue.LoadDraft());
+        Assert.False(report.HasContent);
+        var item = Assert.Single(report.Sending.Items);
+        Assert.True(item.IsDone);
+        Assert.Contains("#1", item.Status);
+        report.Sending.OpenCommand.Execute(item);
+        Assert.Equal(["https://github.com/ktos/repo/issues/1"], desk.Dialogs.Opened);
+    }
+
+    [Fact]
+    public async Task Next_report_gets_its_own_id()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        for (var i = 0; i < 2; i++)
+        {
+            var report = await desk.TypedAsync();
+            await report.SendCommand.ExecuteAsync(null);
+            await report.LastSend;
+        }
+
+        Assert.Equal(2, desk.GitHub.Issues.Count);
+        Assert.Equal(2, desk.GitHub.Issues.Select(issue => ((string)issue["body"]!).Split("<!-- ")[1]).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task Report_that_cannot_be_queued_stays_in_the_window()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+        File.WriteAllText(desk.Folder.File("kolejka"), "plik zamiast folderu");
+
+        await report.SendCommand.ExecuteAsync(null);
+
+        Assert.True(report.IsError);
+        Assert.Equal("Zła kwota", report.Title);
+        await report.CloseAsync();
+        Assert.Equal("Zła kwota", desk.Queue.LoadDraft()?.Report.Title);
+    }
+
+    [Fact]
+    public async Task Draft_is_saved_while_the_person_types()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+        report.Area = "API";
+        report.Links = "https://example.com/a";
+        desk.Clipboard.Content = [Pasted()];
+        await report.PasteCommand.ExecuteAsync(null);
+        await report.DraftSaving;
+
+        var next = desk.NewReport(new ReportQueue(desk.Folder.Path));
+        await next.StartAsync();
+
+        Assert.Equal(("Zła kwota", "Kwota jest zła.", "API", "https://example.com/a"), (next.Title, next.Description, next.Area, next.Links));
+        Assert.Equal("miniatura zrzut-1.png", Assert.Single(next.Attachments).Thumbnail);
+        Assert.Contains(next.Notices, notice => notice.Contains("szkic"));
+        Assert.True(next.HasContent);
+
+        next.Title = next.Description = next.Links = "";
+        next.RemoveCommand.Execute(next.Attachments[0]);
+        await next.DraftSaving;
+        Assert.Null(desk.Queue.LoadDraft());
+    }
+
+    /// <summary>Samo otwarcie okna i wybór na listach nie mogą skasować szkicu, którego okno nie pokazuje.</summary>
+    [Fact]
+    public async Task Empty_window_never_deletes_a_draft_it_did_not_load()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        await desk.Report.StartAsync();
+        desk.Queue.SaveDraft(Sample.Report("inny") with { Title = "Cudzy szkic" }, []);
+
+        desk.Report.Area = "API";
+        await desk.Report.DraftSaving;
+
+        Assert.Equal("Cudzy szkic", desk.Queue.LoadDraft()?.Report.Title);
+    }
+
+    [Fact]
+    public async Task Problems_from_the_disk_are_shown()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+        desk.Clipboard.Content = [Pasted()];
+        await report.PasteCommand.ExecuteAsync(null);
+        await report.CloseAsync();
+        foreach (var file in Directory.GetFiles(Path.Combine(desk.Folder.Path, "szkic", "pliki")))
+        {
+            File.Delete(file);
+        }
+
+        Directory.CreateDirectory(Path.Combine(desk.Folder.Path, "kolejka", "zepsute"));
+        File.WriteAllText(Path.Combine(desk.Folder.Path, "kolejka", "zepsute", "zgloszenie.json"), "{");
+
+        var next = desk.NewReport(new ReportQueue(desk.Folder.Path));
+        await next.StartAsync();
+        await desk.Sending.StartAsync(new CancellationToken(true));
+        Assert.Contains(next.Notices, notice => notice.Contains("zrzut-1.png"));
+        Assert.Contains("zepsute", desk.Sending.Problem);
+
+        File.WriteAllText(Path.Combine(desk.Folder.Path, "szkic", "szkic.json"), "{");
+        var third = desk.NewReport(new ReportQueue(desk.Folder.Path));
+        await third.StartAsync();
+        Assert.Contains(third.Notices, notice => notice.Contains("uszkodzony"));
+    }
+
+    [Fact]
+    public async Task Damaged_settings_are_reported()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        File.WriteAllText(desk.Folder.File("ustawienia.json"), "{");
+        var settings = new AppSettings(new ConfigStore(desk.Folder.Path, new FakeSecretBox()));
+        var report = new ReportViewModel(settings, desk.Queue, desk.Sending, new GitHubClient(desk.Http), desk.Clipboard, desk.Dialogs);
+
+        await report.StartAsync();
+
+        Assert.Contains(report.Notices, notice => notice.Contains("ustawienia-uszkodzone"));
+    }
+
+    [Fact]
+    public async Task Cancel_asks_and_can_keep_or_drop_the_draft()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+        var closed = 0;
+        report.CloseRequested += () => closed++;
+
+        report.CancelCommand.Execute(null);
+        Assert.Equal(0, closed);
+        Assert.Equal("Zła kwota", report.Title);
+
+        desk.Dialogs.Answers.Enqueue("Zachowaj szkic i zamknij");
+        report.CancelCommand.Execute(null);
+        Assert.Equal(1, closed);
+        Assert.True(await report.CloseAsync());
+        Assert.NotNull(desk.Queue.LoadDraft());
+
+        desk.Dialogs.Answers.Enqueue("Usuń szkic");
+        report.CancelCommand.Execute(null);
+        Assert.Equal(2, closed);
+        Assert.True(await report.CloseAsync());
+        Assert.Null(desk.Queue.LoadDraft());
+        Assert.Equal(3, desk.Dialogs.Questions.Count);
+        report.CancelCommand.Execute(null);
+        Assert.Equal(3, desk.Dialogs.Questions.Count);
+    }
+
+    [Fact]
+    public async Task Ai_model_is_optional_and_comes_from_settings()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+        Assert.Equal([ReportViewModel.None, "Claude", "GPT"], report.AiModels);
+        Assert.Equal(ReportViewModel.None, report.AiModel);
+        await desk.Settings.UpdateAsync(config => config with { AiModels = [config.AiModels[0] with { Name = "Inny" }] });
+        Assert.Equal([ReportViewModel.None, "Inny"], report.AiModels);
+
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+        Assert.DoesNotContain("model:", desk.GitHub.Sent("POST", "/issues").Single().Body);
+
+        report.AiModel = "Inny";
+        (report.Title, report.Description) = ("a", "b");
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+        Assert.Contains("model: Inny", desk.GitHub.Sent("POST", "/issues").Last().Body);
+    }
+
+    [Fact]
+    public async Task Public_repository_warns_asks_and_leaves_the_log_off()
+    {
+        using var desk = new Desk();
+        await desk.Ui;
+        desk.GitHub.Repositories["ktos/repo"] = FakeGitHub.Repository(1, isPrivate: false);
+        await desk.Settings.UpdateAsync(config => config with { Programs = [Desk.Program(log: desk.LogFile("tajny wpis"))] });
+        var report = await desk.TypedAsync();
+        Assert.True(report.IsPublic);
+        Assert.False(report.AttachLog);
+
+        await report.SendCommand.ExecuteAsync(null);
+        Assert.Contains("każdy w internecie", Assert.Single(desk.Dialogs.Questions));
+        Assert.Empty(desk.Queue.Waiting());
+        Assert.Empty(desk.GitHub.Writes);
+        Assert.Equal("Zła kwota", report.Title);
+
+        desk.Dialogs.Answers.Enqueue("Wyślij publicznie");
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+        Assert.Single(desk.GitHub.Issues);
+        Assert.Empty(desk.GitHub.Files);
+    }
+
+    /// <summary>Repozytorium stało się publiczne już po otwarciu okna: nic nie wychodzi bez zgody.</summary>
+    [Fact]
+    public async Task Repository_made_public_later_asks_at_the_waiting_report()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+        Assert.False(report.IsPublic);
+        desk.GitHub.Repositories["ktos/repo"] = FakeGitHub.Repository(1, isPrivate: false);
+
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+
+        var item = Assert.Single(report.Sending.Items);
+        Assert.True(item.NeedsAgreement);
+        Assert.Empty(desk.GitHub.Writes);
+        await report.Sending.AgreeCommand.ExecuteAsync(item);
+        Assert.Empty(desk.GitHub.Writes);
+
+        desk.Dialogs.Answers.Enqueue("Wyślij publicznie");
+        await report.Sending.AgreeCommand.ExecuteAsync(item);
+        Assert.True(item.IsDone);
+        Assert.Single(desk.GitHub.Issues);
+    }
+
+    [Fact]
+    public async Task Prefill_fills_the_window_and_never_replaces_what_was_typed()
+    {
+        using var desk = new Desk(Desk.Program(), Desk.Program("p2", "Drugi"));
+        await desk.Ui;
+        var report = desk.Report;
+        await report.StartAsync();
+        var data = new ReportPrefill("DRUGI", ReportKind.Idea, "Wyliczenie", "Sklep", "Oferta 12", "cena: 5", "2.0");
+
+        Assert.True(report.Prefill(data));
+        Assert.Equal(("p2", true, "Wyliczenie", "Sklep", "Oferta 12", "cena: 5"), (report.Program!.Id, report.IsIdea, report.Area, report.Service, report.Title, report.Context));
+        Assert.False(report.HasContent);
+        Assert.True(report.Prefill(data with { Title = "Oferta 13" }));
+
+        report.Description = "Moje słowa";
+        Assert.True(report.HasContent);
+        Assert.False(report.Prefill(data));
+        Assert.Equal(("Moje słowa", "Oferta 13"), (report.Description, report.Title));
+
+        Assert.True(report.Prefill(data with { Context = null }, replace: true));
+        Assert.Equal(("", "Oferta 12", null), (report.Description, report.Title, report.Context));
+    }
+
+    [Fact]
+    public async Task Prefilled_data_and_version_are_sent_and_can_be_removed()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var report = desk.Report;
+        await report.StartAsync();
+        report.Prefill(new("Mój program", null, null, null, "Oferta", "cena: 5", "9.8.7"));
+        report.Description = "opis";
+        await report.PreviewCommand.ExecuteAsync(null);
+        Assert.Contains("cena: 5", desk.Dialogs.Preview!.Body);
+        Assert.Contains("9.8.7", desk.Dialogs.Preview.Body);
+
+        report.RemoveContextCommand.Execute(null);
+        await report.PreviewCommand.ExecuteAsync(null);
+        Assert.DoesNotContain("cena: 5", desk.Dialogs.Preview.Body);
+    }
+
+    [Fact]
+    public async Task Unknown_program_leaves_the_choice_and_says_so()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        await desk.Report.StartAsync();
+
+        Assert.True(desk.Report.Prefill(new("Nieznany", null, null, null, "Tytuł", null, "3.0")));
+
+        Assert.Equal("p1", desk.Report.Program?.Id);
+        Assert.Contains("Nieznany", desk.Report.Message);
+        await desk.Report.PreviewCommand.ExecuteAsync(null);
+        Assert.DoesNotContain("3.0", desk.Dialogs.Preview!.Body);
+    }
+}

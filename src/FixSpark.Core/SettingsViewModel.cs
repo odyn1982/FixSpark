@@ -1,0 +1,558 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Security.Cryptography;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
+namespace FixSpark.Core;
+
+/// <summary>Token w ustawieniach. Można go wpisać albo usunąć, ale nie da się go stąd odczytać.</summary>
+public sealed partial class TokenEditor : ObservableObject
+{
+    private readonly string? _saved;
+    private readonly bool _isUnreadable;
+    private string? _entered;
+    private bool _isCleared;
+
+    internal TokenEditor(string? saved, bool isUnreadable)
+    {
+        _saved = saved;
+        _isUnreadable = isUnreadable;
+    }
+
+    /// <summary>Token został wpisany albo usunięty.</summary>
+    internal event Action? Changed;
+
+    internal string? Value => _entered ?? (_isCleared ? null : _saved);
+
+    public bool HasToken => Value is not null;
+
+    public string Status =>
+        _entered is not null ? "Nowy token wpisany. Zapisze się po „Zapisz”."
+        : _isCleared ? "Token zostanie usunięty po „Zapisz”."
+        : _saved is not null ? "Token jest zapisany. Wpisz nowy tylko wtedy, gdy chcesz go zmienić."
+        : _isUnreadable ? "Token jest z innego komputera albo konta Windows. Wpisz go jeszcze raz."
+        : "Brak tokenu.";
+
+    /// <summary>Przyjmuje tekst z pola hasła. Puste pole przywraca zapisany token.</summary>
+    public void Enter(string text)
+    {
+        _entered = text.Trim() is { Length: > 0 } token ? token : null;
+        Notify();
+    }
+
+    [RelayCommand(CanExecute = nameof(HasToken))]
+    private void Clear()
+    {
+        _entered = null;
+        _isCleared = true;
+        Notify();
+    }
+
+    private void Notify()
+    {
+        OnPropertyChanged(nameof(HasToken));
+        OnPropertyChanged(nameof(Status));
+        ClearCommand.NotifyCanExecuteChanged();
+        Changed?.Invoke();
+    }
+}
+
+/// <summary>Jeden program w trakcie zmian w ustawieniach.</summary>
+public sealed partial class ProgramEditor : ObservableObject
+{
+    private int _version;
+
+    internal ProgramEditor(ProgramProfile program, AppSettings? settings)
+    {
+        Id = program.Id;
+        IssuesToken = new TokenEditor(program.IssuesToken, settings?.HasUnreadableToken(Id, files: false) == true);
+        FilesToken = new TokenEditor(program.FilesToken, settings?.HasUnreadableToken(Id, files: true) == true);
+        Name = program.Name;
+        IssuesRepository = program.IssuesRepository;
+        Areas = TextLines.Join(program.Areas);
+        Services = TextLines.Join(program.Services);
+        SeparateFiles = program.SeparateFiles;
+        FilesRepository = program.FilesRepository ?? "";
+        ProgramFile = program.ProgramFile ?? "";
+        LogFile = program.LogFile ?? "";
+        AiRules = program.AiRules ?? "";
+        IssuesToken.Changed += ForgetCheck;
+        FilesToken.Changed += ForgetCheck;
+    }
+
+    public string Id { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplayName))]
+    public partial string Name { get; set; } = "";
+
+    public string DisplayName => string.IsNullOrWhiteSpace(Name) ? "(bez nazwy)" : Name;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsTokenWarning))]
+    public partial string IssuesRepository { get; set; } = "";
+
+    public TokenEditor IssuesToken { get; }
+
+    [ObservableProperty]
+    public partial string Areas { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Services { get; set; } = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsTokenWarning), nameof(IsSameRepository))]
+    public partial bool SeparateFiles { get; set; }
+
+    /// <summary>Druga połowa wyboru: zdjęcia i pliki idą do tego samego repozytorium.</summary>
+    public bool IsSameRepository
+    {
+        get => !SeparateFiles;
+        set => SeparateFiles = value ? false : SeparateFiles;
+    }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsTokenWarning))]
+    public partial string FilesRepository { get; set; } = "";
+
+    public TokenEditor FilesToken { get; }
+
+    [ObservableProperty]
+    public partial string ProgramFile { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string LogFile { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string AiRules { get; set; } = "";
+
+    /// <summary>Token z prawem zapisu plików dotyczy repozytorium ze zgłoszeniami, więc pozwala zmienić w nim kod.</summary>
+    public bool ShowsTokenWarning => !SeparateFiles
+        || (ProgramProfile.ParseRepository(FilesRepository) is { } files
+            && string.Equals(files, ProgramProfile.ParseRepository(IssuesRepository), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Wynik „Sprawdź połączenie”; null, gdy od sprawdzenia coś się zmieniło.</summary>
+    [ObservableProperty]
+    public partial string? CheckResult { get; private set; }
+
+    [ObservableProperty]
+    public partial bool IsCheckGood { get; private set; }
+
+    [ObservableProperty]
+    public partial bool IsPublic { get; private set; }
+
+    [ObservableProperty]
+    public partial bool IsChecking { get; private set; }
+
+    /// <summary>Program w postaci do zapisu, z poprawionym zapisem repozytoriów.</summary>
+    internal ProgramProfile Build() => new(
+        Id,
+        Name.Trim(),
+        ProgramProfile.ParseRepository(IssuesRepository) ?? IssuesRepository.Trim(),
+        IssuesToken.Value,
+        TextLines.Split(Areas),
+        TextLines.Split(Services),
+        SeparateFiles,
+        Text(ProgramProfile.ParseRepository(FilesRepository) ?? FilesRepository),
+        FilesToken.Value,
+        Text(ProgramFile),
+        Text(LogFile),
+        Text(AiRules));
+
+    /// <summary>Dodany i niczym nie wypełniony; przy zapisie jest pomijany.</summary>
+    internal bool IsBlank =>
+        string.IsNullOrWhiteSpace(Name) && string.IsNullOrWhiteSpace(IssuesRepository) && !IssuesToken.HasToken
+        && string.IsNullOrWhiteSpace(Areas) && string.IsNullOrWhiteSpace(Services);
+
+    /// <summary>Pierwszy błąd do poprawienia albo null.</summary>
+    internal string? FindMistake()
+    {
+        return string.IsNullOrWhiteSpace(Name) ? "Wpisz nazwę programu."
+            : ProgramProfile.ParseRepository(IssuesRepository) is null
+                ? $"{Name.Trim()}: wpisz repozytorium na zgłoszenia w postaci właściciel/nazwa."
+            : SeparateFiles && ProgramProfile.ParseRepository(FilesRepository) is null
+                ? $"{Name.Trim()}: wpisz repozytorium na zdjęcia i pliki w postaci właściciel/nazwa."
+            : IsWrong(IssuesToken) || (SeparateFiles && IsWrong(FilesToken))
+                ? $"{Name.Trim()}: Token ma odstępy albo niedozwolone znaki. Wklej go jeszcze raz."
+            : null;
+
+        static bool IsWrong(TokenEditor token) => token.Value is { } value && !GitHubClient.IsToken(value);
+    }
+
+    internal async Task CheckAsync(GitHubClient gitHub)
+    {
+        ForgetCheck();
+        var version = _version;
+        var program = Build();
+        IsChecking = true;
+        string result;
+        var (isGood, isPublic) = (false, false);
+        try
+        {
+            var check = await Task.Run(() => gitHub.CheckAsync(program, CancellationToken.None));
+            (isGood, isPublic) = (check.Missing.Count == 0, check.IsPublic);
+            result = isGood
+                ? $"Połączenie działa. {(isPublic ? "Repozytorium jest publiczne." : "Repozytorium jest prywatne.")} Prawo zapisu sprawdzi dopiero pierwsze zgłoszenie."
+                : "Brakuje:\n" + string.Join('\n', check.Missing.Select(missing => "• " + missing));
+        }
+        catch (Exception ex) when (ex is GitHubException or OperationCanceledException)
+        {
+            result = ex is GitHubException ? ex.Message : "GitHub nie odpowiedział na czas.";
+        }
+        finally
+        {
+            IsChecking = false;
+        }
+
+        if (version == _version)
+        {
+            (CheckResult, IsCheckGood, IsPublic) = (result, isGood, isPublic);
+        }
+    }
+
+    protected override void OnPropertyChanged(PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.PropertyName is nameof(IssuesRepository) or nameof(FilesRepository) or nameof(SeparateFiles))
+        {
+            ForgetCheck();
+        }
+    }
+
+    private static string? Text(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private void ForgetCheck()
+    {
+        _version++;
+        (CheckResult, IsCheckGood, IsPublic) = (null, false, false);
+    }
+}
+
+/// <summary>Model AI w trakcie zmian w ustawieniach.</summary>
+public sealed partial class ModelEditor : ObservableObject
+{
+    internal ModelEditor(AiModel model)
+    {
+        Name = model.Name;
+        Thinking = model.Thinking;
+        BugSkills = TextLines.Join(model.BugSkills);
+        IdeaSkills = TextLines.Join(model.IdeaSkills);
+        ThinkingLevels = [.. new[] { "low", "medium", "high", "xhigh", "max", model.Thinking }.Where(level => level.Length > 0).Distinct()];
+    }
+
+    /// <summary>Stopnie myślenia do wyboru, także własny wpisany wcześniej w pliku.</summary>
+    public IReadOnlyList<string> ThinkingLevels { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplayName))]
+    public partial string Name { get; set; } = "";
+
+    public string DisplayName => string.IsNullOrWhiteSpace(Name) ? "(bez nazwy)" : Name;
+
+    [ObservableProperty]
+    public partial string Thinking { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string BugSkills { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string IdeaSkills { get; set; } = "";
+
+    internal AiModel Build() => new(Name.Trim(), Thinking.Trim(), TextLines.Split(BugSkills), TextLines.Split(IdeaSkills));
+}
+
+/// <summary>Okno ustawień. Nic się nie zapisuje przed „Zapisz”.</summary>
+public sealed partial class SettingsViewModel : ObservableObject
+{
+    private readonly AppSettings _settings;
+    private readonly ReportQueue _queue;
+    private readonly GitHubClient _gitHub;
+    private readonly IDialogs _dialogs;
+    private readonly string _opened;
+
+    public SettingsViewModel(AppSettings settings, ReportQueue queue, GitHubClient gitHub, IDialogs dialogs)
+    {
+        _settings = settings;
+        _queue = queue;
+        _gitHub = gitHub;
+        _dialogs = dialogs;
+        var config = settings.Current;
+        Person = config.Person;
+        Programs = [.. config.Programs.Select(program => new ProgramEditor(program, settings))];
+        Selected = Programs.FirstOrDefault(program => program.Id == config.LastProgramId) ?? Programs.FirstOrDefault();
+        Models = [.. config.AiModels.Select(model => new ModelEditor(model))];
+        SelectedModel = Models.FirstOrDefault();
+        BugPrompt = config.BugPrompt ?? DefaultPrompts.Bug;
+        IdeaPrompt = config.IdeaPrompt ?? DefaultPrompts.Idea;
+        if (Programs.Count == 0)
+        {
+            Add(); // Pierwsze uruchomienie: od razu puste pola do wypełnienia.
+        }
+
+        _opened = Snapshot();
+    }
+
+    /// <summary>Okno ma się zamknąć: ustawienia są zapisane albo osoba zrezygnowała.</summary>
+    public event Action? CloseRequested;
+
+    [ObservableProperty]
+    public partial string Person { get; set; } = "";
+
+    public ObservableCollection<ProgramEditor> Programs { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSelected))]
+    [NotifyCanExecuteChangedFor(nameof(DuplicateCommand), nameof(DeleteCommand))]
+    public partial ProgramEditor? Selected { get; set; }
+
+    public bool HasSelected => Selected is not null;
+
+    public ObservableCollection<ModelEditor> Models { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSelectedModel))]
+    [NotifyCanExecuteChangedFor(nameof(DeleteModelCommand))]
+    public partial ModelEditor? SelectedModel { get; set; }
+
+    public bool HasSelectedModel => SelectedModel is not null;
+
+    [ObservableProperty]
+    public partial string BugPrompt { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string IdeaPrompt { get; set; } = "";
+
+    /// <summary>Dlaczego nie da się zapisać; null, gdy wszystko w porządku.</summary>
+    [ObservableProperty]
+    public partial string? Error { get; private set; }
+
+    /// <summary>Zakładka: 0 programy, 1 modele AI, 2 polecenia.</summary>
+    [ObservableProperty]
+    public partial int Tab { get; set; }
+
+    public bool HasChanges => Snapshot() != _opened;
+
+    [RelayCommand]
+    private void Add()
+    {
+        var program = new ProgramEditor(new ProgramProfile(NewId(), "", "", null, [], [], false, null, null, null, null, null), null);
+        Programs.Add(program);
+        Selected = program;
+    }
+
+    [RelayCommand(CanExecute = nameof(HasSelected))]
+    private void Duplicate()
+    {
+        var source = Selected!.Build();
+        var name = source.Name + " – kopia";
+        for (var number = 2; Programs.Any(program => IsNamed(program, name)); number++)
+        {
+            name = $"{source.Name} – kopia {number}";
+        }
+
+        var copy = new ProgramEditor(source with { Id = NewId(), Name = name }, null);
+        Programs.Insert(Programs.IndexOf(Selected) + 1, copy);
+        Selected = copy;
+    }
+
+    [RelayCommand(CanExecute = nameof(HasSelected))]
+    private async Task DeleteAsync()
+    {
+        var program = Selected!;
+        int waiting;
+        try
+        {
+            waiting = await Task.Run(() => _queue.Waiting().Count(queued => queued.Report.ProgramId == program.Id));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Error = $"Nie udało się sprawdzić czekających zgłoszeń: {ex.Message}";
+            return;
+        }
+
+        if (waiting > 0 && _dialogs.Ask(
+            "Usunąć program?",
+            $"Na wysłanie w programie „{program.DisplayName}” czeka {Count(waiting)}. Bez programu na liście nie wyjdą. "
+                + "Wyjdą, gdy dodasz program o tej samej nazwie.",
+            "Usuń program",
+            "Zostaw") != 0)
+        {
+            return;
+        }
+
+        var index = Programs.IndexOf(program);
+        if (index >= 0)
+        {
+            Programs.RemoveAt(index);
+            Selected = Programs.ElementAtOrDefault(Math.Min(index, Programs.Count - 1));
+        }
+
+        static string Count(int count) => count switch
+        {
+            1 => "1 zgłoszenie",
+            _ when count % 10 is >= 2 and <= 4 && count % 100 is < 12 or > 14 => $"{count} zgłoszenia",
+            _ => $"{count} zgłoszeń",
+        };
+    }
+
+    [RelayCommand]
+    private void AddModel()
+    {
+        var model = new ModelEditor(new AiModel("", "high", AppConfig.DefaultAiModels[0].BugSkills, AppConfig.DefaultAiModels[0].IdeaSkills));
+        Models.Add(model);
+        SelectedModel = model;
+    }
+
+    /// <summary>Zgłoszenia, które mają już ten model, zostają bez zmian.</summary>
+    [RelayCommand(CanExecute = nameof(HasSelectedModel))]
+    private void DeleteModel()
+    {
+        var index = Models.IndexOf(SelectedModel!);
+        Models.RemoveAt(index);
+        SelectedModel = Models.ElementAtOrDefault(Math.Min(index, Models.Count - 1));
+    }
+
+    [RelayCommand]
+    private void RestoreBugPrompt() => BugPrompt = DefaultPrompts.Bug;
+
+    [RelayCommand]
+    private void RestoreIdeaPrompt() => IdeaPrompt = DefaultPrompts.Idea;
+
+    [RelayCommand]
+    private Task CheckAsync() => Selected?.CheckAsync(_gitHub) ?? Task.CompletedTask;
+
+    [RelayCommand]
+    private void PickProgramFile()
+    {
+        if (Selected is { } program && _dialogs.PickFile("Plik programu", "Programy|*.exe|Wszystkie pliki|*.*") is { } path)
+        {
+            program.ProgramFile = path;
+        }
+    }
+
+    [RelayCommand]
+    private void PickLogFile()
+    {
+        if (Selected is { } program && _dialogs.PickFile("Plik dziennika", "Dzienniki|*.log;*.txt|Wszystkie pliki|*.*") is { } path)
+        {
+            program.LogFile = path;
+        }
+    }
+
+    [RelayCommand]
+    private async Task SaveAsync()
+    {
+        Error = null;
+        if (FindMistake() is { } mistake)
+        {
+            Error = mistake;
+            return;
+        }
+
+        var programs = Programs.Where(program => !program.IsBlank).Select(program => program.Build()).ToList();
+        var models = Models.Select(model => model.Build()).ToList();
+        var (person, bug, idea) = (Person.Trim(), Prompt(BugPrompt, DefaultPrompts.Bug), Prompt(IdeaPrompt, DefaultPrompts.Idea));
+        try
+        {
+            await _settings.UpdateAsync(config => config with
+            {
+                Person = person,
+                Programs = programs,
+                AiModels = models,
+                BugPrompt = bug,
+                IdeaPrompt = idea,
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException)
+        {
+            Error = $"Nie udało się zapisać ustawień: {ex.Message}";
+            return;
+        }
+
+        CloseRequested?.Invoke();
+
+        // Pole tekstowe w Windows zmienia końce wierszy, a to nie jest zmiana polecenia.
+        static string? Prompt(string text, string standard)
+        {
+            text = text.ReplaceLineEndings("\n");
+            return string.IsNullOrWhiteSpace(text) || text == standard.ReplaceLineEndings("\n") ? null : text;
+        }
+    }
+
+    [RelayCommand]
+    private void Cancel()
+    {
+        if (CanClose())
+        {
+            CloseRequested?.Invoke();
+        }
+    }
+
+    /// <summary>Pyta, gdy są niezapisane zmiany.</summary>
+    public bool CanClose() =>
+        !HasChanges || _dialogs.Ask(
+            "Zamknąć bez zapisu?",
+            "Zmiany w ustawieniach nie są jeszcze zapisane.",
+            "Zamknij bez zapisu",
+            "Wróć do ustawień") == 0;
+
+    private static string NewId() => Guid.NewGuid().ToString("N");
+
+    private static bool IsNamed(ProgramEditor program, string name) =>
+        string.Equals(program.Name.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Szuka pierwszego błędu i pokazuje miejsce, w którym jest.</summary>
+    private string? FindMistake()
+    {
+        foreach (var program in Programs.Where(program => !program.IsBlank))
+        {
+            var mistake = program.FindMistake()
+                ?? (Programs.Any(other => other != program && IsNamed(other, program.Name))
+                    ? $"Dwa programy mają taką samą nazwę „{program.Name.Trim()}”. Zmień jedną z nich."
+                    : null);
+            if (mistake is not null)
+            {
+                Tab = 0;
+
+                // Przy powtórzonej nazwie poprawia się raczej wpis dodany później.
+                Selected = program.FindMistake() is null ? Programs.Last(other => IsNamed(other, program.Name)) : program;
+                return mistake;
+            }
+        }
+
+        foreach (var model in Models)
+        {
+            var isRepeated = Models.Any(other =>
+                other != model && string.Equals(other.Name.Trim(), model.Name.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (string.IsNullOrWhiteSpace(model.Name) || isRepeated)
+            {
+                Tab = 1;
+                SelectedModel = model;
+                return isRepeated ? $"Dwa modele mają taką samą nazwę „{model.Name.Trim()}”." : "Wpisz nazwę modelu AI.";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Wszystkie pola w jednym tekście, tylko do porównania w pamięci.</summary>
+    private string Snapshot() => System.Text.Json.JsonSerializer.Serialize(new
+    {
+        Person,
+        Programs = Programs.Select(program => program.Build()),
+        Models = Models.Select(model => model.Build()),
+        Bug = BugPrompt.ReplaceLineEndings("\n"),
+        Idea = IdeaPrompt.ReplaceLineEndings("\n"),
+    });
+}
+
+/// <summary>Lista w polu tekstowym: po jednej pozycji w wierszu.</summary>
+internal static class TextLines
+{
+    public static string Join(IEnumerable<string> lines) => string.Join(Environment.NewLine, lines);
+
+    /// <summary>Bez pustych i powtórzonych.</summary>
+    public static IReadOnlyList<string> Split(string text) =>
+        [.. text.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Distinct()];
+}

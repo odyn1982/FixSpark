@@ -1,0 +1,26 @@
+namespace FixSpark.Core;
+
+/// <summary>Okna, o które prosi logika programu. Wszystkie metody działają w wątku okna.</summary>
+public interface IDialogs
+{
+    /// <summary>Pyta osobę. Każdy przycisk mówi, co zrobi.</summary>
+    /// <returns>Numer przycisku od zera albo -1, gdy osoba zamknęła pytanie. Ostatni przycisk to zawsze rezygnacja.</returns>
+    int Ask(string title, string text, params string[] buttons);
+
+    /// <summary>Wybór plików do zgłoszenia; pusta lista = rezygnacja.</summary>
+    IReadOnlyList<string> PickFiles();
+
+    /// <param name="filter">Filtr w postaci „Opis|*.exe”.</param>
+    /// <returns>Null = rezygnacja.</returns>
+    string? PickFile(string title, string filter);
+
+    /// <summary>Gdzie zapisać zgłoszenie; null = rezygnacja.</summary>
+    string? PickSaveFile(string fileName);
+
+    void ShowPreview(ReportPreview preview);
+
+    void ShowSettings();
+
+    /// <summary>Otwiera stronę w przeglądarce.</summary>
+    void OpenAddress(string url);
+}

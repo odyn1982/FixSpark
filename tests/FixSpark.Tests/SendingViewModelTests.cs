@@ -1,0 +1,132 @@
+using FixSpark.Core;
+
+namespace FixSpark.Tests;
+
+public sealed class SendingViewModelTests
+{
+    [Fact]
+    public async Task Waiting_reports_are_shown_and_sent_once_after_a_start()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        await desk.Queue.AddAsync(Sample.Report(), [], default);
+        desk.Queue.MarkFailed("abc123", "Brak internetu.");
+        using var stop = new CancellationTokenSource();
+        var sent = new TaskCompletionSource();
+        desk.GitHub.After = request =>
+        {
+            if (request.Method == "POST")
+            {
+                stop.CancelAfter(500);
+                sent.TrySetResult();
+            }
+        };
+
+        var running = desk.Sending.StartAsync(stop.Token);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => desk.Sending.StartAsync(stop.Token));
+        await sent.Task;
+        await running;
+
+        Assert.True(Assert.Single(desk.Sending.Items).IsDone);
+        Assert.Single(desk.GitHub.Issues);
+    }
+
+    [Fact]
+    public async Task Report_waiting_its_turn_says_so()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var first = Sample.Report("a1") with { Title = "Pierwsze" };
+        var second = Sample.Report("a2") with { Title = "Drugie" };
+        await desk.Queue.AddAsync(first, [], default);
+        await desk.Queue.AddAsync(second, [], default);
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        desk.GitHub.Before = _ =>
+        {
+            started.Set();
+            release.Wait(TimeSpan.FromSeconds(30));
+            return null;
+        };
+
+        var sendingFirst = desk.Sending.SendAsync(first);
+        started.Wait(TimeSpan.FromSeconds(30));
+        var sendingSecond = desk.Sending.SendAsync(second);
+
+        Assert.Equal("Wysyłam…", desk.Sending.Items.Single(item => item.Id == "a1").Status);
+        var waiting = desk.Sending.Items.Single(item => item.Id == "a2");
+        Assert.Contains("swoją kolej", waiting.Status);
+        Assert.Contains("Pierwsze", waiting.Status);
+        Assert.True(waiting.IsWorking);
+
+        release.Set();
+        await Task.WhenAll(sendingFirst, sendingSecond);
+        Assert.All(desk.Sending.Items, item => Assert.True(item.IsDone));
+    }
+
+    /// <summary>„Wyślij mimo to” po zmianie repozytorium, gdy starego nie da się sprawdzić.</summary>
+    [Fact]
+    public async Task Unverifiable_attempt_offers_send_anyway()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        await desk.Queue.AddAsync(Sample.Report(), [], default);
+        desk.Queue.MarkUncertain("abc123", new("ktos/dawne", 7, desk.Time.Now.AddHours(-1)));
+
+        await desk.Sending.SendAsync(Sample.Report());
+
+        var item = Assert.Single(desk.Sending.Items);
+        Assert.True(item.NeedsAgreement);
+        Assert.Contains("ktos/dawne", item.Status);
+        await desk.Sending.AgreeCommand.ExecuteAsync(item);
+        Assert.Empty(desk.GitHub.Writes);
+
+        desk.Dialogs.Answers.Enqueue("Wyślij mimo to");
+        await desk.Sending.AgreeCommand.ExecuteAsync(item);
+        Assert.True(item.IsDone);
+        Assert.Contains("ktos/dawne", desk.Dialogs.Questions[^1]);
+    }
+
+    [Fact]
+    public async Task Waiting_report_can_be_retried_and_removed_after_a_question()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        desk.GitHub.Before = _ => FakeGitHub.Reply(503, "x");
+        await desk.Queue.AddAsync(Sample.Report(), [], default);
+        await desk.Sending.SendAsync(Sample.Report());
+        var item = Assert.Single(desk.Sending.Items);
+        Assert.False(item.IsDone);
+        Assert.False(item.NeedsAgreement);
+        Assert.NotEqual("", item.Status);
+
+        await desk.Sending.RemoveCommand.ExecuteAsync(item);
+        Assert.Single(desk.Queue.Waiting());
+
+        desk.GitHub.Before = null;
+        desk.Time.Now += TimeSpan.FromHours(1);
+        await desk.Sending.RetryCommand.ExecuteAsync(item);
+        Assert.True(item.IsDone);
+
+        // Wysłane znika z okna bez pytania.
+        var questions = desk.Dialogs.Questions.Count;
+        await desk.Sending.RemoveCommand.ExecuteAsync(item);
+        Assert.Empty(desk.Sending.Items);
+        Assert.Equal(questions, desk.Dialogs.Questions.Count);
+    }
+
+    [Fact]
+    public async Task Removed_waiting_report_is_gone_from_the_disk()
+    {
+        using var desk = new Desk(Desk.Program() with { IssuesToken = null });
+        await desk.Ui;
+        await desk.Queue.AddAsync(Sample.Report(), [], default);
+        await desk.Sending.SendAsync(Sample.Report());
+
+        desk.Dialogs.Answers.Enqueue("Usuń zgłoszenie");
+        await desk.Sending.RemoveCommand.ExecuteAsync(desk.Sending.Items[0]);
+
+        Assert.Empty(desk.Sending.Items);
+        Assert.Empty(desk.Queue.Waiting());
+    }
+}

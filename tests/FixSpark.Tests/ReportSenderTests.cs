@@ -892,10 +892,28 @@ public sealed class ReportSenderTests : IDisposable
             Assert.Empty(_gitHub.Sent("GET", "/repos/ktos/repo"));
         }
 
-        Assert.True(_queue.AllowResend("abc123"));
-        Assert.False(_queue.AllowResend("brak"));
+        Assert.False(_queue.AllowResend("brak", result.UncertainAttempt!));
+        Assert.True(_queue.AllowResend("abc123", result.UncertainAttempt!));
         Assert.Contains("/nowe/issues/2", (await sender.SendAsync("abc123", default)).Url);
         Assert.Single(_gitHub.Sent("POST", "/issues"));
+    }
+
+    /// <summary>Zgoda dotyczy tylko tej próby, którą osoba widziała; nowsza niepewna próba zostaje.</summary>
+    [Fact]
+    public async Task Consent_for_an_old_attempt_does_not_clear_a_newer_one()
+    {
+        await ChangeRepositoryAfterALostAnswer(Same() with { IssuesRepository = "ktos/nowe", IssuesToken = "ghp_testnowy" });
+        var seen = (await Send()).UncertainAttempt!;
+        Assert.Equal("ktos/repo", seen.Repository);
+        Assert.True(_queue.AllowResend("abc123", seen));
+        LoseTheAnswerOnce("POST", "/issues");
+        Assert.NotNull((await Send()).Error);
+
+        Assert.False(_queue.AllowResend("abc123", seen));
+
+        _time.Now += TimeSpan.FromHours(1);
+        Assert.Contains("/nowe/issues/2", (await Send()).Url);
+        Assert.Single(_gitHub.Sent("POST", "/repos/ktos/nowe/issues"));
     }
 
     [Fact]
