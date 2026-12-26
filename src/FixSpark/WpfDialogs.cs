@@ -52,18 +52,18 @@ public sealed class WpfDialogs(Func<SettingsViewModel> settings, Action showRepo
 
     public void OpenAddress(string url)
     {
-        if (!ReportText.IsLink(url))
+        if (ReportText.Address(url) is not { } address)
         {
             return;
         }
 
         try
         {
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
+            Process.Start(new ProcessStartInfo(address) { UseShellExecute = true })?.Dispose();
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
         {
-            Owned(new MessageWindow("Nie udało się otworzyć strony", "Skopiuj adres (Ctrl+C) i otwórz go w przeglądarce:", ["Zamknij"], url)).ShowDialog();
+            Owned(new MessageWindow("Nie udało się otworzyć strony", "Skopiuj adres (Ctrl+C) i otwórz go w przeglądarce:", ["Zamknij"], address)).ShowDialog();
         }
     }
 

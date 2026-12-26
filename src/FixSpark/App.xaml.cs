@@ -72,6 +72,10 @@ public partial class App : Application
             }
 
             _report.Activate();
+
+            // Samo Activate czasem zostawia okno pod spodem.
+            _report.Topmost = true;
+            _report.Topmost = false;
             return;
         }
 

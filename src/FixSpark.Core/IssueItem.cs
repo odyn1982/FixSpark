@@ -50,13 +50,13 @@ public sealed record IssueItem(
     internal static IssueItem From(IssueData issue, AppConfig config)
     {
         var programs = config.Programs.Where(program => ReportSender.IsRepository(program, issue.Repository)).ToList();
-        var labels = issue.Labels.Where(label => !IsPrefixed(label, IssueStatuses.Prefix)).ToList();
+        var labels = issue.Labels.Where(label => !IssueStatuses.IsOwn(label)).ToList();
 
         var owner = programs.FirstOrDefault(program => Take(ReportText.Label(ReportText.ProgramPrefix, program.Name)))
             ?? (programs.Count == 1 ? programs[0] : null);
-        var area = Value(ReportText.AreaPrefix, programs.SelectMany(program => program.Areas));
-        var service = Value(ReportText.ServicePrefix, programs.SelectMany(program => program.Services));
-        var model = Value(ReportText.ModelPrefix, config.AiModels.Select(model => model.Name));
+        var area = Value(ReportText.AreaPrefix);
+        var service = Value(ReportText.ServicePrefix);
+        var model = Value(ReportText.ModelPrefix);
         return new IssueItem(
             owner?.Id ?? "",
             issue.Repository,
@@ -75,16 +75,18 @@ public sealed record IssueItem(
             issue.Url,
             labels);
 
-        // Etykieta mogła być skrócona do limitu GitHuba, więc wraca pełna nazwa z ustawień.
-        string? Value(string prefix, IEnumerable<string> known)
+        // Wartość z ustawień jest ważniejsza niż etykieta zrobiona ręcznie. Mogła być skrócona do limitu GitHuba, więc wraca pełna nazwa.
+        string? Value(string prefix)
         {
-            if (labels.Find(label => IsPrefixed(label, prefix)) is not { } found)
+            var known = Known(prefix, issue.Repository, config).ToList();
+            var found = labels.Find(label => known.Exists(value => IsLabelOf(label, prefix, value))) ?? labels.Find(label => IsPrefixed(label, prefix));
+            if (found is null)
             {
                 return null;
             }
 
             labels.Remove(found);
-            return known.FirstOrDefault(value => IsSame(ReportText.Label(prefix, value), found)) ?? found[(prefix.Length + 1)..].Trim();
+            return known.Find(value => IsLabelOf(found, prefix, value)) ?? found[(prefix.Length + 1)..].Trim();
         }
 
         string? Kind()
@@ -101,6 +103,33 @@ public sealed record IssueItem(
 
         bool Take(string label) => labels.RemoveAll(other => IsSame(other, label)) > 0;
     }
+
+    /// <summary>Czy wybór innej wartości ma zdjąć tę etykietę: ma wartość z ustawień albo tę, którą widać w <paramref name="seen"/>.</summary>
+    internal static bool IsReplaceable(string label, string prefix, IssueItem seen, AppConfig config)
+    {
+        var shown = prefix switch
+        {
+            ReportText.AreaPrefix => seen.Area,
+            ReportText.ServicePrefix => seen.Service,
+            _ => seen.AiModel,
+        };
+        return Known(prefix, seen.Repository, config).Append(shown).OfType<string>().Any(value => IsLabelOf(label, prefix, value));
+    }
+
+    private static IEnumerable<string> Known(string prefix, string repository, AppConfig config)
+    {
+        var programs = config.Programs.Where(program => ReportSender.IsRepository(program, repository));
+        return prefix switch
+        {
+            ReportText.AreaPrefix => programs.SelectMany(program => program.Areas),
+            ReportText.ServicePrefix => programs.SelectMany(program => program.Services),
+            _ => config.AiModels.Select(model => model.Name),
+        };
+    }
+
+    /// <summary>Odstępy po dwukropku nie mają znaczenia, bo ktoś mógł wpisać etykietę ręcznie.</summary>
+    private static bool IsLabelOf(string label, string prefix, string value) =>
+        IsPrefixed(label, prefix) && IsSame(label[(prefix.Length + 1)..].Trim(), ReportText.Label(prefix, value)[(prefix.Length + 1)..].Trim());
 
     /// <summary>GitHub nie rozróżnia wielkości liter w etykietach.</summary>
     internal static bool IsSame(string label, string other) => string.Equals(label, other, StringComparison.OrdinalIgnoreCase);

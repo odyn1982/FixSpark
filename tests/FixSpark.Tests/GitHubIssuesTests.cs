@@ -129,6 +129,59 @@ public sealed class GitHubIssuesTests
         Assert.Empty(_gitHub.Sent("PATCH", ""));
     }
 
+    /// <summary>Takiej etykiety FixSpark nie zakłada, więc zmiana statusu jej nie rusza, a osoba ją widzi.</summary>
+    [Theory]
+    [InlineData(IssueStatus.New, null)]
+    [InlineData(IssueStatus.ToVerify, "status: do sprawdzenia")]
+    [InlineData(IssueStatus.Done, null)]
+    public async Task Status_label_made_by_hand_stays_and_is_shown(IssueStatus status, string? label)
+    {
+        var issue = _gitHub.Add("x", labels: ["status: blocked", "Status: W Trakcie", "status:w trakcie"]);
+        var seen = await Only();
+        Assert.Equal(["status: blocked", "status:w trakcie"], seen.OtherLabels);
+
+        await Issues.SetStatusAsync(seen, status, default);
+
+        Assert.Equal(["status: blocked", "status:w trakcie", .. label is null ? Array.Empty<string>() : [label]], FakeGitHub.LabelsOf(issue));
+    }
+
+    [Theory]
+    [InlineData("model", "Claude", "GPT")]
+    [InlineData("dotyczy", "API", "Faktury")]
+    [InlineData("serwis", "Sklep", "Magazyn")]
+    public async Task Second_label_made_by_hand_is_not_removed_with_the_shown_one(string prefix, string first, string next)
+    {
+        _config = _config with { Programs = [Desk.Program() with { Areas = ["API", "Faktury"], Services = ["Sklep", "Magazyn"] }] };
+        var issue = _gitHub.Add("x", labels: [$"{prefix}: ręczna", $"{prefix}: {first}"]);
+        Assert.Equal([$"{prefix}: ręczna"], (await Only()).OtherLabels);
+
+        await Issues.SetLabelAsync(await Only(), prefix, next, default);
+
+        Assert.Equal([$"{prefix}: ręczna", $"{prefix}: {next}"], FakeGitHub.LabelsOf(issue));
+        Assert.Equal([$"{prefix}: ręczna"], (await Only()).OtherLabels);
+
+        // Dopiero sama jest pokazana jako wartość, więc wybór innej ją zastępuje.
+        await Issues.SetLabelAsync(await Only(), prefix, null, default);
+        Assert.Equal([$"{prefix}: ręczna"], FakeGitHub.LabelsOf(issue));
+        Assert.Empty((await Only()).OtherLabels);
+        await Issues.SetLabelAsync(await Only(), prefix, first, default);
+        Assert.Equal([$"{prefix}: {first}"], FakeGitHub.LabelsOf(issue));
+    }
+
+    /// <summary>Ktoś dodał ją na GitHubie już po wczytaniu listy, więc osoba w FixSparku jej nie widziała.</summary>
+    [Fact]
+    public async Task Label_that_was_not_seen_is_not_removed()
+    {
+        var issue = _gitHub.Add("x", labels: ["model:v1"]);
+        var seen = await Only();
+        Assert.Equal("v1", seen.AiModel);
+        ((JsonArray)issue["labels"]!).Add(Label("model: v2"));
+
+        await Issues.SetLabelAsync(seen, "model", "GPT", default);
+
+        Assert.Equal(["model: v2", "model: GPT"], FakeGitHub.LabelsOf(issue));
+    }
+
     [Fact]
     public async Task Reopening_restores_an_open_status()
     {
@@ -380,13 +433,43 @@ public sealed class GitHubIssuesTests
         _gitHub.Add("x");
         var issue = await Only();
         _gitHub.After = request => _ = request.Method == "POST" ? throw new HttpRequestException("x") : 0;
-        await Assert.ThrowsAsync<GitHubException>(() => Issues.AddCommentAsync(issue, "Tekst", [], default, new ReplyOptions("o1")));
+        Assert.True((await Assert.ThrowsAsync<UncertainReplyException>(() => Issues.AddCommentAsync(issue, "Tekst", [], default, new ReplyOptions("o1")))).IsSent);
         _gitHub.After = null;
 
-        var comment = await Issues.AddCommentAsync(issue, "Tekst", [], default, new ReplyOptions("o1", MayExist: true));
+        var comment = await Issues.AddCommentAsync(issue, "Tekst", [], default, new ReplyOptions("o1", Earlier: [new ReplyAttempt("o1", _time.GetTimestamp())]));
 
         Assert.StartsWith("Tekst", comment.Body);
         Assert.Single(_gitHub.Comments["ktos/repo#1"]);
+    }
+
+    [Theory]
+    [InlineData(404)]
+    [InlineData(410)]
+    public async Task Deleted_issue_is_named_when_replies_are_read_or_sent(int status)
+    {
+        _gitHub.Add("x");
+        var issue = await Only();
+        _gitHub.Before = request => request.Path.Contains("/issues/1", StringComparison.Ordinal) ? FakeGitHub.Reply(status, "x") : null;
+
+        Assert.Contains("Zgłoszenia nie ma już", (await Assert.ThrowsAsync<GitHubException>(() => Issues.CommentsAsync(issue, default))).Message);
+        Assert.Contains("Zgłoszenia nie ma już", (await Assert.ThrowsAsync<GitHubException>(() => Issues.AddCommentAsync(issue, "Tekst", [], default))).Message);
+
+        // Zniknęło dopiero po sprawdzeniu.
+        _gitHub.Before = request => request.Method == "POST" ? FakeGitHub.Reply(status, "x") : null;
+        Assert.Contains("Zgłoszenia nie ma już", (await Assert.ThrowsAsync<GitHubException>(() => Issues.AddCommentAsync(issue, "Tekst", [], default))).Message);
+    }
+
+    [Fact]
+    public async Task Reply_does_not_follow_a_transferred_issue()
+    {
+        var issue = _gitHub.Add("x");
+        var seen = await Only();
+        issue["html_url"] = "https://github.com/ktos/inne/issues/9";
+
+        var error = await Assert.ThrowsAsync<GitHubException>(() => Issues.AddCommentAsync(seen, "Tekst", [Sample.File("a.txt", "x")], default));
+
+        Assert.Contains("przeniesione", error.Message);
+        Assert.Empty(_gitHub.Writes);
     }
 
     [Theory]

@@ -141,8 +141,14 @@ public partial class MainWindow : Window
     }
 
     /// <summary>W niskim oknie komunikaty przewijają się w małym polu, żeby zostało miejsce na listę i szczegóły.</summary>
-    private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e) =>
+    private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e)
+    {
         NoticesScroll.MaxHeight = Math.Clamp((ActualHeight * 0.3) - 100, 40, 200);
+
+        // Przy pisaniu odpowiedzi w bardzo niskim oknie lista i szczegóły ustępują jej miejsca.
+        var isLow = ActualHeight < 600;
+        (ListRow.MinHeight, DetailsRow.MinHeight) = isLow ? (0, 0) : (80, 60);
+    }
 
     /// <summary>Tytuł zajmuje miejsce, które zostaje po pozostałych kolumnach.</summary>
     private void OnListSizeChanged(object sender, SizeChangedEventArgs e)
@@ -166,12 +172,7 @@ public partial class MainWindow : Window
 
     /// <summary>Polecenie otwiera pole odpowiedzi zaraz po tym zdarzeniu, więc kursor idzie tam chwilę później.</summary>
     private void OnReply(object sender, RoutedEventArgs e) => Dispatcher.BeginInvoke(
-        () =>
-        {
-            ReplyBox.Focus();
-            Dispatcher.BeginInvoke(() => ReplyPanel.BringIntoView(), DispatcherPriority.ContextIdle); // Razem z przyciskami pod polem.
-        },
-        DispatcherPriority.Input);
+        () => ReplyBox.Focus(), DispatcherPriority.Input);
 
     /// <summary>Ctrl+V wkleja tekst, a gdy tekstu nie ma, obraz albo pliki.</summary>
     private void OnReplyKeyDown(object sender, KeyEventArgs e)
