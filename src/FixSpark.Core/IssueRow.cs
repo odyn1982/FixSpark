@@ -30,6 +30,8 @@ public sealed class IssueRow : ObservableObject
 
     public string? AiModel => Issue.AiModel;
 
+    public string Author => Issue.Author;
+
     /// <summary>Kiedy ostatnio coś się zmieniło, np. „dziś 14:10”.</summary>
     public string Updated { get; private set; }
 

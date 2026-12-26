@@ -3,6 +3,7 @@ namespace FixSpark.Core;
 /// <summary>Zgłoszenie tak, jak podał je GitHub. W tej postaci leży też w pamięci na dysku.</summary>
 /// <param name="Repository">Repozytorium z ustawień, w postaci „właściciel/nazwa”.</param>
 /// <param name="StateReason">Powód zamknięcia: completed, not_planned, duplicate; przy otwartych reopened albo null.</param>
+/// <param name="Author">Login z GitHuba.</param>
 /// <param name="Type">Typ zgłoszenia na GitHubie, np. Bug; null, gdy go nie ma.</param>
 public sealed record IssueData(
     string Repository,
@@ -25,6 +26,7 @@ public sealed record IssueComment(string Author, DateTimeOffset CreatedAt, strin
 /// <summary>Zgłoszenie na liście.</summary>
 /// <param name="ProgramId">Pusty, gdy repozytorium ma kilka programów, a etykieta nie mówi, którego dotyczy.</param>
 /// <param name="Kind">Błąd, Pomysł, Zadanie albo inna nazwa typu z GitHuba; null, gdy go nie ma.</param>
+/// <param name="Author">Imię osoby zgłaszającej z treści, a gdy go tam nie ma, login z GitHuba.</param>
 /// <param name="OtherLabels">Etykiety, które nie są naszymi: statusem, obszarem, serwisem, modelem, programem ani rodzajem.</param>
 public sealed record IssueItem(
     string ProgramId,
@@ -68,7 +70,7 @@ public sealed record IssueItem(
             service,
             model,
             IssueStatuses.Read(issue),
-            issue.Author,
+            IssueBody.Read(issue.Body).Person ?? issue.Author,
             issue.CreatedAt,
             issue.UpdatedAt,
             issue.Comments,

@@ -28,6 +28,7 @@ public enum IssueColumn
     Title,
     Status,
     AiModel,
+    Author,
     Updated,
 }
 
@@ -61,6 +62,7 @@ public sealed record IssueFilter
 
     public IReadOnlyList<string> AiModels { get; init; } = [];
 
+    /// <summary>Zobacz <see cref="IssueItem.Author"/>.</summary>
     public IReadOnlyList<string> Authors { get; init; } = [];
 
     public IReadOnlyList<string> Labels { get; init; } = [];

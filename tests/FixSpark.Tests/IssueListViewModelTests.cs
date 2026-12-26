@@ -533,6 +533,44 @@ public sealed class IssueListViewModelTests
         Assert.Empty(FakeGitHub.LabelsOf(second));
     }
 
+    /// <summary>Zgłoszenia kilku osób idą często jednym tokenem, więc login GitHuba nie mówi, kto zgłosił.</summary>
+    [Fact]
+    public async Task Author_is_the_person_who_reported()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        desk.GitHub.Add("od Oli", ReportText.Body(Sample.Report() with { Person = "Ola [biuro]" }, []), author: "konto");
+        desk.GitHub.Add("od Jana", ReportText.Body(Sample.Report() with { Description = "x\n\nOsoba: Ktoś inny" }, []), author: "konto");
+        desk.GitHub.Add("z GitHuba", "Osoba: Ktoś inny", author: "konto");
+        var list = await Started(desk);
+
+        Assert.Equal(["(brak)", "Jan", "konto", "Ola [biuro]"], Names(list.AuthorFilter));
+        list.SortByCommand.Execute("Author");
+        Assert.Equal(["Jan", "konto", "Ola [biuro]"], list.Rows.Select(row => row.Author));
+        Assert.Equal("Autor ▲", list.Headers.Author);
+
+        list.Select([list.Rows[2]]);
+        Assert.Contains("Ola [biuro] 26.12.2026", list.Details!.About);
+        Assert.DoesNotContain("konto", list.Details.About);
+    }
+
+    /// <summary>Poprzednia wersja zapamiętywała w filtrze login. Ma dalej wybierać te same zgłoszenia.</summary>
+    [Fact]
+    public async Task Saved_author_filter_with_a_login_still_works()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Settings.UpdateAsync(config => config with { Filter = new IssueFilter { Authors = ["konto", "Nieznany"] } });
+        await desk.Ui;
+        desk.GitHub.Add("od Oli", ReportText.Body(Sample.Report() with { Person = "Ola" }, []), author: "Konto");
+        desk.GitHub.Add("inne", author: "ktos");
+
+        var list = await Started(desk);
+
+        Assert.Equal(["od Oli"], Titles(list));
+        Assert.Equal(["Nieznany", "Ola"], list.AuthorFilter.Choices.Where(choice => choice.IsChecked).Select(choice => choice.Name).Order());
+        Assert.True(list.ClearFiltersCommand.CanExecute(null));
+    }
+
     [Fact]
     public async Task Waiting_reports_are_on_top_with_the_reason()
     {

@@ -97,7 +97,7 @@ public static partial class IssueText
         }
     }
 
-    private static string Unescape(string text) => Escaped().Replace(text, "$1");
+    internal static string Unescape(string text) => Escaped().Replace(text, "$1");
 
     [GeneratedRegex(@"<!-- (?:zgloszenie|odpowiedz):[A-Za-z0-9-]{1,64} -->")]
     internal static partial Regex OwnMarker();

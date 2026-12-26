@@ -360,6 +360,14 @@
                     </DataTemplate>
                   </GridViewColumn.CellTemplate>
                 </GridViewColumn>
+                <GridViewColumn Width="110">
+                  <GridViewColumnHeader HorizontalContentAlignment="Left" Content="{Binding Headers.Author}" Command="{Binding SortByCommand}" CommandParameter="Author" />
+                  <GridViewColumn.CellTemplate>
+                    <DataTemplate DataType="{x:Type core:IssueRow}">
+                      <TextBlock Text="{Binding Author}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Author}" />
+                    </DataTemplate>
+                  </GridViewColumn.CellTemplate>
+                </GridViewColumn>
                 <GridViewColumn Width="112">
                   <GridViewColumnHeader HorizontalContentAlignment="Left" Content="{Binding Headers.Updated}" Command="{Binding SortByCommand}" CommandParameter="Updated" />
                   <GridViewColumn.CellTemplate>

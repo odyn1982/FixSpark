@@ -13,7 +13,7 @@ public sealed record SortChoice(string Name, IssueSort? Sort)
 }
 
 /// <summary>Nagłówki kolumn, ze strzałką przy tej, według której lista jest posortowana.</summary>
-public sealed record IssueHeaders(string Number, string Program, string Kind, string Title, string Status, string AiModel, string Updated);
+public sealed record IssueHeaders(string Number, string Program, string Kind, string Title, string Status, string AiModel, string Author, string Updated);
 
 /// <summary>Okno główne: zgłoszenia ze wszystkich programów, filtry, zmiany i szczegóły.</summary>
 /// <param name="picture">Robi obraz dla okna; null, gdy to nie jest obraz. Wywoływane w tle.</param>
@@ -922,8 +922,17 @@ public sealed partial class IssueListViewModel : ObservableObject
         Set(AreaFilter, config.Programs.SelectMany(program => program.Areas), issue => issue.Area);
         Set(ServiceFilter, config.Programs.SelectMany(program => program.Services), issue => issue.Service);
         Set(ModelFilter, config.AiModels.Select(model => model.Name), issue => issue.AiModel);
+        AuthorFilter.SetChosen(AuthorFilter.Chosen.SelectMany(NamesOf).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
         AuthorFilter.SetValues(Sorted(issues.Select(issue => issue.Author)).Select(author => (author, author)).Prepend((IssueFilter.None, ReportViewModel.None)));
         LabelFilter.SetValues(Sorted(issues.SelectMany(issue => issue.OtherLabels)).Select(label => (label, label)).Prepend((IssueFilter.None, ReportViewModel.None)));
+
+        // Starsze wersje zapamiętywały login zamiast imienia; imiona z tego konta wybierają te same zgłoszenia.
+        IEnumerable<string> NamesOf(string chosen)
+        {
+            var names = issues.Exists(issue => IssueItem.IsSame(issue.Author, chosen)) ? []
+                : AllRows().Where(row => IssueItem.IsSame(row.Data.Author, chosen)).Select(row => row.Author).ToList();
+            return names.Count == 0 ? [chosen] : names;
+        }
 
         void Set(FilterMenu menu, IEnumerable<string> known, Func<IssueItem, string?> value) => menu.SetValues(
             known.Concat(Sorted(issues.Select(value))).Select(name => (name, name)).Prepend((IssueFilter.None, ReportViewModel.None)));
@@ -992,6 +1001,7 @@ public sealed partial class IssueListViewModel : ObservableObject
                 IssueColumn.Title => Compare(a.Title, b.Title),
                 IssueColumn.Status => a.Issue.Status.CompareTo(b.Issue.Status),
                 IssueColumn.AiModel => Compare(a.AiModel, b.AiModel),
+                IssueColumn.Author => Compare(a.Author, b.Author),
                 _ => a.Issue.UpdatedAt.CompareTo(b.Issue.UpdatedAt),
             };
             return result != 0 ? result * direction : IssueFilter.Newest(a.Issue, b.Issue);
@@ -1004,7 +1014,7 @@ public sealed partial class IssueListViewModel : ObservableObject
     {
         return new(
             Name(IssueColumn.Number, "Nr"), Name(IssueColumn.Program, "Program"), Name(IssueColumn.Kind, "Rodzaj"), Name(IssueColumn.Title, "Tytuł"),
-            Name(IssueColumn.Status, "Status"), Name(IssueColumn.AiModel, "Model AI"), Name(IssueColumn.Updated, "Zmiana"));
+            Name(IssueColumn.Status, "Status"), Name(IssueColumn.AiModel, "Model AI"), Name(IssueColumn.Author, "Autor"), Name(IssueColumn.Updated, "Zmiana"));
 
         string Name(IssueColumn column, string name) => _filter.Column != column ? name : name + (_filter.IsDescending ? " ▼" : " ▲");
     }
