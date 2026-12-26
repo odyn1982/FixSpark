@@ -35,6 +35,9 @@ public sealed partial class IssueListViewModel : ObservableObject
     // Samo pobieranie zmian nie mówi o zgłoszeniach usuniętych i przeniesionych.
     private static readonly TimeSpan WholeEvery = TimeSpan.FromHours(24);
 
+    // Zaraz po wysłaniu GitHub może jeszcze nie znać zgłoszenia nawet po numerze.
+    private static readonly TimeSpan[] SentPauses = [TimeSpan.Zero, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(8)];
+
     // Godziny na GitHubie są co do sekundy i z różnych serwerów.
     private static readonly TimeSpan Tolerance = TimeSpan.FromSeconds(2);
 
@@ -260,8 +263,10 @@ public sealed partial class IssueListViewModel : ObservableObject
         var cached = await Task.Run(() => repositories.Select(_cache.Load).OfType<CachedRepository>().ToList());
         foreach (var copy in cached)
         {
-            var loaded = _loaded[copy.Repository] = new Loaded(copy.Repository) { LoadedAt = copy.LoadedAt, FullAt = copy.FullAt, Labels = copy.Labels };
-            foreach (var issue in copy.Issues)
+            // Zgłoszenie wysłane w tle mogło już trafić na listę.
+            var loaded = LoadedFor(copy.Repository);
+            (loaded.LoadedAt, loaded.FullAt, loaded.Labels) = (copy.LoadedAt, copy.FullAt, copy.Labels);
+            foreach (var issue in copy.Issues.Where(issue => !loaded.Rows.ContainsKey(issue.Number)))
             {
                 loaded.Rows[issue.Number] = NewRow(issue);
             }
@@ -438,6 +443,9 @@ public sealed partial class IssueListViewModel : ObservableObject
         _ => $"{count} zgłoszeń",
     };
 
+    private Loaded LoadedFor(string repository) =>
+        _loaded.TryGetValue(repository, out var known) ? known : _loaded[repository] = new Loaded(repository);
+
     private IEnumerable<IssueRow> AllRows() => _loaded.Values.SelectMany(loaded => loaded.Rows.Values);
 
     private IssueRow NewRow(IssueData issue) => new(issue, _settings.Current, _time.GetUtcNow(), _time.LocalTimeZone);
@@ -503,12 +511,13 @@ public sealed partial class IssueListViewModel : ObservableObject
             try
             {
                 _loaded.TryGetValue(programs.Key, out var known);
-                var since = whole || known is null || known.LoadedAt - known.FullAt > WholeEvery ? (DateTimeOffset?)null : known.LoadedAt - Overlap;
+                var since = whole || known is not { IsLoaded: true } || known.LoadedAt - known.FullAt > WholeEvery ? (DateTimeOffset?)null : known.LoadedAt - Overlap;
                 var started = _change;
                 var batch = await Task.Run(() => LoadWithAnyTokenAsync([.. programs], since));
                 if (ReferenceEquals(config.Programs, _settings.Current.Programs) || Repositories(_settings.Current).Any(group => IssueItem.IsSame(group.Key, programs.Key)))
                 {
-                    Apply(programs.Key, batch, since is null, started);
+                    var kept = since is null ? await FindUnlistedAsync(programs.Key, batch) : [];
+                    Apply(programs.Key, batch, kept, since is null, started);
                 }
 
                 return null;
@@ -525,7 +534,7 @@ public sealed partial class IssueListViewModel : ObservableObject
 
         string ProblemText(IGrouping<string, string> problem)
         {
-            var stale = problem.Select(repository => _loaded.GetValueOrDefault(repository)?.LoadedAt).OfType<DateTimeOffset>().ToList();
+            var stale = problem.Select(_loaded.GetValueOrDefault).OfType<Loaded>().Where(loaded => loaded.IsLoaded).Select(loaded => loaded.LoadedAt).ToList();
             return $"Nie udało się odświeżyć: {string.Join(", ", problem)}. {problem.Key}"
                 + (stale.Count == 0 ? "" : $" Widać stan z {Dates.Full(stale.Min(), _time.LocalTimeZone)}.");
         }
@@ -549,11 +558,42 @@ public sealed partial class IssueListViewModel : ObservableObject
         }
     }
 
-    /// <param name="started">Zmiana, która była ostatnia, gdy wczytywanie się zaczęło.</param>
-    private void Apply(string repository, IssueBatch batch, bool whole, long started)
+    /// <summary>Pyta po numerze o zgłoszenia wysłane stąd, których GitHub nie ma jeszcze na liście.</summary>
+    /// <returns>Te, które mają zostać: istnieją albo nie udało się sprawdzić.</returns>
+    private async Task<IReadOnlyList<IssueData>> FindUnlistedAsync(string repository, IssueBatch batch)
     {
-        var loaded = _loaded.TryGetValue(repository, out var known) ? known : _loaded[repository] = new Loaded(repository);
-        foreach (var issue in batch.Issues)
+        var listed = batch.Issues.Select(issue => issue.Number).ToHashSet();
+        var kept = new List<IssueData>();
+        foreach (var row in _loaded.GetValueOrDefault(repository)?.Rows.Values.Where(row => row.IsUnlisted && !listed.Contains(row.Data.Number)).ToList() ?? [])
+        {
+            var issue = row.Issue;
+            try
+            {
+                kept.Add(await Task.Run(() => _issues.FreshAsync(issue, _stop.Token)));
+            }
+            catch (GitHubException ex)
+            {
+                if (!ex.IsMoved && ex.Status is not (System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Gone))
+                {
+                    kept.Add(row.Data);
+                }
+            }
+        }
+
+        return kept;
+    }
+
+    /// <param name="kept">Zgłoszenia, których nie ma w <paramref name="batch"/>, a mają zostać.</param>
+    /// <param name="started">Zmiana, która była ostatnia, gdy wczytywanie się zaczęło.</param>
+    private void Apply(string repository, IssueBatch batch, IReadOnlyList<IssueData> kept, bool whole, long started)
+    {
+        var loaded = LoadedFor(repository);
+        foreach (var listed in batch.Issues.Where(issue => loaded.Rows.ContainsKey(issue.Number)))
+        {
+            loaded.Rows[listed.Number].IsUnlisted = false;
+        }
+
+        foreach (var issue in batch.Issues.Concat(kept))
         {
             if (!loaded.Rows.TryGetValue(issue.Number, out var row))
             {
@@ -567,7 +607,7 @@ public sealed partial class IssueListViewModel : ObservableObject
 
         if (whole)
         {
-            var present = batch.Issues.Select(issue => issue.Number).ToHashSet();
+            var present = batch.Issues.Concat(kept).Select(issue => issue.Number).ToHashSet();
             foreach (var row in loaded.Rows.Values.Where(row => row.Change <= started && !present.Contains(row.Data.Number)).ToList())
             {
                 loaded.Rows.Remove(row.Data.Number);
@@ -583,6 +623,11 @@ public sealed partial class IssueListViewModel : ObservableObject
     /// <summary>Kopia na dysku zapisuje się w tle, po kolei. To tylko kopia, więc nieudany zapis niczego nie psuje.</summary>
     private void SaveCache(Loaded loaded)
     {
+        if (!loaded.IsLoaded)
+        {
+            return; // Jest tylko wysłane przed chwilą; całość zapisze się po wczytaniu.
+        }
+
         var copy = new CachedRepository(loaded.Repository, loaded.LoadedAt, loaded.FullAt, loaded.Labels, [.. loaded.Rows.Values.Select(row => row.Data)]);
         InCache(() => _cache.Save(copy));
     }
@@ -654,9 +699,82 @@ public sealed partial class IssueListViewModel : ObservableObject
 
     private void OnSendingItemChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(SendingItem.IsDone) && sender is SendingItem { IsDone: true })
+        if (e.PropertyName == nameof(SendingItem.IsDone) && sender is SendingItem { IsDone: true } item)
         {
-            _ = RefreshAsync();
+            _ = ShowSentAsync(item);
+        }
+    }
+
+    /// <summary>
+    /// Wstawia wysłane zgłoszenie do listy, nie czekając, aż GitHub je na niej pokaże. Nie kończy się wyjątkiem:
+    /// gdy się nie uda, zgłoszenie przyjdzie ze zwykłym odświeżaniem.
+    /// </summary>
+    private async Task ShowSentAsync(SendingItem item)
+    {
+        try
+        {
+            foreach (var pause in SentPauses)
+            {
+                await Task.Delay(pause, _time, _stop.Token);
+                if (_settings.Current.Programs.FirstOrDefault(program => program.Id == item.Report.ProgramId) is not { } program || item.Result?.Number is not { } number)
+                {
+                    break;
+                }
+
+                try
+                {
+                    var issue = await Task.Run(() => _issues.FindAsync(program, number, _stop.Token));
+
+                    // Po zmianie repozytorium w ustawieniach ten sam numer jest czymś innym.
+                    if (IssueItem.IsSame(issue.Url, item.Url ?? ""))
+                    {
+                        AddSent(issue);
+                    }
+
+                    break;
+                }
+                catch (GitHubException)
+                {
+                    // Następna próba.
+                }
+            }
+
+            await RefreshAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            // Okno jest zamknięte.
+        }
+    }
+
+    private void AddSent(IssueData issue)
+    {
+        if (!Repositories(_settings.Current).Any(group => IssueItem.IsSame(group.Key, issue.Repository)))
+        {
+            return; // Program zniknął z ustawień w czasie pytania.
+        }
+
+        var loaded = LoadedFor(issue.Repository);
+        if (!loaded.Rows.TryGetValue(issue.Number, out var row))
+        {
+            row = loaded.Rows[issue.Number] = NewRow(issue);
+            row.IsUnlisted = true;
+            row.Change = ++_change;
+        }
+
+        ShowData();
+        SaveChanged([row]);
+        if (Rows.Contains(row))
+        {
+            if (!HasSelection && Details is null)
+            {
+                SetSelection([row]);
+                ShowDetails();
+            }
+        }
+        else if (!CanStop)
+        {
+            Say($"Zgłoszenie {row.Number} jest wysłane, ale ukrywają je filtry albo wybrana zakładka.");
         }
     }
 
@@ -843,8 +961,8 @@ public sealed partial class IssueListViewModel : ObservableObject
             : all > 0 ? (_filter.IsEmpty ? "W tej zakładce nie ma zgłoszeń." : "Żadne zgłoszenie w tej zakładce nie pasuje do filtrów.")
             : IsLoading ? "Wczytuję zgłoszenia…"
             : Problems.Count > 0 ? "Nie udało się wczytać zgłoszeń." : "Nie ma jeszcze żadnych zgłoszeń.";
-        Note = _loaded.Count == 0 ? null
-            : $"Stan z {Dates.Full(_loaded.Values.Min(loaded => loaded.LoadedAt), _time.LocalTimeZone)} · widać {Rows.Count} z {all}";
+        var times = _loaded.Values.Where(loaded => loaded.IsLoaded).Select(loaded => loaded.LoadedAt).ToList();
+        Note = times.Count == 0 ? null : $"Stan z {Dates.Full(times.Min(), _time.LocalTimeZone)} · widać {Rows.Count} z {all}";
         Headers = MakeHeaders();
         ProgramLinks = _filter.Programs is [{ Length: > 0 } only] ? Links(_settings.Current.Programs.FirstOrDefault(program => program.Id == only))
             : _filter.Programs.Count == 0 && _settings.Current.Programs is [var single] ? Links(single)
@@ -1256,6 +1374,9 @@ public sealed partial class IssueListViewModel : ObservableObject
         public DateTimeOffset LoadedAt { get; set; }
 
         public DateTimeOffset FullAt { get; set; }
+
+        /// <summary>Czy całość była już kiedyś wczytana; bez tego są tu najwyżej zgłoszenia wysłane przed chwilą.</summary>
+        public bool IsLoaded => FullAt != default;
 
         public IReadOnlyList<string> Labels { get; set; } = [];
 

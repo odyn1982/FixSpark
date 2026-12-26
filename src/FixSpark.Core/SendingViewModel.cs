@@ -65,13 +65,16 @@ public sealed partial class SendingItem(Report report) : ObservableObject
         }
 
         var asks = result.NeedsConsent || result.NeedsResendConsent;
-        IsDone = result.Number is not null;
-        Load(result.Error, !IsDone && (asks || _needsConsent));
-        if (asks || IsDone || !NeedsAgreement)
+        var isDone = result.Number is not null;
+        if (asks || isDone || !NeedsAgreement)
         {
             Result = result;
             NeedsAgreement = asks;
         }
+
+        // Dopiero po wyniku, bo kto czeka na „gotowe”, od razu go czyta.
+        IsDone = isDone;
+        Load(result.Error, !isDone && (asks || _needsConsent));
 
         OnPropertyChanged(nameof(Url));
     }

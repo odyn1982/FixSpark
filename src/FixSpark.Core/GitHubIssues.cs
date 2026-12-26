@@ -95,6 +95,20 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
         return new IssueBatch([.. issues.Values], since is null ? await LabelsAsync(repository, cancellationToken).ConfigureAwait(false) : null, serverTime);
     }
 
+    /// <summary>Jedno zgłoszenie po numerze. GitHub zna je tak od razu, a na liście pokazuje nowe z opóźnieniem.</summary>
+    /// <exception cref="GitHubException">Nie udało się go wczytać.</exception>
+    public async Task<IssueData> FindAsync(ProgramProfile program, int number, CancellationToken cancellationToken)
+    {
+        var repository = Access(program);
+        var reply = await gitHub.SendAsync(
+            HttpMethod.Get, repository, "/issues/" + number.ToString(CultureInfo.InvariantCulture), null, cancellationToken).ConfigureAwait(false);
+        return reply.Status == HttpStatusCode.OK && Read(repository.Name, reply.Body) is { } issue ? issue : throw Refused(reply, repository);
+    }
+
+    /// <summary>Zgłoszenie takie, jakie jest teraz na GitHubie.</summary>
+    /// <exception cref="GitHubException">Nie udało się go wczytać albo zostało przeniesione.</exception>
+    public Task<IssueData> FreshAsync(IssueItem issue, CancellationToken cancellationToken) => FreshAsync(Access(issue).Access, issue, cancellationToken);
+
     /// <summary>Odpowiedzi od najstarszej.</summary>
     /// <exception cref="GitHubException">Nie udało się ich wczytać.</exception>
     public Task<IReadOnlyList<IssueComment>> CommentsAsync(IssueItem issue, CancellationToken cancellationToken) =>
