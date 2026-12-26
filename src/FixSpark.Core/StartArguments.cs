@@ -170,7 +170,7 @@ public sealed partial record StartArguments(string? Program, string? DataFile)
         }
     }
 
-    private static bool IsInside(string folder, string path) =>
+    public static bool IsInside(string folder, string path) =>
         Path.GetFullPath(path).StartsWith(Root(folder) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Skrót do pliku albo folderu prowadziłby poza folder tymczasowy.</summary>

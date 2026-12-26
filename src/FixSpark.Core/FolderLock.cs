@@ -23,6 +23,6 @@ public static class FolderLock
     }
 
     // Windows: naruszenie udostępniania (32) albo blokady (33) pliku. Na Linuksie, gdzie działają testy: EWOULDBLOCK.
-    private static bool IsInUse(IOException ex) =>
+    internal static bool IsInUse(IOException ex) =>
         OperatingSystem.IsWindows() ? (ex.HResult & 0xFFFF) is 32 or 33 : ex.HResult == 11;
 }

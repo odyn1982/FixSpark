@@ -240,6 +240,12 @@
         </DockPanel>
         <ScrollViewer x:Name="NoticesScroll" Focusable="False" VerticalScrollBarVisibility="Auto">
           <StackPanel>
+            <Border Margin="0,0,0,6" Padding="12,6" Style="{StaticResource InfoBox}" Visibility="{Binding Notice, Converter={StaticResource Shown}}">
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Top" Style="{StaticResource CloseIconButton}" AutomationProperties.Name="Ukryj tę wiadomość" ToolTip="Ukryj" Command="{Binding HideNoticeCommand}" />
+                <TextBlock VerticalAlignment="Center" Style="{StaticResource InfoText}" Text="{Binding Notice}" />
+              </DockPanel>
+            </Border>
             <ItemsControl ItemsSource="{Binding Problems}" Focusable="False">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>

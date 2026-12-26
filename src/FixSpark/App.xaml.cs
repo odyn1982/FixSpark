@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Markup;
 using System.Windows.Threading;
@@ -8,7 +9,8 @@ namespace FixSpark;
 /// <summary>Składa program: jedne ustawienia, jedna kolejka, jeden klient HTTP i jedna wysyłka dla wszystkich okien.</summary>
 public partial class App : Application
 {
-    private static readonly string Folder =
+    // Folder danych wersji 1.0; dziś tylko wtedy, gdy obok programu nie da się pisać.
+    private static readonly string OldFolder =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FixSpark");
 
     private readonly CancellationTokenSource _stop = new();
@@ -23,6 +25,8 @@ public partial class App : Application
     private ReportWindow? _report;
     private ReportViewModel? _reportContent;
 
+    private DataPlace _place = new(null, null);
+
     // Trzyma folder do końca procesu: wysyłka może się kończyć jeszcze po zamknięciu okien.
     private IDisposable? _folderLock;
 
@@ -31,6 +35,8 @@ public partial class App : Application
 
     // Potwierdzone uruchomienia, których danych nie ma jeszcze w oknie.
     private readonly TaskLine _starts = new();
+
+    private string Folder => _place.Path!;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -52,7 +58,7 @@ public partial class App : Application
         }
 
         SingleInstance.RememberPlace();
-        _ = StartChannel.ListenAsync(SingleInstance.ChannelName, (next, token) => Dispatcher.InvokeAsync(() => Accept(next), DispatcherPriority.Normal, token).Task, _stop.Token);
+        _ = StartChannel.ListenAsync(SingleInstance.ChannelName(Folder), (next, token) => Dispatcher.InvokeAsync(() => Accept(next), DispatcherPriority.Normal, token).Task, _stop.Token);
         if (!LoadSettings())
         {
             Shutdown();
@@ -86,9 +92,17 @@ public partial class App : Application
         base.OnExit(e);
     }
 
-    private void ShowList() => new MainWindow(new IssueListViewModel(
-        _settings!, new GitHubIssues(_gitHub!, () => _settings!.Current), new IssueCache(Folder), _sending!,
-        new WpfClipboardFiles(), new WpfClipboardText(), _dialogs!, Thumbnails.Picture)).Show();
+    private void ShowList()
+    {
+        var list = new IssueListViewModel(
+            _settings!, new GitHubIssues(_gitHub!, () => _settings!.Current), new IssueCache(Folder), _sending!,
+            new WpfClipboardFiles(), new WpfClipboardText(), _dialogs!, Thumbnails.Picture)
+        {
+            Notice = _place.Notice,
+        };
+        _place = _place with { Notice = null };
+        new MainWindow(list).Show();
+    }
 
     /// <summary>Otwiera okno zgłoszenia albo pokazuje już otwarte, bo szkic jest jeden.</summary>
     private void ShowReport()
@@ -177,6 +191,11 @@ public partial class App : Application
         {
             try
             {
+                if (!FindFolder())
+                {
+                    return false;
+                }
+
                 if (SingleInstance.TryStart(Folder, arguments, out _folderLock))
                 {
                     return _folderLock is not null;
@@ -195,6 +214,36 @@ public partial class App : Application
                 {
                     return false;
                 }
+            }
+        }
+    }
+
+    /// <summary>Folder „dane” obok programu; przy pierwszym uruchomieniu nowej wersji trafiają tam dane ze starego.</summary>
+    /// <returns>Fałsz = osoba zrezygnowała.</returns>
+    /// <exception cref="IOException">Danych nie da się teraz przenieść.</exception>
+    private bool FindFolder()
+    {
+        var temporary = Path.GetTempPath();
+        if (!StartArguments.IsPublished(Environment.ProcessPath, temporary))
+        {
+            _place = new(OldFolder, StartArguments.IsInside(temporary, Environment.ProcessPath ?? "")
+                ? "FixSpark działa prosto z archiwum zip albo z folderu tymczasowego. Wypakuj go do zwykłego folderu, żeby dane były obok programu."
+                : null);
+            return true;
+        }
+
+        for (var clock = Stopwatch.StartNew(); ; Thread.Sleep(100))
+        {
+            _place = DataFolder.Choose(Path.GetDirectoryName(Environment.ProcessPath)!, OldFolder);
+            if (_place.Path is not null)
+            {
+                return true;
+            }
+
+            if ((_place.Notice is not null || clock.Elapsed > TimeSpan.FromSeconds(10))
+                && !Retry("FixSpark nie może jeszcze zacząć", _place.Notice ?? "Drugi FixSpark właśnie przenosi dane. Poczekaj chwilę i spróbuj ponownie."))
+            {
+                return false;
             }
         }
     }

@@ -17,8 +17,17 @@ internal static class SingleInstance
     // Dłużej niż okno ma na potwierdzenie, zobacz StartChannel.
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(5);
 
-    /// <summary>Inne konto i inna sesja Windows mają własną nazwę, a do potoku i tak wpuszcza tylko to konto.</summary>
-    public static string ChannelName { get; } = NewChannelName();
+    /// <summary>
+    /// Inne konto, inna sesja Windows i inny folder danych mają własną nazwę, więc dwie kopie programu nie odbierają danych zamiast siebie.
+    /// Do potoku i tak wpuszcza tylko to konto.
+    /// </summary>
+    public static string ChannelName(string folder)
+    {
+        using var user = WindowsIdentity.GetCurrent();
+        using var process = Process.GetCurrentProcess();
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{user.User?.Value ?? user.Name}|{process.SessionId}|{Path.GetFullPath(folder).ToUpperInvariant()}"));
+        return "FixSpark-" + Convert.ToHexString(hash)[..16];
+    }
 
     /// <summary>Zajmuje folder albo oddaje argumenty programowi, który go używa.</summary>
     /// <param name="folderLock">Null, gdy ten program ma się zakończyć albo nikt nie odpowiedział.</param>
@@ -27,6 +36,7 @@ internal static class SingleInstance
     /// <exception cref="UnauthorizedAccessException">Do folderu nie da się pisać.</exception>
     public static bool TryStart(string folder, StartArguments arguments, out IDisposable? folderLock)
     {
+        var channel = ChannelName(folder);
         for (var clock = Stopwatch.StartNew(); ;)
         {
             folderLock = FolderLock.TryTake(folder);
@@ -43,7 +53,7 @@ internal static class SingleInstance
             }
 
             var connect = TimeSpan.FromMilliseconds(Math.Min(300, left.TotalMilliseconds));
-            if (Task.Run(() => StartChannel.SendAsync(ChannelName, arguments, Limit, connect, LetToFront)).GetAwaiter().GetResult())
+            if (Task.Run(() => StartChannel.SendAsync(channel, arguments, Limit, connect, LetToFront)).GetAwaiter().GetResult())
             {
                 return true;
             }
@@ -82,14 +92,6 @@ internal static class SingleInstance
         {
             // Inny program zapyta wtedy o plik. FixSparkowi to nie przeszkadza.
         }
-    }
-
-    private static string NewChannelName()
-    {
-        using var user = WindowsIdentity.GetCurrent();
-        using var process = Process.GetCurrentProcess();
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{user.User?.Value ?? user.Name}|{process.SessionId}"));
-        return "FixSpark-" + Convert.ToHexString(hash)[..16];
     }
 
     /// <summary>Windows pozwala wyjść na wierzch tylko temu, komu pozwoli program uruchomiony przez osobę, czyli ten.</summary>

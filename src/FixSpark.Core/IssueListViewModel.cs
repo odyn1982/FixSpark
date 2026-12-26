@@ -225,6 +225,10 @@ public sealed partial class IssueListViewModel : ObservableObject
     [ObservableProperty]
     public partial IReadOnlyList<string> Problems { get; private set; } = [];
 
+    /// <summary>Wiadomość z uruchomienia, np. gdzie są teraz dane; zostaje, aż osoba ją ukryje.</summary>
+    [ObservableProperty]
+    public partial string? Notice { get; set; }
+
     /// <summary>Z kiedy jest lista i ile z niej widać.</summary>
     [ObservableProperty]
     public partial string? Note { get; private set; }
@@ -477,6 +481,9 @@ public sealed partial class IssueListViewModel : ObservableObject
 
     [RelayCommand]
     private void HideMessage() => Message = null;
+
+    [RelayCommand]
+    private void HideNotice() => Notice = null;
 
     [RelayCommand]
     private void NewReport() => _dialogs.ShowReport();
