@@ -11,3 +11,10 @@ public interface IClipboardFiles
     /// <exception cref="ExternalException">Schowek jest zajęty przez inny program.</exception>
     IReadOnlyList<AttachmentSource> Read();
 }
+
+/// <summary>Kopiowanie tekstu do schowka.</summary>
+public interface IClipboardText
+{
+    /// <exception cref="ExternalException">Schowek jest zajęty przez inny program.</exception>
+    void Write(string text);
+}

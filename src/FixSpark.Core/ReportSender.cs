@@ -30,12 +30,12 @@ public sealed record ReportResult(string Id, int? Number, string? Url, string? E
 /// <remarks>W programie ma być jeden obiekt tej klasy, tak samo jak jedna <see cref="ReportQueue"/>.</remarks>
 /// <param name="http">Najlepiej z <see cref="GitHubClient.CreateHttpClient"/>.</param>
 /// <param name="config">Aktualne ustawienia; czytane od nowa przy każdym zgłoszeniu.</param>
-public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppConfig> config, TimeProvider? time = null)
+/// <param name="gitHub">Wspólny z listą zgłoszeń, żeby przerwa, o którą prosi GitHub, dotyczyła obu; null = własny.</param>
+public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppConfig> config, TimeProvider? time = null, GitHubClient? gitHub = null)
 {
     /// <summary>Gałąź na pliki, gdy leżą w tym samym repozytorium co zgłoszenia.</summary>
     public const string FilesBranch = "zgloszenia-pliki";
 
-    private const int MaxConflicts = 3;
     private const int PageSize = 100;
 
     private static readonly TimeSpan RetryEvery = TimeSpan.FromMinutes(5);
@@ -47,12 +47,14 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
     private static readonly TimeSpan SearchMargin = TimeSpan.FromDays(7);
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
-    private readonly GitHubClient _gitHub = new(http, time);
+    private readonly GitHubClient _gitHub = gitHub ?? new(http, time);
     private readonly SemaphoreSlim _sending = new(1);
     private readonly ConcurrentDictionary<string, ReportResult> _created = [];
 
     // Czym wysłano niepewne zgłoszenie. Tylko w pamięci, bo token nie może trafić do kolejki na dysku.
     private readonly Dictionary<string, RepositoryAccess> _sentWith = [];
+
+    private GitHubFiles Files => field ??= new GitHubFiles(_gitHub, _time);
 
     /// <summary>Zgłoszenie, które właśnie wychodzi; null, gdy żadne. Pozostałe czekają na swoją kolej.</summary>
     public string? CurrentId { get; private set; }
@@ -364,13 +366,13 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
         var missing = report.Attachments.Where(file => !sent.ContainsKey(file.FileName)).ToList();
         if (missing.Count > 0 && ownBranch)
         {
-            await EnsureBranchAsync(repository, info, cancellationToken).ConfigureAwait(false);
+            await Files.EnsureBranchAsync(repository, info, cancellationToken).ConfigureAwait(false);
         }
 
         foreach (var file in missing)
         {
             var url = await SendFileAsync(repository, ownBranch, report, file, cancellationToken).ConfigureAwait(false);
-            var attachment = new SentAttachment(file.FileName, file.IsImage ? url + "?raw=true" : url, file.IsImage);
+            var attachment = new SentAttachment(file.FileName, file.IsImage ? GitHubFiles.PictureAddress(url) : url, file.IsImage);
             if (!queue.MarkSent(report.Id, attachment))
             {
                 throw new SendException("Zgłoszenia nie ma już w kolejce, więc wysyłka została przerwana.");
@@ -382,111 +384,15 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
         return [.. report.Attachments.Select(file => sent[file.FileName])];
     }
 
-    /// <summary>Tworzy gałąź na pliki bez historii kodu, jeśli jej nie ma.</summary>
-    private async Task EnsureBranchAsync(RepositoryAccess repository, RepositoryInfo info, CancellationToken cancellationToken)
-    {
-        if (info.DefaultBranch == FilesBranch)
-        {
-            throw new SendException($"Repozytorium „{repository}” ma „{FilesBranch}” jako gałąź domyślną. Ustaw inną gałąź domyślną na GitHubie.");
-        }
-
-        if (await ExistsAsync().ConfigureAwait(false))
-        {
-            return;
-        }
-
-        var tree = await CreateAsync("/git/trees", new
-        {
-            tree = new[]
-            {
-                new { path = "README.md", mode = "100644", type = "blob", content = "# Pliki zgłoszeń\n\nZdjęcia i pliki do zgłoszeń z FixSparka. Zgłoszenia mają do nich linki, więc nie usuwaj tej gałęzi.\n" },
-            },
-        }).ConfigureAwait(false);
-        var commit = await CreateAsync("/git/commits", new { message = "Gałąź na pliki zgłoszeń", tree, parents = Array.Empty<string>() })
-            .ConfigureAwait(false);
-        var reply = await _gitHub
-            .SendAsync(HttpMethod.Post, repository, "/git/refs", Json(new { @ref = "refs/heads/" + FilesBranch, sha = commit }), cancellationToken)
-            .ConfigureAwait(false);
-
-        // 422 także wtedy, gdy gałąź w tej samej chwili utworzył inny komputer.
-        if (reply.Status != HttpStatusCode.Created
-            && !(reply.Status == HttpStatusCode.UnprocessableEntity && await ExistsAsync().ConfigureAwait(false)))
-        {
-            throw GitHubClient.Refused(reply, repository, GitHubClient.ContentsPermission);
-        }
-
-        async Task<bool> ExistsAsync()
-        {
-            var branch = await _gitHub.SendAsync(HttpMethod.Get, repository, "/git/ref/heads/" + FilesBranch, null, cancellationToken)
-                .ConfigureAwait(false);
-            return branch.Status switch
-            {
-                HttpStatusCode.OK => true,
-                HttpStatusCode.NotFound => false,
-                HttpStatusCode.Conflict => throw new SendException($"Repozytorium „{repository}” jest puste. Dodaj w nim na GitHubie choć jeden plik, np. README."),
-                _ => throw GitHubClient.Refused(branch, repository, GitHubClient.ContentsPermission),
-            };
-        }
-
-        async Task<string> CreateAsync(string path, object body)
-        {
-            var created = await _gitHub.SendAsync(HttpMethod.Post, repository, path, Json(body), cancellationToken).ConfigureAwait(false);
-            return created.Status == HttpStatusCode.Created && GitHubClient.Text(created.Body, "sha") is { } sha
-                ? sha
-                : throw GitHubClient.Refused(created, repository, GitHubClient.ContentsPermission);
-        }
-    }
-
-    /// <returns>Adres strony pliku. Adresu „download_url” nie używamy, bo może mieć w sobie tymczasowy token.</returns>
     private async Task<string> SendFileAsync(
-        RepositoryAccess repository, bool ownBranch, Report report, ReportAttachment file, CancellationToken cancellationToken)
-    {
-        var program = ReportText.Cut(AttachmentFiles.Clean(report.ProgramName).TrimStart('.', ' '), 50).TrimEnd('.', ' ');
-        var folder = $"{(program.Length == 0 ? "program" : program)}/{report.CreatedAt.ToString("yyyy/MM", CultureInfo.InvariantCulture)}/{report.Id}";
-        var path = "/contents/" + GitHubClient.Escape($"{folder}/{file.FileName}");
-
-        // Nazwy pliku nie ma w opisie zmiany: „fixes #3.png” zamknęłoby cudze zgłoszenie.
-        var body = new Dictionary<string, object>
-        {
-            ["message"] = $"Zgłoszenie {report.Id}",
-            ["content"] = await ReadAsync(report.Id, file.FileName, cancellationToken).ConfigureAwait(false),
-        };
-        if (ownBranch)
-        {
-            body["branch"] = FilesBranch;
-        }
-
-        var json = Json(body);
-        for (var conflicts = 0; ; conflicts++)
-        {
-            var reply = await _gitHub.SendAsync(HttpMethod.Put, repository, path, json, cancellationToken).ConfigureAwait(false);
-            if (reply.Status is HttpStatusCode.Created or HttpStatusCode.OK
-                && GitHubClient.Text(GitHubClient.Property(reply.Body, "content"), "html_url") is { } url)
-            {
-                return url;
-            }
-
-            if (reply.Status == HttpStatusCode.Conflict && conflicts < MaxConflicts)
-            {
-                await Task.Delay(TimeSpan.FromSeconds(conflicts + 1), _time, cancellationToken).ConfigureAwait(false);
-                continue;
-            }
-
-            // Plik już tam jest, gdy poprzednia odpowiedź nie dotarła. Folder zgłoszenia jest tylko jego, więc to ten sam plik.
-            if (reply.Status == HttpStatusCode.UnprocessableEntity)
-            {
-                var existing = await _gitHub
-                    .SendAsync(HttpMethod.Get, repository, path + (ownBranch ? "?ref=" + FilesBranch : ""), null, cancellationToken)
-                    .ConfigureAwait(false);
-                if (existing.Status == HttpStatusCode.OK && GitHubClient.Text(existing.Body, "html_url") is { } existingUrl)
-                {
-                    return existingUrl;
-                }
-            }
-
-            throw GitHubClient.Refused(reply, repository, GitHubClient.ContentsPermission);
-        }
-    }
+        RepositoryAccess repository, bool ownBranch, Report report, ReportAttachment file, CancellationToken cancellationToken) =>
+        await Files.PutAsync(
+            repository,
+            ownBranch,
+            $"{GitHubFiles.Folder(report.ProgramName, report.CreatedAt)}/{report.Id}/{file.FileName}",
+            $"Zgłoszenie {report.Id}",
+            await ReadAsync(report.Id, file.FileName, cancellationToken).ConfigureAwait(false),
+            cancellationToken).ConfigureAwait(false);
 
     private async Task<byte[]> ReadAsync(string id, string fileName, CancellationToken cancellationToken)
     {

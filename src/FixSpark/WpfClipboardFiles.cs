@@ -51,3 +51,9 @@ public sealed class WpfClipboardFiles : IClipboardFiles
         };
     }
 }
+
+/// <summary>Kopiuje tekst do schowka Windows. Wywoływać w wątku okna.</summary>
+public sealed class WpfClipboardText : IClipboardText
+{
+    public void Write(string text) => Clipboard.SetText(text);
+}

@@ -1,0 +1,1122 @@
+using System.Collections.Specialized;
+using System.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
+namespace FixSpark.Core;
+
+/// <summary>Pozycja listy sortowania; null = według nagłówka kolumny.</summary>
+public sealed record SortChoice(string Name, IssueSort? Sort);
+
+/// <summary>Nagłówki kolumn, ze strzałką przy tej, według której lista jest posortowana.</summary>
+public sealed record IssueHeaders(string Number, string Program, string Kind, string Title, string Status, string AiModel, string Updated);
+
+/// <summary>Okno główne: zgłoszenia ze wszystkich programów, filtry, zmiany i szczegóły.</summary>
+/// <param name="picture">Robi obraz dla okna; null, gdy to nie jest obraz. Wywoływane w tle.</param>
+public sealed partial class IssueListViewModel : ObservableObject
+{
+    public const string NoProgram = "(brak programu)";
+
+    private const string Different = "różne";
+    private const int MaxLoads = 4;
+    private const int MaxNumbers = 40;
+
+    private static readonly TimeSpan RefreshEvery = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(1);
+
+    // Zmiany z ostatnich minut GitHub może pokazać na liście z opóźnieniem.
+    private static readonly TimeSpan Overlap = TimeSpan.FromMinutes(5);
+
+    // Samo pobieranie zmian nie mówi o zgłoszeniach usuniętych i przeniesionych.
+    private static readonly TimeSpan WholeEvery = TimeSpan.FromHours(24);
+
+    // Godziny na GitHubie są co do sekundy i z różnych serwerów.
+    private static readonly TimeSpan Tolerance = TimeSpan.FromSeconds(2);
+
+    private readonly AppSettings _settings;
+    private readonly GitHubIssues _issues;
+    private readonly IssueCache _cache;
+    private readonly IClipboardFiles _clipboard;
+    private readonly IClipboardText _clipboardText;
+    private readonly IDialogs _dialogs;
+    private readonly Func<byte[], object?> _picture;
+    private readonly TimeProvider _time;
+    private readonly CancellationTokenSource _stop = new();
+    private readonly Dictionary<string, Loaded> _loaded = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<IssueDetailsViewModel> _replies = [];
+    private readonly HashSet<SendingItem> _watched = [];
+    private CancellationTokenSource _saveDelay = new();
+    private IssueFilter _filter = new();
+    private AppConfig _shown = AppConfig.Default;
+    private IReadOnlyList<ProgramProfile>? _loadedPrograms;
+    private Task _refreshing = Task.CompletedTask;
+    private Task? _nextRefresh;
+    private bool _nextIsWhole;
+    private Task _filterWriting = Task.CompletedTask;
+    private bool _isFilterSaved = true;
+    private bool _isShowing;
+    private bool _isRestoring;
+    private bool _stopsChanging;
+    private long _change;
+
+    public IssueListViewModel(
+        AppSettings settings, GitHubIssues issues, IssueCache cache, SendingViewModel sending, IClipboardFiles clipboard, IClipboardText clipboardText,
+        IDialogs dialogs, Func<byte[], object?> picture, TimeProvider? time = null)
+    {
+        (_settings, _issues, _cache, _clipboard, _clipboardText, _dialogs, _picture) = (settings, issues, cache, clipboard, clipboardText, dialogs, picture);
+        _time = time ?? TimeProvider.System;
+        Sending = sending;
+        ProgramFilter = new FilterMenu("Program", OnFilterChanged, "Wszystkie");
+        StatusFilter = new FilterMenu("Status", OnFilterChanged);
+        KindFilter = new FilterMenu("Rodzaj", OnFilterChanged);
+        AreaFilter = new FilterMenu("Dotyczy", OnFilterChanged);
+        ServiceFilter = new FilterMenu("Serwis", OnFilterChanged);
+        ModelFilter = new FilterMenu("Model AI", OnFilterChanged);
+        AuthorFilter = new FilterMenu("Autor", OnFilterChanged);
+        LabelFilter = new FilterMenu("Etykiety", OnFilterChanged);
+        _isRestoring = true; // Otwarcie okna to nie zmiana filtrów, więc nie ma czego zapisywać.
+        SelectedSort = SortChoices[0];
+        Headers = MakeHeaders();
+        Restore(settings.Current.Filter ?? new IssueFilter());
+        settings.Changed += OnSettingsChanged;
+        sending.Items.CollectionChanged += OnSendingChanged;
+        OnSendingChanged(null, null);
+    }
+
+    /// <summary>Zgłoszenia, które czekają albo właśnie wyszły; są nad listą.</summary>
+    public SendingViewModel Sending { get; }
+
+    public FilterMenu ProgramFilter { get; }
+
+    public FilterMenu StatusFilter { get; }
+
+    public FilterMenu KindFilter { get; }
+
+    public FilterMenu AreaFilter { get; }
+
+    public FilterMenu ServiceFilter { get; }
+
+    public FilterMenu ModelFilter { get; }
+
+    public FilterMenu AuthorFilter { get; }
+
+    public FilterMenu LabelFilter { get; }
+
+    public ActionMenu StatusMenu { get; } = new();
+
+    public ActionMenu KindMenu { get; } = new();
+
+    public ActionMenu AreaMenu { get; } = new();
+
+    public ActionMenu ServiceMenu { get; } = new();
+
+    public ActionMenu ModelMenu { get; } = new();
+
+    public ActionMenu LabelMenu { get; } = new();
+
+    public IReadOnlyList<SortChoice> SortChoices { get; } =
+    [
+        new("Najnowsze", IssueSort.Newest),
+        new("Najstarsze", IssueSort.Oldest),
+        new("Ostatnio zmienione", IssueSort.RecentlyUpdated),
+        new("Najdawniej zmienione", IssueSort.LeastRecentlyUpdated),
+        new("Najwięcej odpowiedzi", IssueSort.MostComments),
+        new("Według kolumny", null),
+    ];
+
+    /// <summary>Widoczne zgłoszenia. Nowa lista jest tylko wtedy, gdy coś doszło, znikło albo zmieniło miejsce.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<IssueRow> Rows { get; private set; } = [];
+
+    /// <summary>Zaznaczone. Po zmianie <see cref="Rows"/> okno ma zaznaczyć je na nowo.</summary>
+    public IReadOnlyList<IssueRow> SelectedRows { get; private set; } = [];
+
+    public bool HasSelection => SelectedRows.Count > 0;
+
+    public string? SelectionText => SelectedRows.Count > 1 ? $"Zaznaczone: {SelectedRows.Count}" : null;
+
+    /// <summary>Szczegóły jednego zaznaczonego zgłoszenia.</summary>
+    [ObservableProperty]
+    public partial IssueDetailsViewModel? Details { get; private set; }
+
+    [ObservableProperty]
+    public partial int OpenCount { get; private set; }
+
+    [ObservableProperty]
+    public partial int ActiveCount { get; private set; }
+
+    [ObservableProperty]
+    public partial int ClosedCount { get; private set; }
+
+    [ObservableProperty]
+    public partial IssueHeaders Headers { get; private set; }
+
+    [ObservableProperty]
+    public partial SortChoice SelectedSort { get; set; }
+
+    [ObservableProperty]
+    public partial string Search { get; set; } = "";
+
+    public bool IsOpenTab
+    {
+        get => _filter.Tab == IssueTab.Open;
+        set => SetTab(value, IssueTab.Open);
+    }
+
+    public bool IsActiveTab
+    {
+        get => _filter.Tab == IssueTab.Active;
+        set => SetTab(value, IssueTab.Active);
+    }
+
+    public bool IsClosedTab
+    {
+        get => _filter.Tab == IssueTab.Closed;
+        set => SetTab(value, IssueTab.Closed);
+    }
+
+    /// <summary>Strony wybranego programu; pusta lista, gdy wybranych jest kilka.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<MenuChoice> ProgramLinks { get; private set; } = [];
+
+    /// <summary>Strony programu, z którego są zaznaczone zgłoszenia.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<MenuChoice> RowLinks { get; private set; } = [];
+
+    /// <summary>Repozytoria, których nie udało się odświeżyć, z powodem.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<string> Problems { get; private set; } = [];
+
+    /// <summary>Z kiedy jest lista i ile z niej widać.</summary>
+    [ObservableProperty]
+    public partial string? Note { get; private set; }
+
+    /// <summary>Dlaczego lista jest pusta; null, gdy coś na niej jest.</summary>
+    [ObservableProperty]
+    public partial string? EmptyText { get; private set; }
+
+    [ObservableProperty]
+    public partial bool IsLoading { get; private set; }
+
+    /// <summary>Wynik ostatniej czynności.</summary>
+    [ObservableProperty]
+    public partial string? Message { get; private set; }
+
+    [ObservableProperty]
+    public partial bool IsError { get; private set; }
+
+    /// <summary>Trwa zmiana zaznaczonych zgłoszeń.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanChange))]
+    public partial bool IsChanging { get; private set; }
+
+    /// <summary>Można zmienić zaznaczone.</summary>
+    public bool CanChange => HasSelection && !IsChanging;
+
+    /// <summary>Zapis filtrów do ustawień; nie kończy się wyjątkiem.</summary>
+    internal Task FilterSaving { get; private set; } = Task.CompletedTask;
+
+    /// <summary>Zapis kopii na dysku; nie kończy się wyjątkiem.</summary>
+    internal Task CacheSaving { get; private set; } = Task.CompletedTask;
+
+    /// <summary>Pokazuje ostatnio wczytaną listę, a potem ją odświeża.</summary>
+    public async Task StartAsync()
+    {
+        IsLoading = true;
+        var config = _settings.Current;
+        var repositories = Repositories(config).Select(group => group.Key).ToList();
+        var cached = await Task.Run(() => repositories.Select(_cache.Load).OfType<CachedRepository>().ToList());
+        foreach (var copy in cached)
+        {
+            var loaded = _loaded[copy.Repository] = new Loaded(copy.Repository) { LoadedAt = copy.LoadedAt, FullAt = copy.FullAt, Labels = copy.Labels };
+            foreach (var issue in copy.Issues)
+            {
+                loaded.Rows[issue.Number] = NewRow(issue);
+            }
+        }
+
+        ShowData();
+        if (_settings.Current.Programs.Count == 0)
+        {
+            _dialogs.ShowSettings();
+        }
+
+        await RefreshAsync();
+    }
+
+    /// <summary>Odświeża co 5 minut, aż do przerwania.</summary>
+    public async Task KeepRefreshingAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(RefreshEvery, _time, cancellationToken);
+                await RefreshAsync();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Zamykanie okna.
+        }
+    }
+
+    /// <summary>Wczytuje zmiany z GitHuba. W czasie wczytywania ustawia się w kolejce, bo trwające mogło już ominąć nową zmianę.</summary>
+    /// <param name="whole">Wszystko od nowa, więc znikają też zgłoszenia usunięte i przeniesione na GitHubie.</param>
+    internal Task RefreshAsync(bool whole = false)
+    {
+        if (_refreshing.IsCompleted && _nextRefresh is null)
+        {
+            return _refreshing = LoadAllAsync(whole);
+        }
+
+        _nextIsWhole |= whole;
+        return _nextRefresh ??= NextAsync();
+
+        async Task NextAsync()
+        {
+            await _refreshing;
+            whole = _nextIsWhole;
+            (_nextRefresh, _nextIsWhole) = (null, false);
+            await (_refreshing = LoadAllAsync(whole));
+        }
+    }
+
+    /// <summary>Zaznaczenie zrobione w oknie.</summary>
+    public void Select(IReadOnlyList<IssueRow> rows)
+    {
+        if (!_isShowing && !rows.ToHashSet().SetEquals(SelectedRows))
+        {
+            // W kolejności z listy, a nie klikania: w niej idą zmiany i zgłoszenia w poleceniu dla AI.
+            var chosen = rows.ToHashSet();
+            SetSelection([.. Rows.Where(chosen.Contains)]);
+            ShowDetails();
+        }
+    }
+
+    /// <summary>Pyta o niewysłane odpowiedzi i trwającą zmianę, a potem zapisuje filtry.</summary>
+    /// <returns>Fałsz = okno ma zostać.</returns>
+    public async Task<bool> CloseAsync()
+    {
+        if (IsChanging && _dialogs.Ask(
+            "Przerwać zmianę zgłoszeń?", "Trwa zmiana zaznaczonych zgłoszeń. Te, które już są zmienione, takie zostaną.", "Przerwij i zamknij", "Zostań") != 0)
+        {
+            return false;
+        }
+
+        var unsent = _replies.Append(Details).OfType<IssueDetailsViewModel>().Distinct().Where(details => details.HasReply).ToList();
+        if (unsent.Count > 0 && _dialogs.Ask(
+            "Zamknąć bez wysłania odpowiedzi?",
+            $"Niewysłana odpowiedź do: {string.Join(", ", unsent.Select(details => details.Row.Number))}. Po zamknięciu okna zniknie.",
+            "Zamknij bez wysłania",
+            "Zostań") != 0)
+        {
+            return false;
+        }
+
+        _stopsChanging = true;
+        _settings.Changed -= OnSettingsChanged;
+        Sending.Items.CollectionChanged -= OnSendingChanged;
+        foreach (var item in _watched)
+        {
+            item.PropertyChanged -= OnSendingItemChanged;
+        }
+
+        await _stop.CancelAsync();
+        await _saveDelay.CancelAsync();
+        Details?.StopLoading();
+        await SaveFilterAsync();
+        await CacheSaving;
+        return true;
+    }
+
+    partial void OnSearchChanged(string value) => OnFilterChanged();
+
+    partial void OnSelectedSortChanged(SortChoice value)
+    {
+        if (_isRestoring || value is null)
+        {
+            return;
+        }
+
+        _filter = value.Sort is { } sort
+            ? _filter with { Sort = sort, Column = null }
+            : _filter with { Column = _filter.Column ?? IssueColumn.Number, IsDescending = _filter.Column is null || _filter.IsDescending };
+        OnFilterChanged();
+    }
+
+    private static IEnumerable<IGrouping<string, ProgramProfile>> Repositories(AppConfig config) => config.Programs
+        .Where(program => ProgramProfile.ParseRepository(program.IssuesRepository) is not null)
+        .GroupBy(program => ProgramProfile.ParseRepository(program.IssuesRepository)!, StringComparer.OrdinalIgnoreCase);
+
+    private static string Count(int count) => count switch
+    {
+        1 => "1 zgłoszenie",
+        _ when count % 10 is >= 2 and <= 4 && count % 100 is < 12 or > 14 => $"{count} zgłoszenia",
+        _ => $"{count} zgłoszeń",
+    };
+
+    private IEnumerable<IssueRow> AllRows() => _loaded.Values.SelectMany(loaded => loaded.Rows.Values);
+
+    private IssueRow NewRow(IssueData issue) => new(issue, _settings.Current, _time.GetUtcNow(), _time.LocalTimeZone);
+
+    private void Update(IssueRow row, IssueData data) => row.Update(data, _settings.Current, _time.GetUtcNow(), _time.LocalTimeZone);
+
+    private void Say(string message, bool isError = false) => (IsError, Message) = (isError, message);
+
+    [RelayCommand]
+    private void HideMessage() => Message = null;
+
+    [RelayCommand]
+    private void NewReport() => _dialogs.ShowReport();
+
+    [RelayCommand]
+    private void ShowSettings() => _dialogs.ShowSettings();
+
+    // ---- Wczytywanie ----
+
+    [RelayCommand]
+    private Task RefreshAsync() => RefreshAsync(whole: false);
+
+    /// <summary>Wczytuje wszystko od nowa.</summary>
+    [RelayCommand]
+    private Task RefreshAllAsync() => RefreshAsync(whole: true);
+
+    /// <summary>Repozytoria wczytują się obok siebie, więc jedno niedostępne nie zatrzymuje pozostałych.</summary>
+    private async Task LoadAllAsync(bool whole)
+    {
+        var config = _settings.Current;
+        _loadedPrograms = config.Programs;
+        IsLoading = true;
+        using var slots = new SemaphoreSlim(MaxLoads);
+        try
+        {
+            var problems = await Task.WhenAll(Repositories(config).Select(LoadAsync));
+            _stop.Token.ThrowIfCancellationRequested();
+            Problems =
+            [
+                .. problems.OfType<(string Repository, string Reason)>().GroupBy(problem => problem.Reason, problem => problem.Repository).Select(ProblemText),
+                .. config.Programs.Where(program => ProgramProfile.ParseRepository(program.IssuesRepository) is null)
+                    .Select(program => $"Popraw nazwę repozytorium w ustawieniach programu „{program.Name}”."),
+            ];
+        }
+        catch (OperationCanceledException)
+        {
+            return; // Okno jest zamknięte.
+        }
+
+        IsLoading = false;
+
+        // Od wczoraj „dziś” mogło zmienić się na „wczoraj”.
+        foreach (var row in AllRows())
+        {
+            Update(row, row.Data);
+        }
+
+        ShowData();
+
+        async Task<(string, string)?> LoadAsync(IGrouping<string, ProgramProfile> programs)
+        {
+            await slots.WaitAsync(_stop.Token);
+            try
+            {
+                _loaded.TryGetValue(programs.Key, out var known);
+                var since = whole || known is null || known.LoadedAt - known.FullAt > WholeEvery ? (DateTimeOffset?)null : known.LoadedAt - Overlap;
+                var started = _change;
+                var batch = await Task.Run(() => LoadWithAnyTokenAsync([.. programs], since));
+                if (ReferenceEquals(config.Programs, _settings.Current.Programs) || Repositories(_settings.Current).Any(group => IssueItem.IsSame(group.Key, programs.Key)))
+                {
+                    Apply(programs.Key, batch, since is null, started);
+                }
+
+                return null;
+            }
+            catch (GitHubException ex)
+            {
+                return (programs.Key, ex.Message);
+            }
+            finally
+            {
+                slots.Release();
+            }
+        }
+
+        string ProblemText(IGrouping<string, string> problem)
+        {
+            var stale = problem.Select(repository => _loaded.GetValueOrDefault(repository)?.LoadedAt).OfType<DateTimeOffset>().ToList();
+            return $"Nie udało się odświeżyć: {string.Join(", ", problem)}. {problem.Key}"
+                + (stale.Count == 0 ? "" : $" Widać stan z {Dates.Full(stale.Min(), _time.LocalTimeZone)}.");
+        }
+    }
+
+    /// <summary>Kilka programów może mieć to samo repozytorium; wystarczy, że jeden token działa.</summary>
+    private async Task<IssueBatch> LoadWithAnyTokenAsync(IReadOnlyList<ProgramProfile> programs, DateTimeOffset? since)
+    {
+        var candidates = programs.OrderByDescending(program => !string.IsNullOrWhiteSpace(program.IssuesToken)).DistinctBy(program => program.IssuesToken?.Trim()).ToList();
+        for (var i = 0; ; i++)
+        {
+            try
+            {
+                return await _issues.LoadAsync(candidates[i], since, _stop.Token).ConfigureAwait(false);
+            }
+            catch (GitHubException ex) when (i < candidates.Count - 1
+                && ex.Status is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound)
+            {
+                // Następny token.
+            }
+        }
+    }
+
+    /// <param name="started">Zmiana, która była ostatnia, gdy wczytywanie się zaczęło.</param>
+    private void Apply(string repository, IssueBatch batch, bool whole, long started)
+    {
+        var loaded = _loaded.TryGetValue(repository, out var known) ? known : _loaded[repository] = new Loaded(repository);
+        foreach (var issue in batch.Issues)
+        {
+            if (!loaded.Rows.TryGetValue(issue.Number, out var row))
+            {
+                loaded.Rows[issue.Number] = NewRow(issue);
+            }
+            else if (row.Change <= started && row.Data.UpdatedAt - issue.UpdatedAt <= Tolerance)
+            {
+                Update(row, issue);
+            }
+        }
+
+        if (whole)
+        {
+            var present = batch.Issues.Select(issue => issue.Number).ToHashSet();
+            foreach (var row in loaded.Rows.Values.Where(row => row.Change <= started && !present.Contains(row.Data.Number)).ToList())
+            {
+                loaded.Rows.Remove(row.Data.Number);
+            }
+        }
+
+        loaded.LoadedAt = batch.ServerTime ?? _time.GetUtcNow();
+        loaded.FullAt = whole ? loaded.LoadedAt : loaded.FullAt;
+        loaded.Labels = batch.Labels ?? loaded.Labels;
+        SaveCache(loaded);
+    }
+
+    /// <summary>Kopia na dysku zapisuje się w tle, po kolei. To tylko kopia, więc nieudany zapis niczego nie psuje.</summary>
+    private void SaveCache(Loaded loaded)
+    {
+        var copy = new CachedRepository(loaded.Repository, loaded.LoadedAt, loaded.FullAt, loaded.Labels, [.. loaded.Rows.Values.Select(row => row.Data)]);
+        InCache(() => _cache.Save(copy));
+    }
+
+    private void InCache(Action action)
+    {
+        CacheSaving = RunAsync(CacheSaving);
+
+        async Task RunAsync(Task previous)
+        {
+            await previous.ConfigureAwait(false);
+            try
+            {
+                await Task.Run(action).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Następne odświeżenie spróbuje jeszcze raz.
+            }
+        }
+    }
+
+    private void OnSettingsChanged()
+    {
+        var config = _settings.Current;
+        if (_loadedPrograms is null)
+        {
+            return; // Lista dopiero się otwiera i zaraz sama weźmie aktualne ustawienia.
+        }
+
+        var isLoaded = ReferenceEquals(config.Programs, _loadedPrograms);
+        if (isLoaded && ReferenceEquals(config.Programs, _shown.Programs) && ReferenceEquals(config.AiModels, _shown.AiModels))
+        {
+            return; // Zapisały się tylko filtry albo ostatni wybór.
+        }
+
+        var kept = Repositories(config).Select(group => group.Key).ToList();
+        foreach (var gone in _loaded.Keys.Where(repository => !kept.Contains(repository, StringComparer.OrdinalIgnoreCase)).ToList())
+        {
+            _loaded.Remove(gone);
+        }
+
+        foreach (var row in AllRows())
+        {
+            Update(row, row.Data);
+        }
+
+        InCache(() => _cache.KeepOnly(kept));
+        ShowData();
+        if (!isLoaded)
+        {
+            _ = RefreshAsync();
+        }
+    }
+
+    private void OnSendingChanged(object? sender, NotifyCollectionChangedEventArgs? e)
+    {
+        foreach (var item in _watched.Except(Sending.Items).ToList())
+        {
+            item.PropertyChanged -= OnSendingItemChanged;
+            _watched.Remove(item);
+        }
+
+        foreach (var item in Sending.Items.Where(_watched.Add))
+        {
+            item.PropertyChanged += OnSendingItemChanged;
+        }
+    }
+
+    private void OnSendingItemChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SendingItem.IsDone) && sender is SendingItem { IsDone: true })
+        {
+            _ = RefreshAsync();
+        }
+    }
+
+    // ---- Filtry i widok ----
+
+    private void SetTab(bool isSelected, IssueTab tab)
+    {
+        if (isSelected && _filter.Tab != tab)
+        {
+            _filter = _filter with { Tab = tab };
+            OnFilterChanged();
+        }
+    }
+
+    private void Restore(IssueFilter filter)
+    {
+        _isRestoring = true;
+        _filter = filter;
+        ProgramFilter.SetChosen(filter.Programs);
+        StatusFilter.SetChosen(filter.Statuses.Select(status => status.ToString()));
+        KindFilter.SetChosen(filter.Kinds);
+        AreaFilter.SetChosen(filter.Areas);
+        ServiceFilter.SetChosen(filter.Services);
+        ModelFilter.SetChosen(filter.AiModels);
+        AuthorFilter.SetChosen(filter.Authors);
+        LabelFilter.SetChosen(filter.Labels);
+        Search = filter.Search;
+        SelectedSort = SortChoices.First(choice => choice.Sort == (filter.Column is null ? filter.Sort : null));
+        _isRestoring = false;
+        SetFilterValues();
+    }
+
+    /// <summary>Zostawia zakładkę i kolejność.</summary>
+    [RelayCommand(CanExecute = nameof(CanClearFilters))]
+    private void ClearFilters()
+    {
+        Restore(new IssueFilter { Tab = _filter.Tab, Sort = _filter.Sort, Column = _filter.Column, IsDescending = _filter.IsDescending });
+        OnFilterChanged();
+    }
+
+    private bool CanClearFilters() => !_filter.IsEmpty;
+
+    [RelayCommand]
+    private void SortBy(string? name)
+    {
+        if (!Enum.TryParse<IssueColumn>(name, out var column))
+        {
+            return;
+        }
+
+        // Przy numerze i dacie ciekawsze są największe.
+        var isDescending = _filter.Column == column ? !_filter.IsDescending : column is IssueColumn.Number or IssueColumn.Updated;
+        _filter = _filter with { Column = column, IsDescending = isDescending };
+        _isRestoring = true;
+        SelectedSort = SortChoices[^1];
+        _isRestoring = false;
+        OnFilterChanged();
+    }
+
+    private void ReadFilter() => _filter = _filter with
+    {
+        Programs = [.. ProgramFilter.Chosen],
+        Statuses = [.. StatusFilter.Chosen.Select(Enum.Parse<IssueStatus>)],
+        Kinds = [.. KindFilter.Chosen],
+        Areas = [.. AreaFilter.Chosen],
+        Services = [.. ServiceFilter.Chosen],
+        AiModels = [.. ModelFilter.Chosen],
+        Authors = [.. AuthorFilter.Chosen],
+        Labels = [.. LabelFilter.Chosen],
+        Search = Search,
+    };
+
+    private void OnFilterChanged()
+    {
+        if (_isRestoring)
+        {
+            return;
+        }
+
+        ReadFilter();
+        Show();
+        _isFilterSaved = false;
+        _saveDelay.Cancel();
+        _saveDelay = new CancellationTokenSource();
+        FilterSaving = SaveLaterAsync(_saveDelay.Token);
+
+        async Task SaveLaterAsync(CancellationToken cancellationToken)
+        {
+            try
+            {
+                await Task.Delay(SaveDelay, _time, cancellationToken);
+                await SaveFilterAsync();
+            }
+            catch (OperationCanceledException)
+            {
+                // Zapisze to następna zmiana albo zamknięcie okna.
+            }
+        }
+    }
+
+    /// <summary>Kończy się dopiero po zapisie, także tym, który zaczął ktoś wcześniej.</summary>
+    private Task SaveFilterAsync() => _isFilterSaved ? _filterWriting : _filterWriting = WriteFilterAsync();
+
+    private async Task WriteFilterAsync()
+    {
+        _isFilterSaved = true;
+        try
+        {
+            // Filtr czytany dopiero przy zapisie: dwa zapisy naraz nie zostawią starszego.
+            await _settings.UpdateAsync(config => config with { Filter = _filter });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _isFilterSaved = false;
+            Say($"Nie udało się zapamiętać filtrów: {ex.Message}", isError: true);
+        }
+    }
+
+    /// <summary>Po zmianie danych: wartości w filtrach, wiersze, szczegóły i menu.</summary>
+    private void ShowData()
+    {
+        _shown = _settings.Current;
+        SetFilterValues();
+        ReadFilter();
+        Show();
+        Details?.Refresh();
+        ShowMenus();
+    }
+
+    private void SetFilterValues()
+    {
+        var config = _settings.Current;
+        var issues = AllRows().Select(row => row.Issue).ToList();
+        var hasNoProgram = issues.Exists(issue => issue.ProgramId.Length == 0) || Repositories(config).Any(group => group.Count() > 1);
+        ProgramFilter.SetValues(
+            [.. config.Programs.Select(program => (program.Id, program.Name)), .. hasNoProgram ? new[] { ("", NoProgram) } : []], keepChosen: false);
+        StatusFilter.SetValues(IssueStatuses.All.Select(status => (status.ToString(), IssueStatuses.Name(status))));
+        Set(KindFilter, IssueKinds.All, issue => issue.Kind);
+        Set(AreaFilter, config.Programs.SelectMany(program => program.Areas), issue => issue.Area);
+        Set(ServiceFilter, config.Programs.SelectMany(program => program.Services), issue => issue.Service);
+        Set(ModelFilter, config.AiModels.Select(model => model.Name), issue => issue.AiModel);
+        AuthorFilter.SetValues(Sorted(issues.Select(issue => issue.Author)).Select(author => (author, author)));
+        LabelFilter.SetValues(Sorted(issues.SelectMany(issue => issue.OtherLabels)).Select(label => (label, label)).Prepend((IssueFilter.None, ReportViewModel.None)));
+
+        void Set(FilterMenu menu, IEnumerable<string> known, Func<IssueItem, string?> value) => menu.SetValues(
+            known.Concat(Sorted(issues.Select(value))).Select(name => (name, name)).Prepend((IssueFilter.None, ReportViewModel.None)));
+    }
+
+    private static IEnumerable<string> Sorted(IEnumerable<string?> values) =>
+        values.Where(value => !string.IsNullOrEmpty(value)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase);
+
+    private void Show()
+    {
+        var found = AllRows().Where(row => _filter.MatchesOutsideTab(row.Issue)).ToList();
+        OpenCount = found.Count(row => IssueFilter.IsIn(row.Issue, IssueTab.Open));
+        ActiveCount = found.Count(row => IssueFilter.IsIn(row.Issue, IssueTab.Active));
+        ClosedCount = found.Count(row => IssueFilter.IsIn(row.Issue, IssueTab.Closed));
+        var next = found.Where(row => IssueFilter.IsIn(row.Issue, _filter.Tab)).Order(RowOrder()).ToList();
+        if (!next.SequenceEqual(Rows))
+        {
+            var selected = SelectedRows;
+            _isShowing = true;
+            Rows = next;
+            _isShowing = false;
+            var visible = next.ToHashSet();
+            SetSelection([.. selected.Where(visible.Contains)]);
+
+            // Zaczęta odpowiedź zostaje w oknie, także gdy jej zgłoszenie zniknęło z listy.
+            if (HasSelection || Details is not { HasReply: true })
+            {
+                ShowDetails();
+            }
+        }
+
+        var all = _loaded.Values.Sum(loaded => loaded.Rows.Count);
+        EmptyText = Rows.Count > 0 ? null
+            : _settings.Current.Programs.Count == 0 ? "Dodaj program w Ustawieniach, żeby zobaczyć jego zgłoszenia."
+            : all > 0 ? (_filter.IsEmpty ? "W tej zakładce nie ma zgłoszeń." : "Żadne zgłoszenie w tej zakładce nie pasuje do filtrów.")
+            : IsLoading ? "Wczytuję zgłoszenia…"
+            : Problems.Count > 0 ? "Nie udało się wczytać zgłoszeń." : "Nie ma jeszcze żadnych zgłoszeń.";
+        Note = _loaded.Count == 0 ? null
+            : $"Stan z {Dates.Full(_loaded.Values.Min(loaded => loaded.LoadedAt), _time.LocalTimeZone)} · widać {Rows.Count} z {all}";
+        Headers = MakeHeaders();
+        ProgramLinks = _filter.Programs is [{ Length: > 0 } only] ? Links(_settings.Current.Programs.FirstOrDefault(program => program.Id == only))
+            : _filter.Programs.Count == 0 && _settings.Current.Programs is [var single] ? Links(single)
+            : [];
+        OnPropertyChanged(nameof(IsOpenTab));
+        OnPropertyChanged(nameof(IsActiveTab));
+        OnPropertyChanged(nameof(IsClosedTab));
+        ClearFiltersCommand.NotifyCanExecuteChanged();
+    }
+
+    private Comparer<IssueRow> RowOrder()
+    {
+        if (_filter.Column is not { } column)
+        {
+            var order = IssueFilter.Order(_filter.Sort);
+            return Comparer<IssueRow>.Create((a, b) => order.Compare(a.Issue, b.Issue));
+        }
+
+        var direction = _filter.IsDescending ? -1 : 1;
+        return Comparer<IssueRow>.Create((a, b) =>
+        {
+            var result = column switch
+            {
+                IssueColumn.Number => a.Issue.Number.CompareTo(b.Issue.Number),
+                IssueColumn.Program => Compare(a.Program, b.Program),
+                IssueColumn.Kind => Compare(a.Kind, b.Kind),
+                IssueColumn.Title => Compare(a.Title, b.Title),
+                IssueColumn.Status => a.Issue.Status.CompareTo(b.Issue.Status),
+                IssueColumn.AiModel => Compare(a.AiModel, b.AiModel),
+                _ => a.Issue.UpdatedAt.CompareTo(b.Issue.UpdatedAt),
+            };
+            return result != 0 ? result * direction : IssueFilter.Newest(a.Issue, b.Issue);
+        });
+
+        static int Compare(string? a, string? b) => StringComparer.CurrentCultureIgnoreCase.Compare(a, b);
+    }
+
+    private IssueHeaders MakeHeaders()
+    {
+        return new(
+            Name(IssueColumn.Number, "Nr"), Name(IssueColumn.Program, "Program"), Name(IssueColumn.Kind, "Rodzaj"), Name(IssueColumn.Title, "Tytuł"),
+            Name(IssueColumn.Status, "Status"), Name(IssueColumn.AiModel, "Model AI"), Name(IssueColumn.Updated, "Zmiana"));
+
+        string Name(IssueColumn column, string name) => _filter.Column != column ? name : name + (_filter.IsDescending ? " ▼" : " ▲");
+    }
+
+    // ---- Zaznaczenie, szczegóły i menu ----
+
+    private void SetSelection(IReadOnlyList<IssueRow> rows)
+    {
+        SelectedRows = rows;
+        OnPropertyChanged(nameof(SelectedRows));
+        OnPropertyChanged(nameof(HasSelection));
+        OnPropertyChanged(nameof(SelectionText));
+        OnPropertyChanged(nameof(CanChange));
+        OpenCommand.NotifyCanExecuteChanged();
+        ReplyCommand.NotifyCanExecuteChanged();
+        PromptCommand.NotifyCanExecuteChanged();
+        ShowMenus();
+    }
+
+    private void ShowDetails()
+    {
+        var row = SelectedRows is [var only] ? only : null;
+        if (Details?.Row == row)
+        {
+            return;
+        }
+
+        if (Details is { } previous)
+        {
+            previous.StopLoading();
+            _replies.Remove(previous);
+            if (previous.HasReply)
+            {
+                _replies.Add(previous); // Tekst czeka na powrót do tego zgłoszenia.
+            }
+        }
+
+        Details = row is null ? null
+            : _replies.Find(details => details.Row == row)
+                ?? new IssueDetailsViewModel(row, _issues, _clipboard, _dialogs, _picture, _time, comment => OnReplied(row, comment));
+        if (Details is { } details)
+        {
+            details.Refresh();
+            details.StartLoading();
+        }
+    }
+
+    private void OnReplied(IssueRow row, IssueComment comment)
+    {
+        var data = row.Data;
+        SetChanged(row, data with { Comments = data.Comments + 1, UpdatedAt = comment.CreatedAt > data.UpdatedAt ? comment.CreatedAt : data.UpdatedAt });
+        Say($"Odpowiedź do {row.Number} jest wysłana.");
+        ShowData();
+        SaveChanged([row]);
+    }
+
+    private void ShowMenus()
+    {
+        var config = _settings.Current;
+        var issues = SelectedRows.Select(row => row.Issue).ToList();
+        var repositories = issues.Select(issue => issue.Repository).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var programs = config.Programs.Where(program => repositories.Any(repository => ReportSender.IsRepository(program, repository))).ToList();
+        var owners = programs.Where(program => issues.Exists(issue => issue.ProgramId == program.Id)).ToList();
+        owners = owners.Count > 0 ? owners : programs;
+
+        Set(StatusMenu, "Status", IssueStatuses.All.Select(IssueStatuses.Name), issue => IssueStatuses.Name(issue.Status), hasNone: false, (issue, name) =>
+            _issues.SetStatusAsync(issue, IssueStatuses.All.First(status => IssueStatuses.Name(status) == name), CancellationToken.None));
+        Set(KindMenu, "Rodzaj", IssueKinds.All, issue => issue.Kind, hasNone: true, (issue, name) => _issues.SetKindAsync(issue, name, CancellationToken.None));
+        SetLabel(AreaMenu, "Dotyczy", ReportText.AreaPrefix, owners.SelectMany(program => program.Areas), issue => issue.Area);
+        SetLabel(ServiceMenu, "Serwis", ReportText.ServicePrefix, owners.SelectMany(program => program.Services), issue => issue.Service);
+        SetLabel(ModelMenu, "Model AI", ReportText.ModelPrefix, config.AiModels.Select(model => model.Name), issue => issue.AiModel);
+
+        // Nasze etykiety mają własne menu, więc tu są tylko pozostałe.
+        var ours = new[] { IssueStatuses.Prefix, ReportText.AreaPrefix, ReportText.ServicePrefix, ReportText.ModelPrefix, ReportText.ProgramPrefix };
+        var labels = Sorted(_loaded.Values.Where(loaded => repositories.Contains(loaded.Repository)).SelectMany(loaded => loaded.Labels)
+            .Where(label => !ours.Any(prefix => IssueItem.IsPrefixed(label, prefix)) && !IssueKinds.All.Any(kind => IssueKinds.Label(kind) is { } own && IssueItem.IsSame(own, label)))
+            .Concat(AllRows().Where(row => repositories.Contains(row.Issue.Repository)).SelectMany(row => row.Issue.OtherLabels)));
+        LabelMenu.Set("Etykiety", labels.Select(label =>
+        {
+            var isOnAll = issues.TrueForAll(issue => issue.OtherLabels.Contains(label, StringComparer.OrdinalIgnoreCase));
+            return new MenuChoice(label, isOnAll, new AsyncRelayCommand(() => ChangeAsync(
+                isOnAll ? $"zdjąć etykietę „{label}”" : $"dodać etykietę „{label}”", issue => _issues.SetOtherLabelAsync(issue, label, !isOnAll, CancellationToken.None))));
+        }));
+
+        var first = SelectedRows.Count > 0 ? SelectedRows[0].Issue : null;
+        RowLinks = first is not null && issues.TrueForAll(issue => IssueItem.IsSame(issue.Repository, first.Repository) && issue.ProgramId == first.ProgramId)
+            ? Links(ProgramOf(first))
+            : [];
+
+        void SetLabel(ActionMenu menu, string title, string prefix, IEnumerable<string> known, Func<IssueItem, string?> value) =>
+            Set(menu, title, known, value, hasNone: true, (issue, name) => _issues.SetLabelAsync(issue, prefix, name, CancellationToken.None));
+
+        void Set(ActionMenu menu, string title, IEnumerable<string> known, Func<IssueItem, string?> value, bool hasNone, Func<IssueItem, string?, Task<IssueData>> change)
+        {
+            var current = issues.Select(issue => value(issue) ?? ReportViewModel.None).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var names = known.Concat(Sorted(issues.Select(value))).Prepend(hasNone ? ReportViewModel.None : null).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase);
+            menu.Set(
+                current.Count == 0 ? title : $"{title}: {(current.Count == 1 ? current[0] : Different)}",
+                names.Select(name => new MenuChoice(name, current.Count == 1 && IssueItem.IsSame(current[0], name), new AsyncRelayCommand(() =>
+                    ChangeAsync($"ustawić „{title}: {name}”", issue => change(issue, name == ReportViewModel.None ? null : name))))));
+        }
+    }
+
+    /// <summary>Program zgłoszenia; gdy nie wiadomo który, sam adres repozytorium i token, bez nazwy i zasad.</summary>
+    private ProgramProfile? ProgramOf(IssueItem issue)
+    {
+        var programs = _settings.Current.Programs;
+        return programs.FirstOrDefault(program => program.Id == issue.ProgramId)
+            ?? (programs.FirstOrDefault(program => ReportSender.IsRepository(program, issue.Repository)) is { } other
+                ? other with { Name = "", AiRules = null, SeparateFiles = false }
+                : null);
+    }
+
+    private List<MenuChoice> Links(ProgramProfile? program)
+    {
+        if (program is null || ProgramProfile.ParseRepository(program.IssuesRepository) is not { } repository)
+        {
+            return [];
+        }
+
+        var page = "https://github.com/" + repository;
+        List<MenuChoice> links = [Link("Repozytorium", page), Link("Issues", page + "/issues"), Link("Wydania", page + "/releases")];
+        if (program.SeparateFiles && ProgramProfile.ParseRepository(program.FilesRepository) is { } files)
+        {
+            links.Add(Link("Pliki zgłoszeń", "https://github.com/" + files));
+        }
+
+        return links;
+
+        MenuChoice Link(string name, string address) => new(name, false, new RelayCommand(() => OpenGitHub(address)));
+    }
+
+    private void OpenGitHub(string address)
+    {
+        if (GitHubIssues.IsGitHub(address))
+        {
+            _dialogs.OpenAddress(address);
+        }
+        else
+        {
+            Say("Ten adres nie prowadzi do GitHuba, więc FixSpark go nie otworzy.", isError: true);
+        }
+    }
+
+    private bool IsOneSelected() => SelectedRows.Count == 1;
+
+    [RelayCommand(CanExecute = nameof(IsOneSelected))]
+    private void Open() => OpenGitHub(SelectedRows[0].Issue.Url);
+
+    [RelayCommand(CanExecute = nameof(IsOneSelected))]
+    private void Reply() => Details?.StartReply();
+
+    /// <summary>Otwiera okno „Polecenie dla AI” dla zaznaczonych zgłoszeń jednego programu.</summary>
+    [RelayCommand(CanExecute = nameof(HasSelection))]
+    private async Task PromptAsync()
+    {
+        var issues = SelectedRows.Select(row => row.Issue).ToList();
+        if (issues.Exists(issue => issue.ProgramId != issues[0].ProgramId || !IssueItem.IsSame(issue.Repository, issues[0].Repository)))
+        {
+            Say("Polecenie dla AI może dotyczyć tylko jednego programu naraz. Zaznacz zgłoszenia jednego programu.", isError: true);
+            return;
+        }
+
+        if (ProgramOf(issues[0]) is not { } program)
+        {
+            return;
+        }
+
+        var ready = new List<(IssueItem, IReadOnlyList<string>)>();
+        var missing = new List<int>();
+        var reason = "";
+        foreach (var issue in issues)
+        {
+            IReadOnlyList<string> comments = [];
+            if (issue.Comments > 0)
+            {
+                Say("Pobieram odpowiedzi…");
+                try
+                {
+                    var loaded = await Task.Run(() => _issues.CommentsAsync(issue, _stop.Token));
+                    comments = [.. loaded.Select(comment => $"{comment.Author} ({Dates.Full(comment.CreatedAt, _time.LocalTimeZone)}):\n{comment.Body}")];
+                }
+                catch (GitHubException ex)
+                {
+                    missing.Add(issue.Number);
+                    reason = ex.Message;
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+            }
+
+            ready.Add((issue, comments));
+        }
+
+        Message = null;
+        var note = missing.Count == 0 ? null
+            : $"W poleceniu nie ma odpowiedzi do {string.Join(", ", missing.Select(number => $"#{number}"))}, bo nie udało się ich pobrać. {reason}";
+        _dialogs.ShowAiPrompt(new AiPromptViewModel(_settings, program, ready, _clipboardText, note));
+    }
+
+    // ---- Zmiany na GitHubie ----
+
+    /// <summary>Kończy zmianę kilku zgłoszeń po tym, które jest w trakcie.</summary>
+    [RelayCommand]
+    private void StopChanging() => _stopsChanging = true;
+
+    /// <summary>Zmienia zaznaczone po kolei. Nieudane nie zatrzymuje następnych, a na końcu widać każde z powodem.</summary>
+    /// <param name="what">Co zrobić, np. „ustawić „Status: Nowe””.</param>
+    private async Task ChangeAsync(string what, Func<IssueItem, Task<IssueData>> change)
+    {
+        var rows = SelectedRows;
+        if (rows.Count == 0 || IsChanging)
+        {
+            return;
+        }
+
+        var isOneProgram = rows.All(row => row.Program == rows[0].Program);
+        if (rows.Count > 1 && _dialogs.Ask(
+            "Zmienić kilka zgłoszeń?", $"FixSpark ma {what} w: {Numbers(rows)}.", $"Zmień {Count(rows.Count)}", "Nie zmieniaj") != 0)
+        {
+            return;
+        }
+
+        IsChanging = true;
+        _stopsChanging = false;
+        var (done, touched, failures) = (new List<IssueRow>(), new List<IssueRow>(), new List<string>());
+        var next = 0;
+        for (; next < rows.Count && !_stopsChanging; next++)
+        {
+            var row = rows[next];
+            Say(rows.Count == 1 ? $"Zmieniam {row.Number}…" : $"Zmieniam {row.Number} ({next + 1} z {rows.Count})…");
+            try
+            {
+                var issue = row.Issue;
+                SetChanged(row, await Task.Run(() => change(issue)));
+                done.Add(row);
+                touched.Add(row);
+            }
+            catch (IssueChangeException ex)
+            {
+                failures.Add($"{row.Number}{(isOneProgram ? "" : $" ({row.Program})")}: {ex.Message}");
+                if (ex.Current is { } current)
+                {
+                    SetChanged(row, current);
+                    touched.Add(row);
+                }
+            }
+        }
+
+        IsChanging = false;
+        ShowData();
+        SaveChanged(touched);
+
+        var lines = new List<string>();
+        if (rows.Count > 1)
+        {
+            lines.Add($"Zmienione: {done.Count} z {rows.Count}.");
+        }
+        else if (done.Count == 1)
+        {
+            lines.Add($"Zmienione: {rows[0].Number}.");
+        }
+
+        if (next < rows.Count)
+        {
+            lines.Add($"Przerwane. Bez zmian: {Numbers(rows.Skip(next))}.");
+        }
+
+        if (failures.Count > 0)
+        {
+            lines.Add("Nie udało się:");
+            lines.AddRange(failures);
+        }
+
+        var hidden = done.Except(Rows).ToList();
+        if (hidden.Count > 0)
+        {
+            var tabs = hidden.Where(row => _filter.MatchesOutsideTab(row.Issue)).Select(row => row.Issue.IsClosed ? "Zamknięte" : "Otwarte").Distinct().ToList();
+            lines.Add(tabs.Count == 1 ? $"Zakładka „{tabs[0]}” ma teraz: {Numbers(hidden)}." : $"Filtry ukrywają teraz: {Numbers(hidden)}.");
+        }
+
+        Say(string.Join('\n', lines), isError: failures.Count > 0);
+
+        // Dwa programy mogą mieć zgłoszenia z tym samym numerem.
+        string Numbers(IEnumerable<IssueRow> rows) => string.Join(
+            "; ", rows.GroupBy(row => row.Program).Select(group => (isOneProgram ? "" : group.Key + ": ") + Short([.. group])));
+
+        static string Short(IReadOnlyList<IssueRow> rows) =>
+            string.Join(", ", rows.Take(MaxNumbers).Select(row => row.Number)) + (rows.Count > MaxNumbers ? $" i {rows.Count - MaxNumbers} innych" : "");
+    }
+
+    private void SetChanged(IssueRow row, IssueData data)
+    {
+        row.Change = ++_change;
+        Update(row, data);
+    }
+
+    private void SaveChanged(IReadOnlyList<IssueRow> rows)
+    {
+        foreach (var loaded in _loaded.Values.Where(loaded => rows.Any(row => loaded.Rows.ContainsValue(row))))
+        {
+            SaveCache(loaded);
+        }
+    }
+
+    /// <summary>Wczytane zgłoszenia jednego repozytorium.</summary>
+    private sealed class Loaded(string repository)
+    {
+        public string Repository { get; } = repository;
+
+        public DateTimeOffset LoadedAt { get; set; }
+
+        public DateTimeOffset FullAt { get; set; }
+
+        public IReadOnlyList<string> Labels { get; set; } = [];
+
+        public Dictionary<int, IssueRow> Rows { get; } = [];
+    }
+}

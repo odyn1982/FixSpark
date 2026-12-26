@@ -1,0 +1,201 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using FixSpark.Core;
+
+namespace FixSpark;
+
+/// <summary>Okno główne z listą zgłoszeń. Tu jest tylko to, co dotyczy klawiatury, zaznaczania i zamykania.</summary>
+public partial class MainWindow : Window
+{
+    private readonly IssueListViewModel _list;
+    private readonly CancellationTokenSource _stop = new();
+    private bool _isClosing;
+    private bool _canClose;
+    private bool _hadFocus;
+
+    public MainWindow(IssueListViewModel list)
+    {
+        InitializeComponent();
+        this.FitToScreen();
+        DataContext = _list = list;
+        list.PropertyChanging += OnListChanging;
+        list.PropertyChanged += OnListChanged;
+        Application.Current.SessionEnding += OnSessionEnding;
+        Loaded += OnLoaded;
+        Closed += OnClosed;
+    }
+
+    protected override async void OnClosing(CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        if (_canClose)
+        {
+            return;
+        }
+
+        // Najpierw pytanie o niewysłaną odpowiedź i zapis filtrów, potem zamknięcie.
+        e.Cancel = true;
+        if (_isClosing)
+        {
+            return;
+        }
+
+        _isClosing = true;
+        try
+        {
+            _canClose = await _list.CloseAsync();
+        }
+        finally
+        {
+            _isClosing = false;
+        }
+
+        if (_canClose)
+        {
+            // Nie z wnętrza tego samego zamykania, bo WPF na to nie pozwala.
+            _ = Dispatcher.BeginInvoke(Close);
+        }
+    }
+
+    private async void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        IssueList.Focus();
+        await _list.StartAsync();
+        await _list.KeepRefreshingAsync(_stop.Token);
+    }
+
+    private void OnClosed(object? sender, EventArgs e)
+    {
+        _stop.Cancel();
+        Application.Current.SessionEnding -= OnSessionEnding;
+        _list.PropertyChanging -= OnListChanging;
+        _list.PropertyChanged -= OnListChanged;
+    }
+
+    /// <summary>Windows się zamyka i nie będzie czekać.</summary>
+    private void OnSessionEnding(object sender, SessionEndingCancelEventArgs e)
+    {
+        // Zamykanie może jeszcze odwołać coś innego. Prawdziwe zamknie okno, zanim przyjdzie kolej na to polecenie.
+        _canClose = true;
+        Dispatcher.BeginInvoke(() => _canClose = false, DispatcherPriority.ContextIdle);
+    }
+
+    private void OnListChanging(object? sender, PropertyChangingEventArgs e)
+    {
+        if (e.PropertyName == nameof(IssueListViewModel.Rows))
+        {
+            _hadFocus = IssueList.IsKeyboardFocusWithin;
+        }
+    }
+
+    private void OnListChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(IssueListViewModel.Details))
+        {
+            DetailsScroll.ScrollToTop();
+        }
+
+        if (e.PropertyName != nameof(IssueListViewModel.SelectedRows)
+            || IssueList.SelectedItems.Cast<IssueRow>().ToHashSet().SetEquals(_list.SelectedRows))
+        {
+            return;
+        }
+
+        // Nowe wiersze zdjęły zaznaczenie i kursor.
+        IssueList.SelectRows(_list.SelectedRows);
+        if (_hadFocus)
+        {
+            _hadFocus = false;
+            Dispatcher.BeginInvoke(FocusSelected, DispatcherPriority.Input);
+        }
+    }
+
+    private void FocusSelected()
+    {
+        if (IssueList.SelectedItem is { } row)
+        {
+            IssueList.ScrollIntoView(row);
+            IssueList.UpdateLayout();
+            if (IssueList.ItemContainerGenerator.ContainerFromItem(row) is ListViewItem line)
+            {
+                line.Focus();
+                return;
+            }
+        }
+
+        IssueList.Focus();
+    }
+
+    private void OnSelectionChanged(object sender, SelectionChangedEventArgs e) => _list.Select([.. IssueList.SelectedItems.Cast<IssueRow>()]);
+
+    private void OnRowDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Left && _list.OpenCommand.CanExecute(null))
+        {
+            _list.OpenCommand.Execute(null);
+        }
+    }
+
+    /// <summary>W niskim oknie komunikaty przewijają się w małym polu, żeby zostało miejsce na listę i szczegóły.</summary>
+    private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e) =>
+        NoticesScroll.MaxHeight = Math.Clamp((ActualHeight * 0.3) - 100, 40, 200);
+
+    /// <summary>Tytuł zajmuje miejsce, które zostaje po pozostałych kolumnach.</summary>
+    private void OnListSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged)
+        {
+            var others = ((GridView)IssueList.View).Columns.Where(column => column != TitleColumn).Sum(column => column.ActualWidth > 0 ? column.ActualWidth : column.Width);
+            TitleColumn.Width = Math.Max(180, IssueList.ActualWidth - others - SystemParameters.VerticalScrollBarWidth - 14);
+        }
+    }
+
+    private void OnPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            e.Handled = true;
+            SearchBox.Focus();
+            SearchBox.SelectAll();
+        }
+    }
+
+    /// <summary>Polecenie otwiera pole odpowiedzi zaraz po tym zdarzeniu, więc kursor idzie tam chwilę później.</summary>
+    private void OnReply(object sender, RoutedEventArgs e) => Dispatcher.BeginInvoke(
+        () =>
+        {
+            ReplyBox.Focus();
+            Dispatcher.BeginInvoke(() => ReplyPanel.BringIntoView(), DispatcherPriority.ContextIdle); // Razem z przyciskami pod polem.
+        },
+        DispatcherPriority.Input);
+
+    /// <summary>Ctrl+V wkleja tekst, a gdy tekstu nie ma, obraz albo pliki.</summary>
+    private void OnReplyKeyDown(object sender, KeyEventArgs e)
+    {
+        var isPaste = (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control)
+            || (e.Key == Key.Insert && Keyboard.Modifiers == ModifierKeys.Shift);
+        if (!isPaste)
+        {
+            return;
+        }
+
+        try
+        {
+            if (WpfClipboardFiles.HasText())
+            {
+                return;
+            }
+        }
+        catch (ExternalException)
+        {
+            // Zajęty schowek: polecenie niżej spróbuje jeszcze raz i powie o tym w oknie.
+        }
+
+        e.Handled = true;
+        _list.Details?.PasteCommand.Execute(null);
+    }
+}

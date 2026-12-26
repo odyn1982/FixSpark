@@ -56,10 +56,22 @@ internal sealed class FakeDialogs : IDialogs
     }
 
     public void OpenAddress(string url) => Opened.Add(url);
+
+    public int ReportsShown { get; private set; }
+
+    public void ShowReport() => ReportsShown++;
+
+    public AiPromptViewModel? Prompt { get; private set; }
+
+    public void ShowAiPrompt(AiPromptViewModel prompt) => Prompt = prompt;
 }
 
-internal sealed class FakeClipboard : IClipboardFiles
+internal sealed class FakeClipboard : IClipboardFiles, IClipboardText
 {
+    public string? Text { get; private set; }
+
+    public void Write(string text) => Text = Busy ? throw new ExternalException("CLIPBRD_E_CANT_OPEN") : text;
+
     public IReadOnlyList<AttachmentSource> Content { get; set; } = [];
 
     public bool Busy { get; set; }
@@ -91,7 +103,7 @@ internal sealed class Desk : IDisposable
     public TempFolder Folder { get; } = new();
 
     /// <summary>Okno zawsze doczeka się sprawdzenia repozytorium, bo limit 5 sekund nie mija.</summary>
-    public ManualTime Time { get; } = new() { Endless = { TimeSpan.FromSeconds(5) } };
+    public ManualTime Time { get; } = new() { Endless = { TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(5) } };
 
     public FakeGitHub GitHub { get; } = new();
 
@@ -122,6 +134,15 @@ internal sealed class Desk : IDisposable
     /// <summary>Jak ponowne uruchomienie: nowa kolejka z tego samego folderu.</summary>
     public ReportViewModel NewReport(ReportQueue? queue = null) =>
         new(Settings, queue ?? Queue, Sending, new GitHubClient(Http, Time), Clipboard, Dialogs, source => "miniatura " + source.FileName, Time);
+
+    /// <summary>Lista zgłoszeń jak po uruchomieniu programu.</summary>
+    public IssueListViewModel NewList(HttpMessageHandler? handler = null)
+    {
+        var gitHub = new GitHubClient(handler is null ? Http : new HttpClient(handler), Time);
+        return new(
+            Settings, new GitHubIssues(gitHub, () => Settings.Current, Time), new IssueCache(Folder.Path), Sending, Clipboard, Clipboard, Dialogs,
+            bytes => "obraz " + System.Text.Encoding.UTF8.GetString(bytes), Time);
+    }
 
     public SettingsViewModel NewSettings() => new(Settings, Queue, new GitHubClient(Http, Time), Dialogs);
 

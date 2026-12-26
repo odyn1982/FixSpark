@@ -36,7 +36,7 @@ public static partial class ReportText
     private const string LogFile = "dziennik.txt";
 
     /// <summary>Znak, którego nie widać, a który przerywa „@osoba” i „#12”.</summary>
-    private const string Joiner = "\u2060";
+    internal const string Joiner = "\u2060";
 
     /// <summary>Co trzeba poprawić przed wysłaniem. Pusta lista = zgłoszenie jest gotowe.</summary>
     public static IReadOnlyList<string> Problems(Report report)
@@ -163,6 +163,18 @@ public static partial class ReportText
             }
         }
     }
+
+    /// <summary>Treść odpowiedzi pod zgłoszeniem, z niewidocznym znacznikiem, po którym widać, że już jest na GitHubie.</summary>
+    internal static string Comment(string text, IReadOnlyList<SentAttachment> sent, string id)
+    {
+        var shown = BreakLongRuns(Quiet(Lines(SecretRedactor.Text(text)).Trim('\n')));
+        var parts = new List<string> { shown + ClosingFence(shown) };
+        parts.AddRange(sent.Select(file => $"{(file.IsImage ? "!" : "")}[{Inline(file.FileName)}]({MarkdownAddress(file.Url)})"));
+        parts.Add(CommentMarker(id));
+        return string.Join("\n\n", parts.Where(part => part.Length > 0));
+    }
+
+    internal static string CommentMarker(string id) => $"<!-- odpowiedz:{id} -->";
 
     /// <summary>
     /// Pliki, które program dodaje sam: dziennik oraz pełny opis, linki i dane, gdy nie mieszczą się w treści.

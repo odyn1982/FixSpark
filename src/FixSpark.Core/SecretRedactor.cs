@@ -39,6 +39,9 @@ public static partial class SecretRedactor
     /// </summary>
     public static string Data(string text) => Mail().Replace(Text(text), Hidden + "@" + Hidden);
 
+    /// <summary>Ukrywa tylko klucze rozpoznane po wyglądzie. Dla tekstu, w którym słowa „hasło” i „token” są zwykłymi słowami.</summary>
+    internal static string Tokens(string text) => KnownToken().Replace(text, Hidden);
+
     /// <summary>
     /// „Password=” obok średnika to ciąg połączenia z bazą: hasło sięga do średnika albo końca wiersza.
     /// W innym miejscu tekst zostaje dla <see cref="NamedValue"/>.

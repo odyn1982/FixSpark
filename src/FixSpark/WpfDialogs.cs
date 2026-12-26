@@ -8,7 +8,8 @@ namespace FixSpark;
 
 /// <summary>Okna pytań, wyboru plików, podglądu i ustawień.</summary>
 /// <param name="settings">Nowy ViewModel przy każdym otwarciu ustawień.</param>
-public sealed class WpfDialogs(Func<SettingsViewModel> settings) : IDialogs
+/// <param name="showReport">Otwiera okno zgłoszenia albo pokazuje już otwarte.</param>
+public sealed class WpfDialogs(Func<SettingsViewModel> settings, Action showReport) : IDialogs
 {
     public int Ask(string title, string text, params string[] buttons)
     {
@@ -44,6 +45,10 @@ public sealed class WpfDialogs(Func<SettingsViewModel> settings) : IDialogs
     public void ShowPreview(ReportPreview preview) => Owned(new PreviewWindow { DataContext = preview }).ShowDialog();
 
     public void ShowSettings() => Owned(new SettingsWindow(settings())).ShowDialog();
+
+    public void ShowReport() => showReport();
+
+    public void ShowAiPrompt(AiPromptViewModel prompt) => Owned(new AiPromptWindow(prompt)).ShowDialog();
 
     public void OpenAddress(string url)
     {

@@ -20,6 +20,7 @@ public partial class App : Application
     private SendingViewModel? _sending;
     private GitHubClient? _gitHub;
     private WpfDialogs? _dialogs;
+    private ReportWindow? _report;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -39,12 +40,14 @@ public partial class App : Application
         }
 
         _gitHub = new GitHubClient(_http);
-        _dialogs = new WpfDialogs(() => new SettingsViewModel(_settings!, _queue!, _gitHub, _dialogs!));
+        _dialogs = new WpfDialogs(() => new SettingsViewModel(_settings!, _queue!, _gitHub, _dialogs!), ShowReport);
         _queue = new ReportQueue(Folder);
-        _sender = new ReportSender(_http, _queue, () => _settings!.Current);
+        _sender = new ReportSender(_http, _queue, () => _settings!.Current, gitHub: _gitHub);
         _sending = new SendingViewModel(_queue, _sender, _dialogs, action => Dispatcher.BeginInvoke(action));
 
-        ShowReport();
+        var issues = new GitHubIssues(_gitHub, () => _settings!.Current);
+        new MainWindow(new IssueListViewModel(
+            _settings!, issues, new IssueCache(Folder), _sending, new WpfClipboardFiles(), new WpfClipboardText(), _dialogs, Thumbnails.Picture)).Show();
         _keepSending = _sending.StartAsync(_stop.Token);
     }
 
@@ -58,11 +61,24 @@ public partial class App : Application
         base.OnExit(e);
     }
 
-    /// <summary>Otwiera okno zgłoszenia.</summary>
+    /// <summary>Otwiera okno zgłoszenia albo pokazuje już otwarte, bo szkic jest jeden.</summary>
     private void ShowReport()
     {
+        if (_report is not null)
+        {
+            if (_report.WindowState == WindowState.Minimized)
+            {
+                _report.WindowState = WindowState.Normal;
+            }
+
+            _report.Activate();
+            return;
+        }
+
         var report = new ReportViewModel(_settings!, _queue!, _sending!, _gitHub!, new WpfClipboardFiles(), _dialogs!, Thumbnails.Create);
-        new ReportWindow(report).Show();
+        _report = new ReportWindow(report);
+        _report.Closed += (_, _) => _report = null;
+        _report.Show();
     }
 
     /// <summary>Gdy plik ustawień jest zajęty, pyta o ponowną próbę, bo puste ustawienia zastąpiłyby dobre.</summary>

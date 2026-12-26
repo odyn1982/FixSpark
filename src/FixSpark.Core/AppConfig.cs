@@ -3,13 +3,19 @@ namespace FixSpark.Core;
 /// <summary>Wszystkie ustawienia FixSparka.</summary>
 /// <param name="BugPrompt">Własne polecenie dla AI przy błędzie; null = <see cref="DefaultPrompts.Bug"/>.</param>
 /// <param name="IdeaPrompt">Własne polecenie dla AI przy pomyśle; null = domyślne z <see cref="DefaultPrompts"/>.</param>
+/// <param name="Filter">Ostatni wybór na liście zgłoszeń.</param>
+/// <param name="LastAiModel">Model wybrany ostatnio w oknie „Polecenie dla AI”; null albo pusty = żaden.</param>
+/// <param name="AiChoices">Ostatnie wybory w tym oknie, osobno dla modelu i rodzaju zgłoszenia.</param>
 public sealed record AppConfig(
     string Person,
     IReadOnlyList<ProgramProfile> Programs,
     IReadOnlyList<AiModel> AiModels,
     string? BugPrompt,
     string? IdeaPrompt,
-    string? LastProgramId)
+    string? LastProgramId,
+    IssueFilter? Filter = null,
+    string? LastAiModel = null,
+    IReadOnlyList<AiChoice>? AiChoices = null)
 {
     private static readonly string[] BugSkills =
         ["systematic-debugging", "test-driven-development", "verification-before-completion", "requesting-code-review"];
@@ -24,3 +30,8 @@ public sealed record AppConfig(
     /// <summary>Ustawienia przy pierwszym uruchomieniu.</summary>
     public static AppConfig Default { get; } = new(Environment.UserName, [], DefaultAiModels, null, null, null);
 }
+
+/// <summary>Co osoba wybrała w oknie „Polecenie dla AI” dla tego modelu i rodzaju zgłoszenia.</summary>
+/// <param name="SettingsThinking">Stopień myślenia i skille z ustawień w chwili wyboru: gdy osoba je potem zmieni, liczą się ustawienia.</param>
+public sealed record AiChoice(
+    string Model, bool IsIdea, string Thinking, IReadOnlyList<string> Skills, bool Brainstorm, string SettingsThinking, IReadOnlyList<string> SettingsSkills);

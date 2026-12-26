@@ -1,0 +1,535 @@
+using System.Globalization;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace FixSpark.Core;
+
+/// <summary>Wczytane zgłoszenia jednego repozytorium.</summary>
+/// <param name="Labels">Etykiety, które ma repozytorium; null, gdy pobrane zostały tylko zmiany.</param>
+/// <param name="ServerTime">Godzina GitHuba z początku wczytywania; od niej liczy się następne odświeżenie.</param>
+public sealed record IssueBatch(IReadOnlyList<IssueData> Issues, IReadOnlyList<string>? Labels, DateTimeOffset? ServerTime);
+
+/// <summary>Jak wysłać odpowiedź.</summary>
+/// <param name="Id">Ten sam przy ponownej próbie. Litery, cyfry i myślniki.</param>
+/// <param name="PublicAllowed">Osoba zgodziła się, że odpowiedź zobaczy każdy w internecie.</param>
+/// <param name="MayExist">Poprzednia próba mogła się udać, więc najpierw trzeba poszukać odpowiedzi.</param>
+public sealed record ReplyOptions(string Id, bool PublicAllowed = false, bool MayExist = false);
+
+/// <summary>Repozytorium jest publiczne i potrzebna jest zgoda osoby. Nic nie zostało wysłane.</summary>
+public sealed class PublicRepositoryException(string message) : Exception(message);
+
+/// <summary>Zmiana zgłoszenia się nie udała. Komunikat można pokazać osobie.</summary>
+/// <param name="current">Zgłoszenie takie, jakie jest teraz na GitHubie; null, gdy nie wiadomo.</param>
+public sealed class IssueChangeException(string message, IssueData? current) : Exception(message)
+{
+    public IssueData? Current { get; } = current;
+}
+
+/// <summary>
+/// Czyta i zmienia zgłoszenia na GitHubie. Etykiety zmienia pojedynczo, więc te dodane w międzyczasie zostają.
+/// Metody zmieniające zwracają zgłoszenie takie, jakie jest po zmianie na GitHubie.
+/// </summary>
+/// <param name="gitHub">Jeden na cały program.</param>
+/// <param name="config">Aktualne ustawienia; stąd są tokeny.</param>
+public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, TimeProvider? time = null)
+{
+    private const int PageSize = 100;
+
+    // Tyle GitHub przyjmuje w jednej odpowiedzi, z zapasem na linki do plików.
+    private const int MaxReply = 60_000;
+
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private readonly GitHubFiles _files = new(gitHub, time);
+
+    /// <summary>Wczytuje zgłoszenia z repozytorium programu, także innych programów, które mają to samo repozytorium.</summary>
+    /// <param name="since">Tylko zmienione od tej chwili, według zegara GitHuba; null = wszystkie.</param>
+    /// <exception cref="GitHubException">Nie udało się wczytać całości.</exception>
+    public async Task<IssueBatch> LoadAsync(ProgramProfile program, DateTimeOffset? since, CancellationToken cancellationToken)
+    {
+        var repository = Access(program);
+        var changed = since is { } from ? "&since=" + from.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture) : "";
+        DateTimeOffset? serverTime = null;
+
+        // Zgłoszenie dodane w trakcie przesuwa strony, więc to samo może przyjść dwa razy.
+        var issues = new Dictionary<int, IssueData>();
+        await foreach (var reply in PagesAsync(repository, "/issues?state=all&sort=created&direction=desc" + changed, cancellationToken).ConfigureAwait(false))
+        {
+            serverTime ??= reply.ServerTime;
+            foreach (var json in reply.Body.EnumerateArray())
+            {
+                if (GitHubClient.Property(json, "pull_request").ValueKind != JsonValueKind.Object && Read(repository.Name, json) is { } issue)
+                {
+                    issues[issue.Number] = issue;
+                }
+            }
+        }
+
+        return new IssueBatch([.. issues.Values], since is null ? await LabelsAsync(repository, cancellationToken).ConfigureAwait(false) : null, serverTime);
+    }
+
+    /// <summary>Odpowiedzi od najstarszej.</summary>
+    /// <exception cref="GitHubException">Nie udało się ich wczytać.</exception>
+    public Task<IReadOnlyList<IssueComment>> CommentsAsync(IssueItem issue, CancellationToken cancellationToken) =>
+        CommentsAsync(Access(issue).Access, issue, cancellationToken);
+
+    /// <summary>Dodaje odpowiedź; zdjęcia i pliki idą tam, gdzie pliki zgłoszeń tego programu.</summary>
+    /// <exception cref="PublicRepositoryException">Brakuje zgody na publiczne repozytorium.</exception>
+    /// <exception cref="GitHubException">Nie udało się. Po ponowieniu z <see cref="ReplyOptions.MayExist"/> nie powstanie druga.</exception>
+    public async Task<IssueComment> AddCommentAsync(
+        IssueItem issue, string text, IReadOnlyList<AttachmentSource> files, CancellationToken cancellationToken, ReplyOptions? options = null)
+    {
+        options ??= new ReplyOptions(Guid.NewGuid().ToString("N"));
+        if (text.Length > MaxReply)
+        {
+            throw new GitHubException("Odpowiedź jest za długa. Skróć ją albo dołącz tekst jako plik.");
+        }
+
+        var (repository, program) = Access(issue);
+        if (options.MayExist)
+        {
+            var marker = ReportText.CommentMarker(options.Id);
+            var comments = await CommentsAsync(repository, issue, cancellationToken).ConfigureAwait(false);
+            if (comments.FirstOrDefault(comment => comment.Body.Contains(marker, StringComparison.Ordinal)) is { } existing)
+            {
+                return existing;
+            }
+        }
+
+        var info = await gitHub.GetRepositoryAsync(repository, cancellationToken).ConfigureAwait(false);
+        var sent = await SendFilesAsync().ConfigureAwait(false);
+        var reply = await gitHub.SendAsync(
+            HttpMethod.Post, repository, $"{Path(issue)}/comments", Json(new { body = ReportText.Comment(text, sent, options.Id) }), cancellationToken).ConfigureAwait(false);
+        return reply.Status == HttpStatusCode.Created
+            ? ReadComment(reply.Body)
+            : throw GitHubClient.Refused(reply, repository, GitHubClient.IssuesPermission);
+
+        async Task<IReadOnlyList<SentAttachment>> SendFilesAsync()
+        {
+            var target = files.Count > 0 && program.SeparateFiles ? Access(program.FilesRepository, program.FilesToken, program) : repository;
+            var targetInfo = target == repository ? info : await gitHub.GetRepositoryAsync(target, cancellationToken).ConfigureAwait(false);
+            if (!options.PublicAllowed && (info.IsPublic || targetInfo.IsPublic))
+            {
+                throw new PublicRepositoryException($"Repozytorium „{(info.IsPublic ? repository : target)}” jest publiczne.");
+            }
+
+            var result = new List<SentAttachment>();
+            if (files.Count == 0)
+            {
+                return result;
+            }
+
+            // Tak samo jak przy zgłoszeniu: w repozytorium z kodem pliki nie idą na gałąź domyślną.
+            var ownBranch = targetInfo.Id == info.Id || config().Programs.Any(other => ReportSender.IsRepository(other, target.Name));
+            if (ownBranch)
+            {
+                await _files.EnsureBranchAsync(target, targetInfo, cancellationToken).ConfigureAwait(false);
+            }
+
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var file in files)
+            {
+                using var content = new MemoryStream();
+                await AttachmentFiles.CopyAsync(file, content, cancellationToken, ReportText.MaxAttachmentBytes).ConfigureAwait(false);
+
+                // Skrót zawartości w ścieżce: przy ponownej próbie ten sam plik jest już na miejscu, a zmieniony trafia obok.
+                var hash = Convert.ToHexStringLower(SHA256.HashData(content.ToArray()))[..12];
+                var name = AttachmentFiles.Unique(AttachmentFiles.SafeName(file.FileName), used);
+                var url = await _files.PutAsync(
+                    target,
+                    ownBranch,
+                    $"{GitHubFiles.Folder(program.Name, issue.CreatedAt)}/odpowiedz-{options.Id}-{hash}/{name}",
+                    $"Odpowiedź {options.Id}",
+                    content.ToArray(),
+                    cancellationToken).ConfigureAwait(false);
+                result.Add(new SentAttachment(name, file.IsImage ? GitHubFiles.PictureAddress(url) : url, file.IsImage));
+            }
+
+            return result;
+        }
+    }
+
+    /// <exception cref="IssueChangeException">Nie udało się albo udało się tylko częściowo.</exception>
+    public Task<IssueData> SetStatusAsync(IssueItem issue, IssueStatus status, CancellationToken cancellationToken) =>
+        ChangeAsync(issue, cancellationToken, async change =>
+        {
+            if (IssueStatuses.IsClosed(status))
+            {
+                var reason = status == IssueStatus.Done ? "completed" : "not_planned";
+                if (!change.Issue.IsClosed || IssueStatuses.Read(change.Issue) != status)
+                {
+                    await change.PatchAsync(new { state = "closed", state_reason = reason }).ConfigureAwait(false);
+                }
+
+                if (IssueStatuses.Read(change.Issue) != status)
+                {
+                    // GitHub zmienia powód tylko razem ze stanem, więc zamknięte trzeba na chwilę otworzyć.
+                    await change.PatchAsync(new { state = "open" }).ConfigureAwait(false);
+                    await change.PatchAsync(new { state = "closed", state_reason = reason }).ConfigureAwait(false);
+                }
+            }
+
+            await change.ReplaceLabelsAsync(label => IssueItem.IsPrefixed(label, IssueStatuses.Prefix), IssueStatuses.Label(status)).ConfigureAwait(false);
+            if (!IssueStatuses.IsClosed(status) && change.Issue.IsClosed)
+            {
+                await change.PatchAsync(new { state = "open", state_reason = "reopened" }).ConfigureAwait(false);
+            }
+
+            if (IssueStatuses.Read(change.Issue) != status)
+            {
+                throw new GitHubException("GitHub przyjął zapytanie, ale nie zmienił statusu. Sprawdź, czy token może zapisywać w Issues.");
+            }
+        });
+
+    /// <param name="kind">Nazwa z <see cref="IssueKinds"/>; null = bez rodzaju.</param>
+    /// <exception cref="IssueChangeException">Nie udało się albo udało się tylko częściowo.</exception>
+    public Task<IssueData> SetKindAsync(IssueItem issue, string? kind, CancellationToken cancellationToken) =>
+        ChangeAsync(issue, cancellationToken, async change =>
+        {
+            var type = kind is null ? null : await FindTypeAsync(change.Repository, IssueKinds.Type(kind), cancellationToken).ConfigureAwait(false);
+            var label = kind is null || type is not null ? null : IssueKinds.Label(kind);
+            if (kind is not null && type is null && label is null)
+            {
+                throw new GitHubException($"W repozytorium „{change.Repository}” nie ma typu „{IssueKinds.Type(kind)}”, więc nie da się ustawić rodzaju „{kind}”.");
+            }
+
+            if (!string.Equals(type, change.Issue.Type, StringComparison.OrdinalIgnoreCase))
+            {
+                await change.PatchAsync(new { type }).ConfigureAwait(false);
+                if (!string.Equals(type, change.Issue.Type, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new GitHubException("GitHub przyjął zapytanie, ale nie zmienił rodzaju. Token może nie mieć do tego uprawnień.");
+                }
+            }
+
+            // Etykieta poprzedniego rodzaju przeczyłaby nowemu.
+            await change.ReplaceLabelsAsync(other => IssueKinds.All.Any(name => IssueKinds.Label(name) is { } own && IssueItem.IsSame(own, other)), label)
+                .ConfigureAwait(false);
+        });
+
+    /// <summary>Ustawia naszą etykietę „przedrostek: wartość” zamiast poprzedniej z tym samym przedrostkiem.</summary>
+    /// <param name="value">Null = zdejmij.</param>
+    /// <exception cref="IssueChangeException">Nie udało się albo udało się tylko częściowo.</exception>
+    public Task<IssueData> SetLabelAsync(IssueItem issue, string prefix, string? value, CancellationToken cancellationToken) =>
+        ChangeAsync(issue, cancellationToken, change => change.ReplaceLabelsAsync(
+            label => IssueItem.IsPrefixed(label, prefix), string.IsNullOrWhiteSpace(value) ? null : ReportText.Label(prefix, value)));
+
+    /// <summary>Dodaje albo zdejmuje jedną zwykłą etykietę.</summary>
+    /// <exception cref="IssueChangeException">Nie udało się.</exception>
+    public Task<IssueData> SetOtherLabelAsync(IssueItem issue, string label, bool isPresent, CancellationToken cancellationToken) =>
+        ChangeAsync(issue, cancellationToken, change => change.ReplaceLabelsAsync(other => IssueItem.IsSame(other, label), isPresent ? label : null));
+
+    /// <summary>
+    /// Zdjęcie z repozytorium programu, pobrane przez API z jego tokenem. Każdy inny adres daje null i żadnego zapytania:
+    /// token nie może trafić gdzie indziej, a obcy serwer nie ma wiedzieć, że ktoś czyta zgłoszenie.
+    /// </summary>
+    /// <exception cref="GitHubException">Nie udało się pobrać.</exception>
+    public async Task<byte[]?> PictureAsync(IssueItem issue, string address, CancellationToken cancellationToken)
+    {
+        if (FindFile(address) is not var (name, reference, path))
+        {
+            return null;
+        }
+
+        var (repository, program) = Access(issue);
+        if (!string.Equals(name, repository.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!program.SeparateFiles || !string.Equals(name, ProgramProfile.ParseRepository(program.FilesRepository), StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            repository = Access(program.FilesRepository, program.FilesToken, program);
+        }
+
+        var reply = await gitHub.SendAsync(
+            HttpMethod.Get, repository, $"/contents/{GitHubClient.Escape(path)}?ref={Uri.EscapeDataString(reference)}", null, cancellationToken, raw: true).ConfigureAwait(false);
+        return reply.Status == HttpStatusCode.OK
+            ? reply.Content
+            : throw GitHubClient.Refused(reply, repository, GitHubClient.ContentsPermission);
+    }
+
+    /// <summary>Czy to strona GitHuba: https, bez innego portu i bez nazwy użytkownika w adresie.</summary>
+    public static bool IsGitHub(string? address) => GitHubPage(address) is { Host: "github.com" };
+
+    /// <summary>Repozytorium, gałąź i ścieżka z adresu pliku; null, gdy to inny adres.</summary>
+    internal static (string Repository, string Reference, string Path)? FindFile(string address)
+    {
+        if (GitHubPage(address) is not { } page)
+        {
+            return null;
+        }
+
+        var parts = page.AbsolutePath.Trim('/').Split('/').Select(Uri.UnescapeDataString).ToList();
+        if (page.Host == "github.com")
+        {
+            if (parts.Count < 5 || parts[2] is not ("blob" or "raw"))
+            {
+                return null;
+            }
+
+            parts.RemoveAt(2);
+        }
+
+        return parts.Count >= 4 && parts.TrueForAll(part => part.Length > 0 && part is not ("." or "..") && part.IndexOfAny(['/', '\\']) < 0)
+            ? ($"{parts[0]}/{parts[1]}", parts[2], string.Join('/', parts.Skip(3)))
+            : null;
+    }
+
+    private static Uri? GitHubPage(string? address) =>
+        Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo.Length == 0
+        && uri.Host is "github.com" or "raw.githubusercontent.com"
+            ? uri
+            : null;
+
+    private static string Path(IssueItem issue) => "/issues/" + issue.Number.ToString(CultureInfo.InvariantCulture);
+
+    private static byte[] Json(object body) => JsonSerializer.SerializeToUtf8Bytes(body);
+
+    private static IssueData? Read(string repository, JsonElement json)
+    {
+        if (GitHubClient.Number(json, "number") is not { } number || GitHubClient.Text(json, "html_url") is not { } url)
+        {
+            return null;
+        }
+
+        var created = Date(json, "created_at") ?? default;
+        return new IssueData(
+            repository,
+            (int)number,
+            Clean(GitHubClient.Text(json, "title")),
+            Clean(GitHubClient.Text(json, "body")),
+            GitHubClient.Text(json, "state") == "closed",
+            GitHubClient.Text(json, "state_reason"),
+            GitHubClient.Text(GitHubClient.Property(json, "type"), "name"),
+            ReadLabels(GitHubClient.Property(json, "labels")),
+            GitHubClient.Text(GitHubClient.Property(json, "user"), "login") ?? "",
+            created,
+            Date(json, "updated_at") ?? created,
+            (int)(GitHubClient.Number(json, "comments") ?? 0),
+            url);
+    }
+
+    private static IssueComment ReadComment(JsonElement json) => new(
+        GitHubClient.Text(GitHubClient.Property(json, "user"), "login") ?? "",
+        Date(json, "created_at") ?? default,
+        Clean(GitHubClient.Text(json, "body")));
+
+    private static IReadOnlyList<string> ReadLabels(JsonElement labels) => labels.ValueKind == JsonValueKind.Array
+        ? [.. labels.EnumerateArray().Select(label => label.ValueKind == JsonValueKind.String ? label.GetString() : GitHubClient.Text(label, "name")).OfType<string>()]
+        : [];
+
+    /// <summary>Niewidoczny znak, który FixSpark dodaje przy wysyłaniu, przeszkadzałby w szukaniu i kopiowaniu.</summary>
+    private static string Clean(string? text) => (text ?? "").Replace(ReportText.Joiner, "", StringComparison.Ordinal);
+
+    private static DateTimeOffset? Date(JsonElement json, string name) =>
+        DateTimeOffset.TryParse(GitHubClient.Text(json, name), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var date) ? date : null;
+
+    private static RepositoryAccess Access(ProgramProfile program) => Access(program.IssuesRepository, program.IssuesToken, program);
+
+    private static RepositoryAccess Access(string? repository, string? token, ProgramProfile program)
+    {
+        if (ProgramProfile.ParseRepository(repository) is not { } name)
+        {
+            throw new GitHubException($"Popraw nazwę repozytorium w ustawieniach programu „{program.Name}”.");
+        }
+
+        return string.IsNullOrWhiteSpace(token)
+            ? throw new GitHubException($"Brakuje tokenu do repozytorium „{name}”. Wpisz go w ustawieniach programu „{program.Name}”.")
+            : new RepositoryAccess(name, token.Trim());
+    }
+
+    /// <summary>Program zgłoszenia, a gdy go nie ma albo nie ma tokenu, inny z tym samym repozytorium.</summary>
+    private (RepositoryAccess Access, ProgramProfile Program) Access(IssueItem issue)
+    {
+        var programs = config().Programs.Where(program => ReportSender.IsRepository(program, issue.Repository)).ToList();
+        var program = programs
+            .OrderByDescending(program => !string.IsNullOrWhiteSpace(program.IssuesToken))
+            .ThenByDescending(program => program.Id == issue.ProgramId)
+            .FirstOrDefault()
+            ?? throw new GitHubException($"Żaden program na liście nie ma już repozytorium „{issue.Repository}”.");
+        return (Access(program), programs.Find(other => other.Id == issue.ProgramId) ?? program);
+    }
+
+    private async IAsyncEnumerable<GitHubReply> PagesAsync(
+        RepositoryAccess repository, string path, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        path += $"{(path.Contains('?') ? '&' : '?')}per_page={PageSize}";
+        Uri? next = null;
+        for (var page = 1; ; page++)
+        {
+            var reply = next is not null
+                ? await gitHub.SendAsync(HttpMethod.Get, repository, next, null, cancellationToken).ConfigureAwait(false)
+                : await gitHub.SendAsync(HttpMethod.Get, repository, page == 1 ? path : $"{path}&page={page}", null, cancellationToken).ConfigureAwait(false);
+            if (reply.Status == HttpStatusCode.NotFound)
+            {
+                throw new GitHubException(
+                    $"Token nie widzi repozytorium „{repository}” albo nie ma w nim uprawnienia „{GitHubClient.IssuesPermission}”. Sprawdź to w Ustawieniach.", reply.Status);
+            }
+
+            if (reply.Status != HttpStatusCode.OK || reply.Body.ValueKind != JsonValueKind.Array)
+            {
+                throw GitHubClient.Refused(reply, repository, GitHubClient.IssuesPermission);
+            }
+
+            yield return reply;
+            next = reply.Next;
+            if (next is null && reply.Body.GetArrayLength() < PageSize)
+            {
+                yield break;
+            }
+        }
+    }
+
+    private async Task<IReadOnlyList<IssueComment>> CommentsAsync(RepositoryAccess repository, IssueItem issue, CancellationToken cancellationToken)
+    {
+        var comments = new List<IssueComment>();
+        await foreach (var reply in PagesAsync(repository, $"{Path(issue)}/comments", cancellationToken).ConfigureAwait(false))
+        {
+            comments.AddRange(reply.Body.EnumerateArray().Select(ReadComment));
+        }
+
+        return comments;
+    }
+
+    /// <returns>Null, gdy się nie udało: bez nich lista działa, tylko w menu jest mniej etykiet.</returns>
+    private async Task<IReadOnlyList<string>?> LabelsAsync(RepositoryAccess repository, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var labels = new List<string>();
+            await foreach (var reply in PagesAsync(repository, "/labels", cancellationToken).ConfigureAwait(false))
+            {
+                labels.AddRange(ReadLabels(reply.Body));
+            }
+
+            return labels;
+        }
+        catch (GitHubException)
+        {
+            return null;
+        }
+    }
+
+    /// <returns>Null, gdy repozytorium nie ma takiego typu.</returns>
+    private async Task<string?> FindTypeAsync(RepositoryAccess repository, string wanted, CancellationToken cancellationToken)
+    {
+        var reply = await gitHub.SendAsync(HttpMethod.Get, repository, "/issue-types", null, cancellationToken).ConfigureAwait(false);
+        return reply.Status == HttpStatusCode.OK && reply.Body.ValueKind == JsonValueKind.Array
+            ? reply.Body.EnumerateArray()
+                .Where(type => GitHubClient.Flag(type, "is_enabled") != false)
+                .Select(type => GitHubClient.Text(type, "name"))
+                .FirstOrDefault(name => string.Equals(name, wanted, StringComparison.OrdinalIgnoreCase))
+            : null;
+    }
+
+    /// <summary>Czyta zgłoszenie na nowo, żeby zmienić tylko to, co trzeba, i wykonuje zmianę.</summary>
+    private async Task<IssueData> ChangeAsync(IssueItem issue, CancellationToken cancellationToken, Func<Change, Task> work)
+    {
+        Change? change = null;
+        try
+        {
+            var repository = Access(issue).Access;
+            var reply = await gitHub.SendAsync(HttpMethod.Get, repository, Path(issue), null, cancellationToken).ConfigureAwait(false);
+            if (reply.Status != HttpStatusCode.OK || Read(issue.Repository, reply.Body) is not { } fresh)
+            {
+                throw reply.Status is HttpStatusCode.NotFound or HttpStatusCode.Gone
+                    ? new GitHubException("Zgłoszenia nie ma już na GitHubie albo token go nie widzi.", reply.Status)
+                    : GitHubClient.Refused(reply, repository, GitHubClient.IssuesPermission);
+            }
+
+            if (!string.Equals(fresh.Url, issue.Url, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new GitHubException("Zgłoszenie ma na GitHubie inny adres, np. zostało przeniesione. Wczytaj listę od nowa.");
+            }
+
+            change = new Change(gitHub, repository, fresh, _time, cancellationToken);
+            await work(change).ConfigureAwait(false);
+            return change.Issue;
+        }
+        catch (GitHubException ex)
+        {
+            var message = change is { IsUnknown: true } ? $"Nie wiadomo, czy GitHub zapisał zmianę. {ex.Message} Odśwież listę, żeby to sprawdzić."
+                : change is { HasWritten: true } ? $"Zmiana zapisała się tylko częściowo. {ex.Message}"
+                : ex.Message;
+            throw new IssueChangeException(message, change?.Issue);
+        }
+    }
+
+    /// <summary>Zmiana jednego zgłoszenia, krok po kroku; po każdym <see cref="Issue"/> jest takie jak na GitHubie.</summary>
+    private sealed class Change(GitHubClient gitHub, RepositoryAccess repository, IssueData issue, TimeProvider time, CancellationToken cancellationToken)
+    {
+        public IssueData Issue { get; private set; } = issue;
+
+        public RepositoryAccess Repository => repository;
+
+        public bool HasWritten { get; private set; }
+
+        /// <summary>Ostatni zapis nie dostał odpowiedzi.</summary>
+        public bool IsUnknown { get; private set; }
+
+        private string Path { get; } = "/issues/" + issue.Number.ToString(CultureInfo.InvariantCulture);
+
+        public async Task PatchAsync(object body)
+        {
+            var reply = await WriteAsync(HttpMethod.Patch, Path, body).ConfigureAwait(false);
+            if (reply.Status != HttpStatusCode.OK || Read(Issue.Repository, reply.Body) is not { } changed)
+            {
+                throw GitHubClient.Refused(reply, repository, GitHubClient.IssuesPermission);
+            }
+
+            Issue = changed;
+        }
+
+        /// <summary>Zostawia z tej grupy tylko <paramref name="wanted"/>. Najpierw dodaje, potem zdejmuje, więc przerwana zmiana nie gubi obu.</summary>
+        public async Task ReplaceLabelsAsync(Func<string, bool> isInGroup, string? wanted)
+        {
+            if (wanted is not null && !Issue.Labels.Contains(wanted, StringComparer.OrdinalIgnoreCase))
+            {
+                var reply = await WriteAsync(HttpMethod.Post, Path + "/labels", new { labels = new[] { wanted } }).ConfigureAwait(false);
+                SetLabels(reply, reply.Status == HttpStatusCode.OK);
+            }
+
+            foreach (var label in Issue.Labels.Where(label => isInGroup(label) && (wanted is null || !IssueItem.IsSame(label, wanted))).ToList())
+            {
+                // Tu także „/” w nazwie etykiety musi być zakodowane.
+                var reply = await WriteAsync(HttpMethod.Delete, $"{Path}/labels/{Uri.EscapeDataString(label)}", null).ConfigureAwait(false);
+                if (reply.Status == HttpStatusCode.NotFound)
+                {
+                    // Ktoś zdjął ją w międzyczasie.
+                    Issue = Issue with { Labels = [.. Issue.Labels.Where(other => other != label)] };
+                    continue;
+                }
+
+                SetLabels(reply, reply.Status == HttpStatusCode.OK);
+            }
+        }
+
+        private void SetLabels(GitHubReply reply, bool isDone)
+        {
+            if (!isDone || reply.Body.ValueKind != JsonValueKind.Array)
+            {
+                throw GitHubClient.Refused(reply, repository, GitHubClient.IssuesPermission);
+            }
+
+            // Odpowiedź ma tylko etykiety, więc godzina zmiany jest z zegara GitHuba.
+            var at = reply.ServerTime ?? time.GetUtcNow();
+            Issue = Issue with { Labels = ReadLabels(reply.Body), UpdatedAt = at > Issue.UpdatedAt ? at : Issue.UpdatedAt };
+        }
+
+        private async Task<GitHubReply> WriteAsync(HttpMethod method, string path, object? body)
+        {
+            try
+            {
+                var reply = await gitHub.SendAsync(method, repository, path, body is null ? null : Json(body), cancellationToken).ConfigureAwait(false);
+                HasWritten |= (int)reply.Status < 300;
+                return reply;
+            }
+            catch (GitHubException ex) when (ex.Status is null || (int)ex.Status >= 500)
+            {
+                IsUnknown = true;
+                throw;
+            }
+        }
+    }
+}

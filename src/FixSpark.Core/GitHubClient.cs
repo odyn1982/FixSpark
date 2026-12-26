@@ -32,7 +32,8 @@ internal sealed record RepositoryInfo(
 
 /// <summary>Odpowiedź GitHuba. <paramref name="Body"/> bez wartości, gdy to nie był JSON.</summary>
 /// <param name="Next">Adres następnej strony listy.</param>
-internal sealed record GitHubReply(HttpStatusCode Status, JsonElement Body, DateTimeOffset? ServerTime, Uri? Next);
+/// <param name="Content">Odpowiedź bez zmian, np. zawartość pliku.</param>
+internal sealed record GitHubReply(HttpStatusCode Status, JsonElement Body, DateTimeOffset? ServerTime, Uri? Next, byte[] Content);
 
 /// <summary>Zapytania do GitHuba: token tylko do api.github.com, komunikaty bez tajnych danych, przerwy na prośbę GitHuba.</summary>
 /// <param name="http">Najlepiej z <see cref="CreateHttpClient"/>.</param>
@@ -179,16 +180,17 @@ public sealed partial class GitHubClient(HttpClient http, TimeProvider? time = n
     }
 
     /// <param name="path">Dalsza część adresu po nazwie repozytorium, już zakodowana.</param>
+    /// <param name="raw">Prosi o samą zawartość pliku zamiast jego opisu.</param>
     internal Task<GitHubReply> SendAsync(
-        HttpMethod method, RepositoryAccess repository, string path, byte[]? json, CancellationToken cancellationToken) =>
-        SendAsync(method, repository, new Uri($"https://{Host}/repos/{repository.Name}{path}"), json, cancellationToken);
+        HttpMethod method, RepositoryAccess repository, string path, byte[]? json, CancellationToken cancellationToken, bool raw = false) =>
+        SendAsync(method, repository, new Uri($"https://{Host}/repos/{repository.Name}{path}"), json, cancellationToken, raw);
 
     /// <summary>
     /// Wysyła jedno zapytanie. Odpowiedzi 2xx i odmowy 4xx zwraca, a brak odpowiedzi, błąd serwera, zły token
     /// i prośbę o przerwę zamienia na <see cref="GitHubException"/>.
     /// </summary>
     internal async Task<GitHubReply> SendAsync(
-        HttpMethod method, RepositoryAccess repository, Uri address, byte[]? json, CancellationToken cancellationToken)
+        HttpMethod method, RepositoryAccess repository, Uri address, byte[]? json, CancellationToken cancellationToken, bool raw = false)
     {
         if (!IsToken(repository.Token))
         {
@@ -203,7 +205,7 @@ public sealed partial class GitHubClient(HttpClient http, TimeProvider? time = n
             }
 
             ThrowIfPaused(repository.Token);
-            var (response, text) = await ExchangeAsync(method, repository, address, json, cancellationToken).ConfigureAwait(false);
+            var (response, content) = await ExchangeAsync(method, repository, address, json, raw, cancellationToken).ConfigureAwait(false);
             using (response)
             {
                 if ((int)response.StatusCode is 301 or 302 or 307 or 308 && response.Headers.Location is { } location && redirects < MaxRedirects)
@@ -212,7 +214,7 @@ public sealed partial class GitHubClient(HttpClient http, TimeProvider? time = n
                     continue;
                 }
 
-                var reply = new GitHubReply(response.StatusCode, Parse(text), response.Headers.Date, NextPage(address, response));
+                var reply = new GitHubReply(response.StatusCode, Parse(content), response.Headers.Date, NextPage(address, response), content);
                 if (IsLimit(response, reply))
                 {
                     Pause(repository.Token, response);
@@ -280,8 +282,8 @@ public sealed partial class GitHubClient(HttpClient http, TimeProvider? time = n
     internal static JsonElement Property(JsonElement json, string name) =>
         json.ValueKind == JsonValueKind.Object && json.TryGetProperty(name, out var value) ? value : default;
 
-    private async Task<(HttpResponseMessage Response, string Text)> ExchangeAsync(
-        HttpMethod method, RepositoryAccess repository, Uri address, byte[]? json, CancellationToken cancellationToken)
+    private async Task<(HttpResponseMessage Response, byte[] Content)> ExchangeAsync(
+        HttpMethod method, RepositoryAccess repository, Uri address, byte[]? json, bool raw, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(method, address);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", repository.Token);
@@ -290,7 +292,7 @@ public sealed partial class GitHubClient(HttpClient http, TimeProvider? time = n
 
         // „object” działa także dla plików ponad 1 MB, a w pozostałych zapytaniach nic nie zmienia.
         request.Headers.TryAddWithoutValidation(
-            "Accept", address.AbsolutePath.Contains("/contents/", StringComparison.Ordinal) ? "application/vnd.github.object+json" : "application/vnd.github+json");
+            "Accept", raw ? "application/vnd.github.raw+json" : address.AbsolutePath.Contains("/contents/", StringComparison.Ordinal) ? "application/vnd.github.object+json" : "application/vnd.github+json");
         if (json is not null)
         {
             request.Content = new ByteArrayContent(json);
@@ -303,7 +305,7 @@ public sealed partial class GitHubClient(HttpClient http, TimeProvider? time = n
         try
         {
             response = await http.SendAsync(request, limit.Token).ConfigureAwait(false);
-            return (response, await response.Content.ReadAsStringAsync(limit.Token).ConfigureAwait(false));
+            return (response, await response.Content.ReadAsByteArrayAsync(limit.Token).ConfigureAwait(false));
         }
         catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or IOException)
         {
@@ -335,7 +337,9 @@ public sealed partial class GitHubClient(HttpClient http, TimeProvider? time = n
             // Godziny z odpowiedzi liczą się od zegara GitHuba, bo zegar komputera może być źle ustawiony.
             var now = _time.GetUtcNow();
             var ahead = now - (response.Headers.Date ?? now);
-            var count = _pauses.TryGetValue(token, out var earlier) ? earlier.Count + 1 : 0;
+
+            // Kto tylko czyta, nie ma udanego zapisu, więc liczenie od nowa zaczyna też spokojna godzina.
+            var count = _pauses.TryGetValue(token, out var earlier) && now - earlier.Until <= TimeSpan.FromHours(1) ? earlier.Count + 1 : 0;
             DateTimeOffset? until = null;
             if (response.Headers.RetryAfter is { } after)
             {
@@ -397,11 +401,11 @@ public sealed partial class GitHubClient(HttpClient http, TimeProvider? time = n
         return text.Length == 0 ? "" : $" Odpowiedź GitHuba: „{ReportText.Cut(text, 300)}”.";
     }
 
-    private static JsonElement Parse(string text)
+    private static JsonElement Parse(byte[] content)
     {
         try
         {
-            using var document = JsonDocument.Parse(text);
+            using var document = JsonDocument.Parse(content);
             return document.RootElement.Clone();
         }
         catch (JsonException)

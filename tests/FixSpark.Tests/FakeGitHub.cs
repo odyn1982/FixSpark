@@ -6,7 +6,7 @@ using System.Text.Json.Nodes;
 namespace FixSpark.Tests;
 
 /// <summary>Zapytanie, które dotarło do atrapy.</summary>
-internal sealed record Request(string Method, string Path, string Query, string? Token, string Body, string Host)
+internal sealed record Request(string Method, string Path, string Query, string? Token, string Body, string Host, string Accept = "")
 {
     public JsonNode Json => JsonNode.Parse(Body)!;
 
@@ -35,6 +35,12 @@ internal sealed class FakeGitHub : HttpMessageHandler
 
     public List<JsonObject> Issues { get; } = [];
 
+    /// <summary>Odpowiedzi z „{repozytorium}#{numer}”.</summary>
+    public Dictionary<string, JsonArray> Comments { get; } = [];
+
+    /// <summary>Etykiety repozytoriów, także te, których nie ma żadne zgłoszenie.</summary>
+    public JsonArray Labels { get; } = [];
+
     /// <summary>Lista zgłoszeń jeszcze nie pokazuje najnowszych.</summary>
     public bool HideIssues { get; set; }
 
@@ -49,10 +55,19 @@ internal sealed class FakeGitHub : HttpMessageHandler
 
     public DateTimeOffset Now { get; set; } = new(2026, 12, 26, 14, 10, 0, TimeSpan.Zero);
 
-    public IEnumerable<Request> Writes => Requests.Where(request => request.Method != "GET");
+    public IEnumerable<Request> Writes => Snapshot().Where(request => request.Method != "GET");
 
     public IEnumerable<Request> Sent(string method, string pathPart) =>
-        Requests.Where(request => request.Method == method && request.Path.Contains(pathPart, StringComparison.Ordinal));
+        Snapshot().Where(request => request.Method == method && request.Path.Contains(pathPart, StringComparison.Ordinal));
+
+    /// <summary>W tle może właśnie dochodzić następne zapytanie.</summary>
+    private List<Request> Snapshot()
+    {
+        lock (Requests)
+        {
+            return [.. Requests];
+        }
+    }
 
     public static JsonObject Repository(int id, bool isPrivate = true) => new()
     {
@@ -91,7 +106,8 @@ internal sealed class FakeGitHub : HttpMessageHandler
             Uri.UnescapeDataString(uri.Query),
             message.Headers.Authorization?.Parameter,
             message.Content is null ? "" : await message.Content.ReadAsStringAsync(cancellationToken),
-            uri.Host);
+            uri.Host,
+            string.Join(',', message.Headers.TryGetValues("Accept", out var accept) ? accept : []));
         lock (Requests)
         {
             Requests.Add(request);
@@ -126,6 +142,13 @@ internal sealed class FakeGitHub : HttpMessageHandler
                 ["html_url"] = $"https://github.com/{name}/blob/{branch}/" + string.Join('/', path.Split('/').Select(Uri.EscapeDataString)),
                 ["download_url"] = $"https://raw.example/{path}?token=TYMCZASOWY",
             };
+            if (request.Method == "GET" && request.Accept.Contains("raw", StringComparison.Ordinal))
+            {
+                return Files.TryGetValue(key, out var content)
+                    ? new HttpResponseMessage { Content = new ByteArrayContent(Encoding.UTF8.GetBytes(content)) }
+                    : Reply(404, "Not Found");
+            }
+
             if (request.Method == "GET")
             {
                 return Files.ContainsKey(key) ? Json(200, file) : Reply(404, "Not Found");
@@ -148,6 +171,11 @@ internal sealed class FakeGitHub : HttpMessageHandler
                 : Branches.Contains($"{name}:{rest[reference.Length..]}") ? Json(200, new JsonObject()) : Reply(404, "Not Found");
         }
 
+        if (rest.StartsWith("/issues/", StringComparison.Ordinal))
+        {
+            return HandleIssue(request, name, rest["/issues/".Length..].Split('/', 3));
+        }
+
         switch (request.Method, rest)
         {
             case ("GET", ""):
@@ -163,14 +191,99 @@ internal sealed class FakeGitHub : HttpMessageHandler
                     ? Json(201, new JsonObject())
                     : Reply(422, "Reference already exists");
             case ("GET", "/issues"):
-                var page = int.Parse(System.Web.HttpUtility.ParseQueryString(request.Query)["page"] ?? "1");
-                return Json(200, new JsonArray([.. Issues.AsEnumerable().Reverse().Where(issue => !HideIssues && (int)issue["repository_id"]! == (int)repository["id"]!).Skip((page - 1) * 100).Take(100).Select(issue => issue.DeepClone())]));
+                var query = System.Web.HttpUtility.ParseQueryString(request.Query);
+                var page = int.Parse(query["page"] ?? "1");
+                var since = query["since"] is { } text ? DateTimeOffset.Parse(text, System.Globalization.CultureInfo.InvariantCulture) : DateTimeOffset.MinValue;
+                return Json(200, new JsonArray([.. Issues.AsEnumerable().Reverse().Where(issue => !HideIssues && (int)issue["repository_id"]! == (int)repository["id"]! && (DateTimeOffset)issue["updated_at"]! >= since).Skip((page - 1) * 100).Take(100).Select(issue => issue.DeepClone())]));
+            case ("GET", "/labels"):
+                return Json(200, Labels.DeepClone());
             case ("POST", "/issues"):
                 return Json(201, AddIssue((string)request.Json["body"]!, repository: name).DeepClone());
             default:
                 return Reply(404, "Not Found");
         }
     }
+
+    private HttpResponseMessage HandleIssue(Request request, string name, string[] parts)
+    {
+        var issue = Issues.FirstOrDefault(issue => (string)issue["number"]!.ToString() == parts[0] && (int)issue["repository_id"]! == (int)Repositories[name]["id"]!);
+        if (issue is null)
+        {
+            return Reply(404, "Not Found");
+        }
+
+        var labels = (JsonArray)issue["labels"]!;
+        switch (request.Method, parts.ElementAtOrDefault(1))
+        {
+            case ("GET", null):
+                return Json(200, issue.DeepClone());
+            case ("PATCH", null):
+                foreach (var (field, value) in request.Json.AsObject())
+                {
+                    // Prawdziwy GitHub pomija powód, gdy stan się nie zmienia.
+                    if (field == "state_reason" && (string?)request.Json["state"] == (string?)issue["state"])
+                    {
+                        continue;
+                    }
+
+                    if (field != "state")
+                    {
+                        issue[field] = field == "type" && value is not null ? new JsonObject { ["name"] = (string)value! } : value?.DeepClone();
+                    }
+                }
+
+                issue["state"] = (string?)request.Json["state"] ?? (string)issue["state"]!;
+                issue["updated_at"] = Now;
+                return Json(200, issue.DeepClone());
+            case ("POST", "labels"):
+                foreach (var label in request.Json["labels"]!.AsArray())
+                {
+                    labels.Add(new JsonObject { ["name"] = (string)label! });
+                }
+
+                issue["updated_at"] = Now;
+                return Json(200, labels.DeepClone());
+            case ("DELETE", "labels"):
+                if (labels.FirstOrDefault(label => (string)label!["name"]! == parts[2]) is not { } removed)
+                {
+                    return Reply(404, "Label does not exist");
+                }
+
+                labels.Remove(removed);
+                issue["updated_at"] = Now;
+                return Json(200, labels.DeepClone());
+            case ("GET", "comments"):
+                return Json(200, Comments.GetValueOrDefault($"{name}#{parts[0]}")?.DeepClone() ?? new JsonArray());
+            case ("POST", "comments"):
+                var comment = Comment((string)request.Json["body"]!, "ja", Now);
+                (Comments.TryGetValue($"{name}#{parts[0]}", out var all) ? all : Comments[$"{name}#{parts[0]}"] = []).Add(comment);
+                issue["comments"] = (int)issue["comments"]! + 1;
+                issue["updated_at"] = Now;
+                return Json(201, comment.DeepClone());
+            default:
+                return Reply(404, "Not Found");
+        }
+    }
+
+    public static JsonObject Comment(string body, string author, DateTimeOffset at) => new()
+    {
+        ["body"] = body,
+        ["user"] = new JsonObject { ["login"] = author },
+        ["created_at"] = at,
+    };
+
+    /// <summary>Zgłoszenie z podanymi etykietami, takie jak na liście z GitHuba.</summary>
+    public JsonObject Add(string title, string? body = "Opis", string[]? labels = null, string? type = null, string author = "jan", string repository = "ktos/repo")
+    {
+        var issue = AddIssue(body, repository: repository);
+        issue["title"] = title;
+        issue["labels"] = new JsonArray([.. (labels ?? []).Select(label => new JsonObject { ["name"] = label })]);
+        issue["type"] = type is null ? null : new JsonObject { ["name"] = type };
+        issue["user"] = new JsonObject { ["login"] = author };
+        return issue;
+    }
+
+    public static string[] LabelsOf(JsonObject issue) => [.. ((JsonArray)issue["labels"]!).Select(label => (string)label!["name"]!)];
 
     public JsonObject AddIssue(string? body, string state = "open", string repository = "ktos/repo")
     {
@@ -182,6 +295,12 @@ internal sealed class FakeGitHub : HttpMessageHandler
             ["repository_id"] = (int)Repositories[repository]["id"]!,
             ["body"] = body,
             ["state"] = state,
+            ["title"] = "Zgłoszenie",
+            ["labels"] = new JsonArray(),
+            ["user"] = new JsonObject { ["login"] = "jan" },
+            ["comments"] = 0,
+            ["created_at"] = Now,
+            ["updated_at"] = Now,
         };
         Issues.Add(issue);
         return issue;

@@ -1,5 +1,6 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace FixSpark.Core;
 
@@ -19,6 +20,13 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
     {
         WriteIndented = true,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    private static readonly JsonSerializerOptions PartJson = new(Json)
+    {
+        RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true,
+        Converters = { new JsonStringEnumConverter() },
     };
 
     private readonly string _path = Path.Combine(folder, "ustawienia.json");
@@ -73,7 +81,10 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
                 : [.. file.AiModels.OfType<ModelEntry>().Select(m => new AiModel(m.Name ?? "", m.Thinking ?? "", Clean(m.BugSkills), Clean(m.IdeaSkills)))],
             file.BugPrompt,
             file.IdeaPrompt,
-            file.LastProgramId);
+            file.LastProgramId,
+            Part<IssueFilter>(file.Filter)?.Cleaned(),
+            file.LastAiModel,
+            Part<List<AiChoice>>(file.AiChoices)?.Where(choice => choice is not null).ToList());
     }
 
     /// <summary>Zapisuje ustawienia. Gdy zapis się nie uda, zostaje poprzedni plik.</summary>
@@ -93,6 +104,9 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
             BugPrompt = config.BugPrompt,
             IdeaPrompt = config.IdeaPrompt,
             LastProgramId = config.LastProgramId,
+            Filter = config.Filter is null ? null : JsonSerializer.SerializeToElement(config.Filter, PartJson),
+            LastAiModel = config.LastAiModel,
+            AiChoices = config.AiChoices is null ? null : JsonSerializer.SerializeToElement(config.AiChoices, PartJson),
         };
         var text = JsonSerializer.Serialize(file, Json);
         Directory.CreateDirectory(folder);
@@ -165,6 +179,20 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
         return token;
     }
 
+    /// <summary>Zapamiętane wybory są mniej ważne niż reszta: gdy nie da się ich odczytać, ustawienia i tak są dobre.</summary>
+    private static T? Part<T>(JsonElement? json)
+        where T : class
+    {
+        try
+        {
+            return json?.Deserialize<T>(PartJson);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     private static IReadOnlyList<string> Clean(List<string?>? values) => [.. (values ?? []).OfType<string>()];
 
     // Postać w pliku: każde pole może nie istnieć, bo plik mógł powstać w innej wersji programu.
@@ -176,6 +204,9 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
         public string? BugPrompt { get; set; }
         public string? IdeaPrompt { get; set; }
         public string? LastProgramId { get; set; }
+        public JsonElement? Filter { get; set; }
+        public string? LastAiModel { get; set; }
+        public JsonElement? AiChoices { get; set; }
     }
 
     private sealed class ProgramEntry

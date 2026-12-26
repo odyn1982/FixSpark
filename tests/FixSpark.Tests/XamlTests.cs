@@ -23,7 +23,7 @@ public sealed partial class XamlTests
 
     [Fact]
     public void All_windows_are_checked() =>
-        Assert.Superset(new HashSet<string> { "MessageWindow", "PreviewWindow", "ReportWindow", "SettingsWindow" }, WindowNames().ToHashSet());
+        Assert.Superset(new HashSet<string> { "AiPromptWindow", "MainWindow", "MessageWindow", "PreviewWindow", "ReportWindow", "SettingsWindow" }, WindowNames().ToHashSet());
 
     [Theory]
     [MemberData(nameof(Windows))]
@@ -40,6 +40,7 @@ public sealed partial class XamlTests
     [InlineData("""<ItemsControl ItemsSource="{Binding Attachments}"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>""", "Name")]
     [InlineData("""<Button Command="{Binding DataContext.RemovCommand, RelativeSource={RelativeSource AncestorType=Window}}" />""", "RemovCommand")]
     [InlineData("""<TextBlock><TextBlock.Style><Style><Style.Triggers><DataTrigger Binding="{Binding IsEror}" /></Style.Triggers></Style></TextBlock.Style></TextBlock>""", "IsEror")]
+    [InlineData("""<Style xmlns:d="http://schemas.microsoft.com/expression/blend/2008" d:DataContext="{d:DesignInstance core:FilterChoice}"><Setter Property="Header" Value="{Binding Titel}" /></Style>""", "Titel")]
     [InlineData("""<ComboBox ItemsSource="{Binding Programs}" DisplayMemberPath="Nme" />""", "Nme")]
     [InlineData("""<TextBlock Text="{Binding Text, ElementName=Brak}" />""", "Brak")]
     [InlineData("""<Button Click="{Binding Title}" Content="{Binding Title" />""", "{Binding Title")]
@@ -81,7 +82,7 @@ public sealed partial class XamlTests
         foreach (Match used in Regex.Matches(code, @"\b(\w+(?:Box|Button|Scroll|Text))\."))
         {
             var field = used.Groups[1].Value;
-            Assert.True(char.IsLower(field[0]) || field is "MessageBox" or "PasswordBox" || Named(root).ContainsKey(field), $"{name}: brak elementu {field}");
+            Assert.True(char.IsLower(field[0]) || field is "MessageBox" or "PasswordBox" or "MouseButton" || Named(root).ContainsKey(field), $"{name}: brak elementu {field}");
         }
     }
 
@@ -116,7 +117,7 @@ public sealed partial class XamlTests
             targets.Add(target);
         }
 
-        foreach (var field in root.Descendants().Where(e => e.Name.LocalName is "TextBox" or "ComboBox" or "PasswordBox" or "ListBox"))
+        foreach (var field in root.Descendants().Where(e => e.Name.LocalName is "TextBox" or "ComboBox" or "PasswordBox" or "ListBox" or "RichTextBox" or "IssueListView"))
         {
             Assert.True(
                 targets.Contains((string?)field.Attribute(X + "Name") ?? "") || field.Attribute("AutomationProperties.Name") is not null,
@@ -240,6 +241,48 @@ public sealed partial class XamlTests
         Assert.Contains("PreviewMouseWheel +=", File.ReadAllText(Folder("WheelForwarding.cs")));
     }
 
+    /// <summary>Kilka tysięcy wierszy bez tego otwierałoby się kilkanaście sekund.</summary>
+    [Fact]
+    public void Issue_list_makes_only_the_visible_rows()
+    {
+        var list = Assert.Single(Load("MainWindow").Descendants(), e => e.Name.LocalName == "IssueListView");
+        Assert.Equal("True", (string?)list.Attribute("VirtualizingPanel.IsVirtualizing"));
+        Assert.Equal("Recycling", (string?)list.Attribute("VirtualizingPanel.VirtualizationMode"));
+        Assert.Equal("True", (string?)list.Attribute("ScrollViewer.CanContentScroll"));
+
+        // W przewijanym albo rosnącym miejscu lista miałaby pełną wysokość i zrobiłaby wszystkie wiersze.
+        Assert.DoesNotContain(list.Ancestors(), e => e.Name.LocalName is "ScrollViewer" or "StackPanel");
+        Assert.DoesNotContain(list.Descendants(), e => e.Name.LocalName == "ListView.ItemsPanel" || e.Name.LocalName == "GroupStyle");
+    }
+
+    [Fact]
+    public void Every_bar_action_is_in_the_right_click_menu()
+    {
+        var names = Named(Load("MainWindow"));
+        var (bar, menu) = (Actions(names["ActionBar"]), Actions(names["RowMenu"]));
+        Assert.True(bar.Count >= 9);
+        Assert.Empty(bar.Except(menu));
+        Assert.Contains("{Binding RowLinks}", menu);
+
+        static HashSet<string> Actions(XElement root) =>
+            [.. root.Descendants().Where(e => e.Name.LocalName is "Button" or "MenuItem").Select(e => (string?)e.Attribute("Command") ?? (string?)e.Attribute("ItemsSource")).OfType<string>()];
+    }
+
+    [Theory]
+    [InlineData("F5", null, "{Binding RefreshCommand}")]
+    [InlineData("F5", "Ctrl", "{Binding RefreshAllCommand}")]
+    [InlineData("N", "Ctrl", "{Binding NewReportCommand}")]
+    [InlineData("Return", null, "{Binding OpenCommand}")]
+    public void Main_window_works_from_the_keyboard(string key, string? modifiers, string command)
+    {
+        var binding = Assert.Single(
+            Load("MainWindow").Descendants(Ui + "KeyBinding"), e => (string?)e.Attribute("Key") == key && (string?)e.Attribute("Modifiers") == modifiers);
+        Assert.Equal(command, (string?)binding.Attribute("Command"));
+
+        // Enter tylko na liście, bo w polu odpowiedzi to nowy wiersz.
+        Assert.Equal(key == "Return" ? "IssueListView" : "Window", binding.Parent!.Parent!.Name.LocalName);
+    }
+
     [Fact]
     public void Address_that_did_not_open_can_be_copied()
     {
@@ -263,7 +306,7 @@ public sealed partial class XamlTests
     private static XElement Load(string name) => XDocument.Load(Folder(name + ".xaml")).Root!;
 
     private static Dictionary<string, XElement> Named(XElement root) =>
-        root.DescendantsAndSelf().Where(e => e.Attribute(X + "Name") is not null).ToDictionary(e => (string)e.Attribute(X + "Name")!);
+        root.DescendantsAndSelf().Where(e => e.Attribute(X + "Name") is not null && !e.Ancestors(Ui + "ControlTemplate").Any()).ToDictionary(e => (string)e.Attribute(X + "Name")!);
 
     /// <summary>Typ danych okna z „d:DataContext”; okno bez danych nie ma wiązań.</summary>
     private static Type? ViewModel(XElement window) =>
@@ -284,6 +327,12 @@ public sealed partial class XamlTests
             if ((string?)element.Attribute("DataContext") is { } changed && !changed.StartsWith("{d:", StringComparison.Ordinal))
             {
                 context = Check(element, "DataContext", changed, context);
+            }
+
+            // Wspólny styl nie wie, przy jakich danych zostanie użyty, więc mówi to sam.
+            if (element.Name == Ui + "Style" && element.Attribute(Design + "DataContext") is { } design)
+            {
+                context = CoreType(DesignType().Match(design.Value).Groups[1].Value);
             }
 
             // Szablon pozycji widzi jedną pozycję listy, a szablon z DataType swój typ.

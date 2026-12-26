@@ -27,4 +27,34 @@ public static class Thumbnails
             return null;
         }
     }
+
+    /// <summary>Zdjęcie do szczegółów zgłoszenia. Większe jest zmniejszane już przy odczycie, żeby nie zajęło pamięci.</summary>
+    /// <returns>Null, gdy Windows nie umie pokazać tego obrazu.</returns>
+    public static object? Picture(byte[] content)
+    {
+        const int maxWidth = 1600;
+        try
+        {
+            using var probe = new MemoryStream(content, writable: false);
+            var isWide = BitmapFrame.Create(probe, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).PixelWidth > maxWidth;
+            using var stream = new MemoryStream(content, writable: false);
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+            if (isWide)
+            {
+                image.DecodePixelWidth = maxWidth;
+            }
+
+            image.StreamSource = stream;
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
 }
