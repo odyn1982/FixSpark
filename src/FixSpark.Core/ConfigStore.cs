@@ -1,0 +1,163 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+
+namespace FixSpark.Core;
+
+/// <summary>Szyfruje tokeny tak, żeby odczytało je tylko to samo konto Windows na tym samym komputerze.</summary>
+public interface ISecretBox
+{
+    string Protect(string text);
+
+    /// <summary>Zwraca null, gdy tekstu nie da się odszyfrować (np. inny komputer). Nie zgłasza wyjątku.</summary>
+    string? Unprotect(string text);
+}
+
+/// <summary>Ustawienia w pliku „ustawienia.json”. Tokeny są w nim zaszyfrowane.</summary>
+public sealed class ConfigStore(string folder, ISecretBox secrets)
+{
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    private readonly string _path = Path.Combine(folder, "ustawienia.json");
+
+    /// <summary>Komunikat dla osoby po ostatnim <see cref="Load"/>; null, gdy wszystko w porządku.</summary>
+    public string? Problem { get; private set; }
+
+    /// <summary>
+    /// Czyta ustawienia. Uszkodzony plik zostaje odłożony pod inną nazwą, a <see cref="Problem"/> mówi, pod jaką.
+    /// Gdy pliku nie da się otworzyć (np. jest zajęty), zgłasza wyjątek, żeby puste ustawienia nie zastąpiły dobrych.
+    /// </summary>
+    public AppConfig Load()
+    {
+        Problem = null;
+        if (!File.Exists(_path))
+        {
+            return AppConfig.Default;
+        }
+
+        ConfigFile? file;
+        try
+        {
+            file = JsonSerializer.Deserialize<ConfigFile>(File.ReadAllText(_path), Json);
+        }
+        catch (JsonException)
+        {
+            file = null;
+        }
+
+        if (file is null)
+        {
+            var aside = $"ustawienia-uszkodzone-{SafeFile.Stamp()}.json";
+            File.Move(_path, Path.Combine(folder, aside));
+            Problem = $"Plik ustawień był uszkodzony. FixSpark zaczyna od nowa, a stary plik został w tym samym folderze jako „{aside}”.";
+            return AppConfig.Default;
+        }
+
+        return new AppConfig(
+            file.Person ?? AppConfig.Default.Person,
+            [.. (file.Programs ?? []).OfType<ProgramEntry>().Select(Read)],
+            file.AiModels is null
+                ? AppConfig.DefaultAiModels
+                : [.. file.AiModels.OfType<ModelEntry>().Select(m => new AiModel(m.Name ?? "", m.Thinking ?? "", Clean(m.BugSkills), Clean(m.IdeaSkills)))],
+            file.BugPrompt,
+            file.IdeaPrompt,
+            file.LastProgramId);
+    }
+
+    /// <summary>Zapisuje ustawienia. Gdy zapis się nie uda, zostaje poprzedni plik.</summary>
+    public void Save(AppConfig config)
+    {
+        var file = new ConfigFile
+        {
+            Person = config.Person,
+            Programs = [.. config.Programs.Select(Write)],
+            AiModels = [.. config.AiModels.Select(m => new ModelEntry
+            {
+                Name = m.Name,
+                Thinking = m.Thinking,
+                BugSkills = [.. m.BugSkills],
+                IdeaSkills = [.. m.IdeaSkills],
+            })],
+            BugPrompt = config.BugPrompt,
+            IdeaPrompt = config.IdeaPrompt,
+            LastProgramId = config.LastProgramId,
+        };
+        var text = JsonSerializer.Serialize(file, Json);
+        Directory.CreateDirectory(folder);
+        SafeFile.WriteText(_path, text);
+    }
+
+    private ProgramProfile Read(ProgramEntry entry) => new(
+        string.IsNullOrWhiteSpace(entry.Id) ? Guid.NewGuid().ToString("N") : entry.Id,
+        entry.Name ?? "",
+        entry.IssuesRepository ?? "",
+        Unprotect(entry.IssuesTokenProtected),
+        Clean(entry.Areas),
+        Clean(entry.Services),
+        entry.SeparateFiles,
+        entry.FilesRepository,
+        Unprotect(entry.FilesTokenProtected),
+        entry.ProgramFile,
+        entry.LogFile,
+        entry.AiRules);
+
+    private ProgramEntry Write(ProgramProfile program) => new()
+    {
+        Id = program.Id,
+        Name = program.Name,
+        IssuesRepository = program.IssuesRepository,
+        IssuesTokenProtected = Protect(program.IssuesToken),
+        Areas = [.. program.Areas],
+        Services = [.. program.Services],
+        SeparateFiles = program.SeparateFiles,
+        FilesRepository = program.FilesRepository,
+        FilesTokenProtected = Protect(program.FilesToken),
+        ProgramFile = program.ProgramFile,
+        LogFile = program.LogFile,
+        AiRules = program.AiRules,
+    };
+
+    private string? Protect(string? token) => string.IsNullOrWhiteSpace(token) ? null : secrets.Protect(token);
+
+    private string? Unprotect(string? text) => string.IsNullOrWhiteSpace(text) ? null : secrets.Unprotect(text);
+
+    private static IReadOnlyList<string> Clean(List<string?>? values) => [.. (values ?? []).OfType<string>()];
+
+    // Postać w pliku: każde pole może nie istnieć, bo plik mógł powstać w innej wersji programu.
+    private sealed class ConfigFile
+    {
+        public string? Person { get; set; }
+        public List<ProgramEntry?>? Programs { get; set; }
+        public List<ModelEntry?>? AiModels { get; set; }
+        public string? BugPrompt { get; set; }
+        public string? IdeaPrompt { get; set; }
+        public string? LastProgramId { get; set; }
+    }
+
+    private sealed class ProgramEntry
+    {
+        public string? Id { get; set; }
+        public string? Name { get; set; }
+        public string? IssuesRepository { get; set; }
+        public string? IssuesTokenProtected { get; set; }
+        public List<string?>? Areas { get; set; }
+        public List<string?>? Services { get; set; }
+        public bool SeparateFiles { get; set; }
+        public string? FilesRepository { get; set; }
+        public string? FilesTokenProtected { get; set; }
+        public string? ProgramFile { get; set; }
+        public string? LogFile { get; set; }
+        public string? AiRules { get; set; }
+    }
+
+    private sealed class ModelEntry
+    {
+        public string? Name { get; set; }
+        public string? Thinking { get; set; }
+        public List<string?>? BugSkills { get; set; }
+        public List<string?>? IdeaSkills { get; set; }
+    }
+}
