@@ -276,7 +276,7 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
         // Zgłoszenie takie, jakie wolno wysłać do repozytorium z tą widocznością.
         Report Allowed(RepositoryInfo current)
         {
-            var part = PublicParts.Of(current.IsPublic, files != issues ? filesInfo.IsPublic : !program.SeparateFiles && current.IsPublic);
+            var part = PublicParts.Of(current.IsPublic, files != issues ? filesInfo.IsPublic : (hasFiles || !program.SeparateFiles) && current.IsPublic);
             if (part == PublicPart.None)
             {
                 return report;
@@ -291,7 +291,7 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
                     Public = part,
 
                     // Pliki wysłała już wcześniejsza próba, więc ta nie pyta o ich repozytorium.
-                    Unknown = program.SeparateFiles && files == issues ? PublicPart.Files : PublicPart.None,
+                    Unknown = program.SeparateFiles && !hasFiles ? PublicPart.Files : PublicPart.None,
                 };
             }
 

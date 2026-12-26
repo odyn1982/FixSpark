@@ -673,6 +673,23 @@ public sealed class ReportSenderTests : IDisposable
         Assert.Equal(1, (await Send()).Number);
     }
 
+    /// <summary>„Osobne” repozytorium na pliki to to samo repozytorium z tym samym tokenem. Pytanie ma mówić też o plikach.</summary>
+    [Theory]
+    [InlineData(true, PublicPart.All, PublicPart.None)]
+    [InlineData(false, PublicPart.Issues, PublicPart.Files)]
+    public async Task Consent_question_covers_files_going_to_the_same_repository(bool hasFile, PublicPart isPublic, PublicPart unknown)
+    {
+        var program = Sample.Profile();
+        _config = _config with { Programs = [program with { FilesRepository = program.IssuesRepository, FilesToken = program.IssuesToken }] };
+        _gitHub.Repositories["ktos/repo"]["private"] = false;
+        await Add(files: hasFile ? [Sample.File("a.txt", "a")] : []);
+
+        var result = await Send();
+
+        Assert.Equal((isPublic, unknown), (result.Public, result.Unknown));
+        Assert.Empty(_gitHub.Writes);
+    }
+
     public static TheoryData<int, string, string, double> Limits => new()
     {
         { 429, "Retry-After", "120", 120 },

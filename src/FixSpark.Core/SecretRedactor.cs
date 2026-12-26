@@ -122,7 +122,7 @@ public static partial class SecretRedactor
 
     // „hasło użytkownika: X”, „hasło do programu to X”. Tylko 6 znaków lub więcej z literą i cyfrą, bo inaczej to zwykłe zdanie o haśle.
     [GeneratedRegex(
-        @"(?<!\w)(?<name>(?:hasło|haslo)(?:[ \t]+(?:użytkownika|uzytkownika|konta|klienta|admina|administratora|tymczasowe|startowe|nowe|stare|główne|do[ \t]+[\w.@-]{1,40}(?:[ \t]+(?!to[ \t])[\w.@-]{1,40})?)){0,2}(?:[ \t]*[:=][ \t]*|[ \t]+to[ \t]*:?[ \t]+))(?!\w+://)(?=[^\s\d]{0,60}\d)(?=[^\s\p{L}]{0,60}\p{L})[^\s,;]{6,}",
+        @"(?<!\w)(?<name>(?:hasło|haslo)(?:[ \t]+(?:użytkownika|uzytkownika|konta|klienta|admina|administratora|tymczasowe|startowe|nowe|stare|główne|do[ \t]+[\w.@-]{1,40}(?:[ \t]+(?!to[ \t])[\w.@-]{1,40})?)){0,2}(?:[ \t]*[:=][ \t]*|[ \t]+to(?:[ \t]*:)?[ \t]+))(?!\w+://)(?=[^\s\d]{0,60}\d)(?=[^\s\p{L}]{0,60}\p{L})[^\s,;]{6,}",
         Options)]
     private static partial Regex PasswordInSentence();
 

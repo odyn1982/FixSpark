@@ -257,6 +257,7 @@ public sealed class SecretRedactorTests
     [InlineData("hasło do a ")]
     [InlineData("hasło nowe konta: ")]
     [InlineData("a", "hasło: ")]
+    [InlineData(" ", "hasło to")]
     [InlineData("-hasło ")]
     [InlineData("-hasło A")]
     [InlineData("klucz = a ")]
