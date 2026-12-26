@@ -1,12 +1,12 @@
 namespace FixSpark.Core;
 
 /// <summary>
-/// Domyślne polecenia dla AI. Nazwy w {nawiasach} są podstawiane przy kopiowaniu,
+/// Domyślne prompty AI. Nazwy w {nawiasach} są podstawiane przy kopiowaniu,
 /// a wiersz, dla którego nie ma danych, znika w całości.
 /// </summary>
 public static class DefaultPrompts
 {
-    /// <summary>Polecenie przy błędzie.</summary>
+    /// <summary>Prompt przy błędzie.</summary>
     public const string Bug =
         """
         # Zadanie
@@ -58,7 +58,7 @@ public static class DefaultPrompts
         </zgloszenie-{znacznik}>
         """;
 
-    /// <summary>Polecenie przy pomyśle, z burzą mózgów na początku.</summary>
+    /// <summary>Prompt przy pomyśle, z burzą mózgów na początku.</summary>
     public const string Idea =
         """
         # Zadanie
@@ -110,7 +110,7 @@ public static class DefaultPrompts
         </zgloszenie-{znacznik}>
         """;
 
-    /// <summary>Polecenie przy pomyśle, który jest już dokładnie opisany: bez burzy mózgów, nadal z czekaniem na zgodę.</summary>
+    /// <summary>Prompt przy pomyśle, który jest już dokładnie opisany: bez burzy mózgów, nadal z czekaniem na zgodę.</summary>
     public const string IdeaWithoutBrainstorm =
         """
         # Zadanie

@@ -27,7 +27,7 @@ public interface IDialogs
     /// <summary>Otwiera okno nowego zgłoszenia albo pokazuje już otwarte.</summary>
     void ShowReport();
 
-    /// <summary>Okno „Polecenie dla AI”; wraca po zamknięciu.</summary>
+    /// <summary>Okno „Prompt AI”; wraca po zamknięciu.</summary>
     void ShowAiPrompt(AiPromptViewModel prompt);
 
     /// <summary>Otwiera stronę w przeglądarce.</summary>

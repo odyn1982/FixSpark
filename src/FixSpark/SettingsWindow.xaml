@@ -157,7 +157,7 @@
 
               <Label Content="Zasady pro_gramu dla AI (nieobowiązkowe)" Target="{Binding ElementName=RulesBox}" />
               <TextBox x:Name="RulesBox" MinHeight="72" MaxHeight="240" Style="{StaticResource LinesBox}" Text="{Binding AiRules, UpdateSourceTrigger=PropertyChanged}" />
-              <TextBlock Margin="0,4,0,0" Style="{StaticResource Hint}" Text="FixSpark dopisuje je do każdego polecenia, na przykład „Baza tylko do odczytu”." />
+              <TextBlock Margin="0,4,0,0" Style="{StaticResource Hint}" Text="FixSpark dopisuje je do każdego promptu AI, na przykład „Baza tylko do odczytu”." />
             </StackPanel>
           </ScrollViewer>
         </Grid>
@@ -204,7 +204,7 @@
         </Grid>
       </TabItem>
 
-      <TabItem Header="Po_lecenia dla AI">
+      <TabItem Header="Prompt_y AI">
         <Grid Margin="20,16">
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -213,15 +213,15 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" MinHeight="70" />
           </Grid.RowDefinitions>
-          <TextBlock Style="{StaticResource Hint}" Text="Te teksty kopiuje „Kopiuj polecenie dla AI”. W miejsca w nawiasach klamrowych FixSpark wstawia dane zgłoszenia, więc zostaw te nawiasy." />
+          <TextBlock Style="{StaticResource Hint}" Text="Z tych tekstów „Generuj prompt AI” składa prompt. W miejsca w nawiasach klamrowych FixSpark wstawia dane zgłoszenia, więc zostaw te nawiasy." />
           <DockPanel Grid.Row="1" Margin="0,12,0,6">
-            <Button DockPanel.Dock="Right" Content="Przywróć domyślne" AutomationProperties.Name="Przywróć domyślne polecenie przy błędzie" Command="{Binding RestoreBugPromptCommand}" />
-            <Label Margin="0" VerticalAlignment="Bottom" Content="Polecenie przy _błędzie" Target="{Binding ElementName=BugPromptBox}" />
+            <Button DockPanel.Dock="Right" Content="Przywróć domyślny" AutomationProperties.Name="Przywróć domyślny prompt przy błędzie" Command="{Binding RestoreBugPromptCommand}" />
+            <Label Margin="0" VerticalAlignment="Bottom" Content="Prompt przy _błędzie" Target="{Binding ElementName=BugPromptBox}" />
           </DockPanel>
           <TextBox x:Name="BugPromptBox" Grid.Row="2" Style="{StaticResource LinesBox}" Text="{Binding BugPrompt, UpdateSourceTrigger=PropertyChanged}" />
           <DockPanel Grid.Row="3" Margin="0,12,0,6">
-            <Button DockPanel.Dock="Right" Content="Przywróć domyślne" AutomationProperties.Name="Przywróć domyślne polecenie przy pomyśle" Command="{Binding RestoreIdeaPromptCommand}" />
-            <Label Margin="0" VerticalAlignment="Bottom" Content="Polecenie przy p_omyśle" Target="{Binding ElementName=IdeaPromptBox}" />
+            <Button DockPanel.Dock="Right" Content="Przywróć domyślny" AutomationProperties.Name="Przywróć domyślny prompt przy pomyśle" Command="{Binding RestoreIdeaPromptCommand}" />
+            <Label Margin="0" VerticalAlignment="Bottom" Content="Prompt przy p_omyśle" Target="{Binding ElementName=IdeaPromptBox}" />
           </DockPanel>
           <TextBox x:Name="IdeaPromptBox" Grid.Row="4" Margin="0,0,0,2" Style="{StaticResource LinesBox}" Text="{Binding IdeaPrompt, UpdateSourceTrigger=PropertyChanged}" />
         </Grid>

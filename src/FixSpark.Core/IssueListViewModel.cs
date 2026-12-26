@@ -237,7 +237,7 @@ public sealed partial class IssueListViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(PromptCommand))]
     public partial bool IsChanging { get; private set; }
 
-    /// <summary>Trwa zbieranie odpowiedzi do polecenia dla AI.</summary>
+    /// <summary>Trwa zbieranie odpowiedzi do promptu AI.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanChange), nameof(CanStop))]
     private partial bool IsPreparing { get; set; }
@@ -324,7 +324,7 @@ public sealed partial class IssueListViewModel : ObservableObject
     {
         if (!_isShowing && !rows.ToHashSet().SetEquals(SelectedRows))
         {
-            // W kolejności z listy, a nie klikania: w niej idą zmiany i zgłoszenia w poleceniu dla AI.
+            // W kolejności z listy, a nie klikania: w niej idą zmiany i zgłoszenia w prompcie AI.
             var chosen = rows.ToHashSet();
             SetSelection([.. Rows.Where(chosen.Contains)]);
             ShowDetails();
@@ -1181,14 +1181,14 @@ public sealed partial class IssueListViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(IsOneSelected))]
     private void Reply() => Details?.StartReply();
 
-    /// <summary>Otwiera okno „Polecenie dla AI” dla zaznaczonych zgłoszeń jednego programu.</summary>
+    /// <summary>Otwiera okno „Prompt AI” dla zaznaczonych zgłoszeń jednego programu.</summary>
     [RelayCommand(CanExecute = nameof(CanChange))]
     private async Task PromptAsync()
     {
         var issues = SelectedRows.Select(row => row.Issue).ToList();
         if (issues.Exists(issue => issue.ProgramId != issues[0].ProgramId || !IssueItem.IsSame(issue.Repository, issues[0].Repository)))
         {
-            Say("Polecenie dla AI może dotyczyć tylko jednego programu naraz. Zaznacz zgłoszenia jednego programu.", isError: true);
+            Say("Prompt AI może dotyczyć tylko jednego programu naraz. Zaznacz zgłoszenia jednego programu.", isError: true);
             return;
         }
 
@@ -1206,7 +1206,7 @@ public sealed partial class IssueListViewModel : ObservableObject
         }
         catch (OperationCanceledException)
         {
-            Say("Przerwane. Polecenie nie jest złożone.");
+            Say("Przerwane. Prompt nie jest złożony.");
             return;
         }
         finally
@@ -1245,17 +1245,17 @@ public sealed partial class IssueListViewModel : ObservableObject
             ready.Add((issue, comments));
         }
 
-        Say("Składam polecenie…");
+        Say("Składam prompt…");
         var prepared = await Task.Run(() => AiPrompt.Prepare(program, ready, cancellationToken), cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         var note = missing.Count == 0 ? null
-            : $"W poleceniu nie ma odpowiedzi do {string.Join(", ", missing.Select(number => $"#{number}"))}, bo nie udało się ich pobrać. {reason}";
+            : $"W prompcie nie ma odpowiedzi do {string.Join(", ", missing.Select(number => $"#{number}"))}, bo nie udało się ich pobrać. {reason}";
         return new AiPromptViewModel(_settings, prepared, _clipboardText, _dialogs, note, _time);
     }
 
     // ---- Zmiany na GitHubie ----
 
-    /// <summary>Kończy zmianę kilku zgłoszeń po tym, które jest w trakcie, albo składanie polecenia dla AI.</summary>
+    /// <summary>Kończy zmianę kilku zgłoszeń po tym, które jest w trakcie, albo składanie promptu AI.</summary>
     [RelayCommand]
     private void Stop()
     {

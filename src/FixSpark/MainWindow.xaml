@@ -168,7 +168,7 @@
               <MenuItem Style="{StaticResource BarItem}" Header="{Binding LabelMenu.Header}" HeaderStringFormat="{}{0} ▾" ItemsSource="{Binding LabelMenu.Choices}" ItemContainerStyle="{StaticResource ActionChoice}" IsEnabled="{Binding CanChange}" />
           </Menu>
           <Button Margin="0,3,8,3" Content="_Dodaj odpowiedź…" Command="{Binding ReplyCommand}" Click="OnReply" />
-          <Button Margin="0,3,8,3" Content="_Kopiuj polecenie dla AI…" Command="{Binding PromptCommand}" />
+          <Button Margin="0,3,8,3" Content="Gene_ruj prompt AI…" Command="{Binding PromptCommand}" />
           <Button Margin="0,3" Content="Otwórz na _GitHubie" ToolTip="Enter albo dwa kliknięcia" Command="{Binding OpenCommand}" />
         </WrapPanel>
       </StackPanel>
@@ -297,7 +297,7 @@
           <local:IssueListView.ContextMenu>
             <ContextMenu x:Name="RowMenu">
               <MenuItem Header="Otwórz na GitHubie" InputGestureText="Enter" Command="{Binding OpenCommand}" />
-              <MenuItem Header="Kopiuj polecenie dla AI…" Command="{Binding PromptCommand}" />
+              <MenuItem Header="Generuj prompt AI…" Command="{Binding PromptCommand}" />
               <MenuItem Header="Dodaj odpowiedź…" Command="{Binding ReplyCommand}" Click="OnReply" />
               <Separator />
                 <MenuItem Header="{Binding StatusMenu.Header}" ItemsSource="{Binding StatusMenu.Choices}" ItemContainerStyle="{StaticResource ActionChoice}" IsEnabled="{Binding CanChange}" />

@@ -4,7 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace FixSpark.Core;
 
-/// <summary>Skill do zaznaczenia w oknie „Polecenie dla AI”.</summary>
+/// <summary>Skill do zaznaczenia w oknie „Prompt AI”.</summary>
 public sealed partial class SkillChoice(string name, bool isChecked, Action changed) : ObservableObject
 {
     public string Name { get; } = name;
@@ -18,12 +18,12 @@ public sealed partial class SkillChoice(string name, bool isChecked, Action chan
     partial void OnIsCheckedChanged(bool value) => changed();
 }
 
-/// <summary>Okno „Polecenie dla AI”. Kopiuje tekst do schowka i niczego nie zmienia na GitHubie.</summary>
+/// <summary>Okno „Prompt AI”. Kopiuje tekst do schowka i niczego nie zmienia na GitHubie.</summary>
 public sealed partial class AiPromptViewModel : ObservableObject
 {
     private const string BrainstormSkill = "brainstorming";
 
-    // Przy wielu zgłoszeniach polecenie ma miliony znaków, więc przy pisaniu składa się dopiero po chwili bez klawiszy.
+    // Przy wielu zgłoszeniach prompt ma miliony znaków, więc przy pisaniu składa się dopiero po chwili bez klawiszy.
     private static readonly TimeSpan TypingDelay = TimeSpan.FromMilliseconds(300);
 
     private readonly AppSettings _settings;
@@ -56,8 +56,8 @@ public sealed partial class AiPromptViewModel : ObservableObject
     }
 
     public string Heading => Issues.Count == 1
-        ? $"Polecenie dla AI – zgłoszenie #{Issues[0].Issue.Number}"
-        : $"Polecenie dla AI – zgłoszenia {string.Join(", ", Issues.Select(issue => $"#{issue.Issue.Number}"))}";
+        ? $"Prompt AI – zgłoszenie #{Issues[0].Issue.Number}"
+        : $"Prompt AI – zgłoszenia {string.Join(", ", Issues.Select(issue => $"#{issue.Issue.Number}"))}";
 
     /// <summary>Pomysł albo zadanie; tylko wtedy jest pole „Zacznij od burzy mózgów”.</summary>
     public bool IsIdea { get; }
@@ -222,7 +222,7 @@ public sealed partial class AiPromptViewModel : ObservableObject
         var warnings = new[]
         {
             _note,
-            unknown.Count == 0 ? null : $"FixSpark nie zna nazw: {string.Join(", ", unknown)}. Zostały w poleceniu bez zmian. Popraw szablon w Ustawieniach.",
+            unknown.Count == 0 ? null : $"FixSpark nie zna nazw: {string.Join(", ", unknown)}. Zostały w prompcie bez zmian. Popraw szablon w Ustawieniach.",
         };
         Warning = warnings.Any(text => text is not null) ? string.Join('\n', warnings.Where(text => text is not null)) : null;
     }
@@ -233,7 +233,7 @@ public sealed partial class AiPromptViewModel : ObservableObject
             "Zamknąć bez kopiowania?",
             "Podgląd ma ręczne poprawki, których nie ma w schowku. Po zamknięciu okna znikną.",
             "Zamknij bez kopiowania",
-            "Wróć do polecenia") == 0;
+            "Wróć do promptu") == 0;
 
     [RelayCommand]
     private void AddSkill()
@@ -285,7 +285,7 @@ public sealed partial class AiPromptViewModel : ObservableObject
         }
 
         _copied = Preview;
-        (IsError, Message) = (false, "Skopiowane. Wklej polecenie w programie AI.");
+        (IsError, Message) = (false, "Skopiowane. Wklej prompt w programie AI.");
         try
         {
             var (thinking, skills) = FromSettings();

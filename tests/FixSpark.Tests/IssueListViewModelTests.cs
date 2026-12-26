@@ -1015,7 +1015,7 @@ public sealed class IssueListViewModelTests
             best = started.Elapsed < best ? started.Elapsed : best;
         }
 
-        Console.WriteLine($"200 zgłoszeń, złożenie polecenia: {best.TotalMilliseconds:0} ms, {prompt.Preview.Length} znaków");
+        Console.WriteLine($"200 zgłoszeń, złożenie promptu: {best.TotalMilliseconds:0} ms, {prompt.Preview.Length} znaków");
         Assert.True(best < TimeSpan.FromMilliseconds(400), $"{best}");
     }
 

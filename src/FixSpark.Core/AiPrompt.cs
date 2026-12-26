@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace FixSpark.Core;
 
-/// <summary>Wybór osoby w oknie „Polecenie dla AI”.</summary>
+/// <summary>Wybór osoby w oknie „Prompt AI”.</summary>
 /// <param name="Brainstorm">Czy zacząć od burzy mózgów; dotyczy tylko pomysłu i wybiera szablon w <see cref="AiPrompt.Template"/>.</param>
 /// <param name="Extra">Dopisek osoby.</param>
 public sealed record AiPromptOptions(string? Model, string? Thinking, IReadOnlyList<string> Skills, bool Brainstorm, string? Extra);
@@ -24,7 +24,7 @@ public sealed class AiPromptIssues
 }
 
 /// <summary>
-/// Składa polecenie dla AI z szablonu i zgłoszeń. Treść zgłoszenia może napisać każdy, dlatego jest oddzielona
+/// Składa prompt AI z szablonu i zgłoszeń. Treść zgłoszenia może napisać każdy, dlatego jest oddzielona
 /// losowym znacznikiem, nie może go zamknąć, a nazwy w {nawiasach} wpisane w zgłoszeniu nie są podstawiane.
 /// </summary>
 public static partial class AiPrompt
@@ -81,7 +81,7 @@ public static partial class AiPrompt
         }
     }
 
-    /// <summary>Nazwy w {nawiasach}, których FixSpark nie zna. Zostają w poleceniu bez zmian.</summary>
+    /// <summary>Nazwy w {nawiasach}, których FixSpark nie zna. Zostają w prompcie bez zmian.</summary>
     public static IReadOnlyList<string> UnknownPlaceholders(string template) =>
         [.. Placeholder().Matches(template).Where(match => !Known.Contains(match.Groups["name"].Value)).Select(match => match.Value.Trim()).Distinct()];
 

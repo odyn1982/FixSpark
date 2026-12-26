@@ -5,7 +5,7 @@ namespace FixSpark.Core;
 /// <summary>Jeden program z listy: dokąd idą jego zgłoszenia i pliki oraz co można w nich wybrać.</summary>
 /// <param name="IssuesRepository">Repozytorium na zgłoszenia w postaci „właściciel/nazwa”.</param>
 /// <param name="SeparateFiles">Czy zdjęcia i pliki idą do osobnego repozytorium.</param>
-/// <param name="AiRules">Zasady programu dopisywane do każdego polecenia dla AI.</param>
+/// <param name="AiRules">Zasady programu dopisywane do każdego promptu AI.</param>
 public sealed partial record ProgramProfile(
     string Id,
     string Name,

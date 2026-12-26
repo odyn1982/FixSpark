@@ -70,9 +70,9 @@ Główne okno pokazuje zgłoszenia ze wszystkich programów, także te dodane wp
 - „Dodaj odpowiedź…” dopisuje komentarz na GitHubie, także ze zdjęciami. Niewysłana odpowiedź nie ma szkicu, więc FixSpark wstrzymuje wtedy zamykanie Windows.
 - Lista odświeża się co 5 minut. Bez internetu widać ostatnio pobraną.
 
-## Polecenie dla AI
+## Prompt AI
 
-Zaznacz zgłoszenie i naciśnij „Kopiuj polecenie dla AI…”. Wybierz model, stopień myślenia i skille, a potem „Kopiuj”. Gotowy tekst wklej w Claude, GPT albo innym modelu. FixSpark sam nie uruchamia modelu i niczego przy tym nie zmienia na GitHubie. Listę modeli i treść poleceń zmienisz w Ustawieniach.
+Zaznacz zgłoszenie i naciśnij „Generuj prompt AI…”. Wybierz model, stopień myślenia i skille, a potem „Kopiuj”. Gotowy tekst wklej w Claude, GPT albo innym modelu. FixSpark sam nie uruchamia modelu i niczego przy tym nie zmienia na GitHubie. Listę modeli i treść promptów zmienisz w Ustawieniach.
 
 ## Gdzie są dane
 

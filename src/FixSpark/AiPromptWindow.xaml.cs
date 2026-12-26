@@ -5,7 +5,7 @@ using FixSpark.Core;
 
 namespace FixSpark;
 
-/// <summary>Okno „Polecenie dla AI”.</summary>
+/// <summary>Okno „Prompt AI”.</summary>
 public partial class AiPromptWindow : Window
 {
     private readonly AiPromptViewModel _prompt;

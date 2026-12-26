@@ -361,7 +361,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     public partial bool HasWaitingData { get; internal set; }
 
-    /// <summary>Zakładka: 0 programy, 1 modele AI, 2 polecenia.</summary>
+    /// <summary>Zakładka: 0 programy, 1 modele AI, 2 prompty.</summary>
     [ObservableProperty]
     public partial int Tab { get; set; }
 
@@ -557,7 +557,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         CloseRequested?.Invoke();
 
-        // Pole tekstowe w Windows zmienia końce wierszy, a to nie jest zmiana polecenia.
+        // Pole tekstowe w Windows zmienia końce wierszy, a to nie jest zmiana promptu.
         static string? Prompt(string text, string standard)
         {
             text = text.ReplaceLineEndings("\n");

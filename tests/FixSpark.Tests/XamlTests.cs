@@ -375,6 +375,16 @@ public sealed partial class XamlTests
         Assert.Contains(Load("Theme").Elements(Ui + "Style"), style => (string?)style.Attribute("TargetType") == "GridSplitter");
     }
 
+    /// <summary>Ta sama rzecz ma wszędzie jedną nazwę: „prompt AI”.</summary>
+    [Fact]
+    public void Ai_prompt_has_one_name()
+    {
+        var files = Directory.GetFiles(Folder(".."), "*.*", SearchOption.AllDirectories)
+            .Where(path => Path.GetExtension(path) is ".cs" or ".xaml" && !Regex.IsMatch(path, @"[\\/](?:obj|bin)[\\/]")).Append(Folder("../../CZYTAJ.md"));
+        Assert.DoesNotContain(files, path => Regex.IsMatch(File.ReadAllText(path), @"polece\w+ (dla AI|przy (_?błędzie|p_?omyśle))|Kopiuj polecenie", RegexOptions.IgnoreCase));
+        Assert.Equal(2, Load("MainWindow").Descendants().Count(e => ((string?)e.Attribute("Content") ?? (string?)e.Attribute("Header"))?.Replace("_", "") == "Generuj prompt AI…"));
+    }
+
     [Fact]
     public void Every_bar_action_is_in_the_right_click_menu()
     {

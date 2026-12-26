@@ -1,10 +1,10 @@
 namespace FixSpark.Core;
 
 /// <summary>Wszystkie ustawienia FixSparka.</summary>
-/// <param name="BugPrompt">Własne polecenie dla AI przy błędzie; null = <see cref="DefaultPrompts.Bug"/>.</param>
-/// <param name="IdeaPrompt">Własne polecenie dla AI przy pomyśle; null = domyślne z <see cref="DefaultPrompts"/>.</param>
+/// <param name="BugPrompt">Własny prompt AI przy błędzie; null = <see cref="DefaultPrompts.Bug"/>.</param>
+/// <param name="IdeaPrompt">Własny prompt AI przy pomyśle; null = domyślne z <see cref="DefaultPrompts"/>.</param>
 /// <param name="Filter">Ostatni wybór na liście zgłoszeń.</param>
-/// <param name="LastAiModel">Model wybrany ostatnio w oknie „Polecenie dla AI”; null albo pusty = żaden.</param>
+/// <param name="LastAiModel">Model wybrany ostatnio w oknie „Prompt AI”; null albo pusty = żaden.</param>
 /// <param name="AiChoices">Ostatnie wybory w tym oknie, osobno dla modelu i rodzaju zgłoszenia.</param>
 /// <param name="AddComputer">Czy zgłoszenie ma nazwę komputera. W publicznym repozytorium nie ma jej nigdy.</param>
 /// <param name="DetailsShare">Jaką część wysokości listy i szczegółów razem zajmują w głównym oknie szczegóły.</param>
@@ -43,7 +43,7 @@ public sealed record AppConfig(
     public static AppConfig Default { get; } = new(Environment.UserName, [], DefaultAiModels, null, null, null);
 }
 
-/// <summary>Co osoba wybrała w oknie „Polecenie dla AI” dla tego modelu i rodzaju zgłoszenia.</summary>
+/// <summary>Co osoba wybrała w oknie „Prompt AI” dla tego modelu i rodzaju zgłoszenia.</summary>
 /// <param name="SettingsThinking">Stopień myślenia i skille z ustawień w chwili wyboru: gdy osoba je potem zmieni, liczą się ustawienia.</param>
 public sealed record AiChoice(
     string Model, bool IsIdea, string Thinking, IReadOnlyList<string> Skills, bool Brainstorm, string SettingsThinking, IReadOnlyList<string> SettingsSkills);
