@@ -273,7 +273,7 @@ public sealed partial class SendingViewModel(ReportQueue queue, ReportSender sen
 
         if (!string.IsNullOrWhiteSpace(report.Context))
         {
-            parts.Add("dane z programu");
+            parts.Add("dane z programu (mogą zawierać ceny i koszty)");
         }
 
         if (!string.IsNullOrWhiteSpace(report.Log))
@@ -282,7 +282,11 @@ public sealed partial class SendingViewModel(ReportQueue queue, ReportSender sen
         }
 
         parts.Add($"imię „{report.Person}”");
-        parts.Add($"nazwę komputera „{report.Computer}”");
+        if (report.Computer != "")
+        {
+            parts.Add($"nazwę komputera „{report.Computer}”");
+        }
+
         return dialogs.Ask(
             "Repozytorium jest publiczne",
             $"Zgłoszenie „{ReportText.Title(report)}” zobaczy każdy w internecie. Dotyczy to: {string.Join(", ", parts)}.",

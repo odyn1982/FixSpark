@@ -46,6 +46,28 @@ public sealed partial record ProgramProfile(
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RepositoryPattern();
 
+    /// <summary>
+    /// Program, o który chodzi innemu programowi. Program dodany z listy repozytoriów ma nazwę „Moj-Program”,
+    /// a tamten może podać „Moj Program”, dlatego po dokładnej nazwie liczy się podobna, a na końcu nazwa repozytorium.
+    /// </summary>
+    /// <returns>Null, gdy nie pasuje żaden albo nie wiadomo, który z kilku.</returns>
+    public static ProgramProfile? Find(IReadOnlyList<ProgramProfile> programs, string name)
+    {
+        name = name.Trim();
+        var bare = Bare(name);
+        Func<ProgramProfile, bool>[] rules =
+        [
+            program => program.Name.Trim().Equals(name, StringComparison.OrdinalIgnoreCase),
+            program => bare != "" && Bare(program.Name) == bare,
+            program => bare != "" && ParseRepository(program.IssuesRepository) is { } repository && Bare(repository[(repository.IndexOf('/') + 1)..]) == bare,
+        ];
+        var fitting = rules.Select(rule => programs.Where(rule).Take(2).ToList()).FirstOrDefault(found => found.Count > 0);
+        return fitting is [var only] ? only : null;
+
+        static string Bare(string text) =>
+            string.Concat(text.Where(sign => !char.IsWhiteSpace(sign) && sign is not ('-' or '_' or '.'))).ToUpperInvariant();
+    }
+
     /// <summary>Tokenów nie ma w tekście, żeby nie trafiły przypadkiem do dziennika.</summary>
     public override string ToString() => $"{Name} ({IssuesRepository})";
 }

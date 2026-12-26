@@ -47,7 +47,9 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     private readonly SemaphoreSlim _drafts = new(1);
 
     private string _id = NewId();
-    private string _prefilledTitle = "";
+
+    // Rodzaj zostaje po wysłaniu, więc w pustym oknie nie musi to być błąd.
+    private ReportKind _emptyKind;
     private (string ProgramId, string Version)? _version;
     private bool _refreshing;
     private bool _applyingLog;
@@ -63,6 +65,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     private TaskCompletionSource _stateChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _isStarted;
     private bool _isClosing;
+    private bool _isAsking;
     private bool _isClosed;
 
     // Odpowiedzi mogą przyjść w innej kolejności, a liczy się tylko ta na ostatnie pytanie.
@@ -206,12 +209,15 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
 
     public bool IsReady => !IsBusy;
 
-    /// <summary>
-    /// Osoba coś wpisała albo dodała. Same dane z <see cref="Prefill"/> się nie liczą, bo da się je podać jeszcze raz.
-    /// </summary>
+    /// <summary>Jest co stracić: coś wpisała albo dodała osoba, albo przekazał inny program.</summary>
     public bool HasContent =>
-        (Title.Trim() is { Length: > 0 } title && title != _prefilledTitle)
-        || !string.IsNullOrWhiteSpace(Description) || !string.IsNullOrWhiteSpace(Links) || Attachments.Count > 0;
+        !string.IsNullOrWhiteSpace(Title) || !string.IsNullOrWhiteSpace(Description) || !string.IsNullOrWhiteSpace(Links)
+        || !string.IsNullOrWhiteSpace(Context) || Attachments.Count > 0;
+
+    /// <summary>Dane z innego programu mogą wejść bez pytania. Wybór na listach nie jest wart szkicu, ale pytania tak.</summary>
+    private bool IsUntouched =>
+        !HasContent && Adding.IsCompleted && Kind == _emptyKind
+        && Chosen(Area) is null && Chosen(Service) is null && Chosen(AiModel) is null;
 
     internal Task DraftSaving { get; private set; } = Task.CompletedTask;
 
@@ -276,43 +282,38 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Wypełnia okno danymi z innego programu. Gdy osoba już coś wpisała, niczego nie zmienia i zwraca fałsz;
-    /// po jej zgodzie wywołaj jeszcze raz z <paramref name="replace"/>.
+    /// Wypełnia okno danymi z innego programu. Gdy okno nie jest puste, niczego nie zmienia i zwraca fałsz;
+    /// po zgodzie osoby wywołaj jeszcze raz z <paramref name="replace"/>.
     /// </summary>
-    /// <param name="replace">Zastąp także to, co wpisała osoba.</param>
+    /// <param name="replace">Zastąp także to, co już jest w oknie.</param>
     public bool Prefill(ReportPrefill prefill, bool replace = false)
     {
-        if (IsBusy || ((HasContent || !Adding.IsCompleted) && !replace))
+        if (IsBusy || (!IsUntouched && !replace))
         {
             return false;
         }
 
         Clear();
         Message = null;
-        var program = string.IsNullOrWhiteSpace(prefill.Program)
-            ? Program
-            : Programs.FirstOrDefault(program => string.Equals(program.Name, prefill.Program.Trim(), StringComparison.OrdinalIgnoreCase));
-        if (program is null)
+        if (ProgramOf(prefill) is { } program)
         {
-            Say($"Programu „{prefill.Program}” nie ma na liście. Wybierz inny albo dodaj go w Ustawieniach.", isError: true);
+            Program = program;
+            _version = Text(prefill.ProgramVersion) is { } version ? (program.Id, version) : null;
         }
         else
         {
-            Program = program;
-            _version = string.IsNullOrWhiteSpace(prefill.ProgramVersion) ? null : (program.Id, prefill.ProgramVersion.Trim());
+            SayUnknown(prefill);
         }
 
         Kind = prefill.Kind ?? Kind;
         SetChoices(Text(prefill.Area), Text(prefill.Service));
-        Title = _prefilledTitle = Text(prefill.Title) ?? "";
+        Title = Text(prefill.Title) ?? "";
         Context = Text(prefill.Context);
         return true;
-
-        static string? Text(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
     /// <summary>
-    /// Przyjmuje dane z innego programu. Czeka, aż okno będzie gotowe, i pyta, zanim zastąpi to, co wpisała osoba.
+    /// Przyjmuje dane z innego programu. Czeka, aż okno będzie gotowe, i pyta, zanim zastąpi inną treść.
     /// </summary>
     /// <returns>Fałsz, gdy okno zamknięto, zanim przyszła kolej na dane; trzeba otworzyć nowe.</returns>
     public Task<bool> ReceiveAsync(StartData data)
@@ -390,24 +391,37 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
 
     private async Task<bool> ReceiveAfterAsync(Task previous, StartData data)
     {
-        await previous;
+        // O tamtym błędzie wie już ten, kto podał tamte dane.
+        await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
         if (!await UntilReadyAsync())
         {
             return false;
         }
 
-        // Niewczytane dane nie są powodem, żeby pytać o wpisaną treść. Sama nazwa programu, który już jest wybrany, też nie.
+        // Niewczytane dane nie są powodem, żeby pytać o treść okna. Te, które już w nim są, też nie.
         var prefill = data.Prefill;
-        var replaces = HasContent || !Adding.IsCompleted;
-        var isApplied = prefill is not null && (!replaces || (data.Problem is null && !IsOnlyCurrentProgram(prefill)));
+        var isApplied = prefill is not null && (IsUntouched || (data.Problem is null && !IsAlreadyHere(prefill)));
+        if (!isApplied && prefill is not null && data.Problem is null)
+        {
+            if (ProgramOf(prefill) is null)
+            {
+                SayUnknown(prefill);
+            }
+            else if (Text(prefill.ProgramVersion) is { } version)
+            {
+                _version = (Program!.Id, version);
+                Touch();
+            }
+        }
+
         if (isApplied)
         {
             var agrees = false;
             while (!Prefill(prefill!, agrees))
             {
                 if (!agrees && _dialogs.Ask(
-                    "W oknie jest już wpisane zgłoszenie",
-                    "Inny program przekazał dane do nowego zgłoszenia. Możesz zastąpić nimi wpisaną treść razem z plikami albo najpierw dokończyć swoje zgłoszenie i przekazać dane jeszcze raz.",
+                    "W oknie jest już zgłoszenie",
+                    "Inny program przekazał dane do nowego zgłoszenia. Możesz zastąpić nimi treść okna razem z plikami albo najpierw dokończyć to zgłoszenie i przekazać dane jeszcze raz.",
                     "Zastąp danymi z programu",
                     "Zostaw moją treść") != 0)
                 {
@@ -431,14 +445,41 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
         return true;
     }
 
-    private bool IsOnlyCurrentProgram(ReportPrefill prefill) =>
-        prefill == new ReportPrefill(prefill.Program, null, null, null, null, null, null)
-        && string.Equals(prefill.Program, Program?.Name, StringComparison.OrdinalIgnoreCase);
+    /// <summary>Sama nazwa programu, który jest wybrany, albo te same dane drugi raz. Własne słowa osoby niczego tu nie zmieniają.</summary>
+    private bool IsAlreadyHere(ReportPrefill prefill)
+    {
+        if (ProgramOf(prefill) is { } program && program.Id != Program?.Id)
+        {
+            return false;
+        }
+
+        // Dane z programu nie pochodzą od osoby, więc ich brak też jest różnicą.
+        return prefill with { Program = null, ProgramVersion = null } == new ReportPrefill(null, null, null, null, null, null, null)
+            || (Text(prefill.Context) == Text(Context)
+                && (Text(prefill.Title) ?? Title.Trim()) == Title.Trim()
+                && (prefill.Kind ?? Kind) == Kind
+                && (Text(prefill.Area) ?? Chosen(Area)) == Chosen(Area)
+                && (Text(prefill.Service) ?? Chosen(Service)) == Chosen(Service));
+    }
+
+    /// <returns>Null, gdy podanego programu nie ma na liście. Bez nazwy to program wybrany w oknie.</returns>
+    private ProgramProfile? ProgramOf(ReportPrefill prefill) =>
+        Text(prefill.Program) is { } name ? ProgramProfile.Find(Programs, name) : Program;
+
+    private void SayUnknown(ReportPrefill prefill)
+    {
+        if (Text(prefill.Program) is { } name)
+        {
+            Say($"Programu „{name}” nie ma na liście. Wybierz inny albo dodaj go w Ustawieniach.", isError: true);
+        }
+    }
+
+    private static string? Text(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     /// <returns>Fałsz, gdy okno się zamknęło.</returns>
     private async Task<bool> UntilReadyAsync()
     {
-        while (!_isClosed && (!_isStarted || _isClosing || IsBusy))
+        while (!_isClosed && (!_isStarted || _isClosing || _isAsking || IsBusy))
         {
             _stateChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
             await _stateChanged.Task;
@@ -598,12 +639,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
 
         if (HasContent)
         {
-            switch (_dialogs.Ask(
-                "Zamknąć zgłoszenie?",
-                "To zgłoszenie nie jest jeszcze wysłane. Szkic wróci przy następnym otwarciu okna.",
-                "Zachowaj szkic i zamknij",
-                "Usuń szkic",
-                "Wróć"))
+            switch (Ask())
             {
                 case 0:
                     break;
@@ -616,6 +652,25 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
         }
 
         CloseRequested?.Invoke();
+
+        int Ask()
+        {
+            _isAsking = true;
+            try
+            {
+                return _dialogs.Ask(
+                    "Zamknąć zgłoszenie?",
+                    "To zgłoszenie nie jest jeszcze wysłane. Szkic wróci przy następnym otwarciu okna.",
+                    "Zachowaj szkic i zamknij",
+                    "Usuń szkic",
+                    "Wróć");
+            }
+            finally
+            {
+                _isAsking = false;
+                _stateChanged.TrySetResult(); // Dane wejdą dopiero po tym poleceniu, a zamykane okno ich nie weźmie.
+            }
+        }
     }
 
     [RelayCommand]
@@ -867,7 +922,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
         _version = null;
         _logWanted = null;
         ShownLog = null;
-        _prefilledTitle = "";
+        _emptyKind = Kind;
         Title = Description = Links = "";
         Context = null;
         AiModel = None;
@@ -985,7 +1040,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
         Description,
         Links.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries),
         _settings.Current.Person,
-        Environment.MachineName,
+        _settings.Current.AddComputer && !IsPublic ? Environment.MachineName : "",
         _version is { } known && known.ProgramId == Program?.Id ? known.Version : version,
         SystemInfo.Windows,
         _time.GetLocalNow(),

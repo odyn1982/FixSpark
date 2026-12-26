@@ -84,7 +84,8 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
             file.LastProgramId,
             Part<IssueFilter>(file.Filter)?.Cleaned(),
             file.LastAiModel,
-            Part<List<AiChoice>>(file.AiChoices)?.Where(choice => choice is not null).ToList());
+            Part<List<AiChoice>>(file.AiChoices)?.Where(choice => choice is not null).ToList(),
+            file.AddComputer ?? true);
     }
 
     /// <summary>Zapisuje ustawienia. Gdy zapis się nie uda, zostaje poprzedni plik.</summary>
@@ -93,6 +94,7 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
         var file = new ConfigFile
         {
             Person = config.Person,
+            AddComputer = config.AddComputer,
             Programs = [.. config.Programs.Select(Write)],
             AiModels = [.. config.AiModels.Select(m => new ModelEntry
             {
@@ -199,6 +201,7 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
     private sealed class ConfigFile
     {
         public string? Person { get; set; }
+        public bool? AddComputer { get; set; }
         public List<ProgramEntry?>? Programs { get; set; }
         public List<ModelEntry?>? AiModels { get; set; }
         public string? BugPrompt { get; set; }

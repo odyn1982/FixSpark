@@ -6,6 +6,7 @@ namespace FixSpark.Core;
 /// <param name="Filter">Ostatni wybór na liście zgłoszeń.</param>
 /// <param name="LastAiModel">Model wybrany ostatnio w oknie „Polecenie dla AI”; null albo pusty = żaden.</param>
 /// <param name="AiChoices">Ostatnie wybory w tym oknie, osobno dla modelu i rodzaju zgłoszenia.</param>
+/// <param name="AddComputer">Czy zgłoszenie ma nazwę komputera. W publicznym repozytorium nie ma jej nigdy.</param>
 public sealed record AppConfig(
     string Person,
     IReadOnlyList<ProgramProfile> Programs,
@@ -15,7 +16,8 @@ public sealed record AppConfig(
     string? LastProgramId,
     IssueFilter? Filter = null,
     string? LastAiModel = null,
-    IReadOnlyList<AiChoice>? AiChoices = null)
+    IReadOnlyList<AiChoice>? AiChoices = null,
+    bool AddComputer = true)
 {
     private static readonly string[] BugSkills =
         ["systematic-debugging", "test-driven-development", "verification-before-completion", "requesting-code-review"];

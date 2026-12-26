@@ -29,6 +29,9 @@ public partial class App : Application
     // Uruchomienia, które przyszły, zanim powstało okno; null, gdy okno już jest.
     private List<StartArguments>? _waiting = [];
 
+    // Potwierdzone uruchomienia, których danych nie ma jeszcze w oknie.
+    private readonly TaskLine _starts = new();
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -48,7 +51,7 @@ public partial class App : Application
         }
 
         SingleInstance.RememberPlace();
-        _ = StartChannel.ListenAsync(SingleInstance.ChannelName, (next, token) => Dispatcher.InvokeAsync(() => Receive(next), DispatcherPriority.Normal, token).Task, _stop.Token);
+        _ = StartChannel.ListenAsync(SingleInstance.ChannelName, (next, token) => Dispatcher.InvokeAsync(() => Accept(next), DispatcherPriority.Normal, token).Task, _stop.Token);
         if (!LoadSettings())
         {
             Shutdown();
@@ -70,7 +73,7 @@ public partial class App : Application
         _waiting = null;
         foreach (var start in waiting.Prepend(arguments).Where(start => !start.IsEmpty))
         {
-            Receive(start);
+            Accept(start);
         }
     }
 
@@ -100,8 +103,14 @@ public partial class App : Application
     }
 
     /// <summary>Następne uruchomienie: pokazuje otwarte okno, a z danymi także zgłoszenie.</summary>
-    private async void Receive(StartArguments start)
+    /// <exception cref="InvalidOperationException">Program się kończy; bez potwierdzenia tamto uruchomienie samo zajmie folder.</exception>
+    private void Accept(StartArguments start)
     {
+        if (_waiting is null && _starts.IsEmpty && Windows.Count == 0)
+        {
+            throw new InvalidOperationException("FixSpark właśnie się zamyka.");
+        }
+
         if (_waiting is not null)
         {
             _waiting.Add(start);
@@ -113,23 +122,42 @@ public partial class App : Application
             SingleInstance.BringToFront(top);
         }
 
-        if (start.IsEmpty)
+        if (!start.IsEmpty)
         {
-            return;
+            Receive(start);
         }
+    }
 
-        var data = await Task.Run(() => start.Read(Path.GetTempPath()));
-        if (_settings!.Current.Programs.Count == 0)
+    private async void Receive(StartArguments start)
+    {
+        // Zamknięcie ostatniego okna nie może teraz zakończyć programu, bo potwierdzone dane by przepadły.
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        try
         {
-            // Lista zgłoszeń właśnie otwiera Ustawienia, a zgłoszenie bez programu nie ma dokąd iść.
-            await _dialogs!.SettingsClosed;
+            await _starts.AddAsync(async () =>
+            {
+                var data = await Task.Run(() => start.Read(Path.GetTempPath()));
+                do
+                {
+                    // Bez programów lista zgłoszeń sama otwiera Ustawienia, a zgłoszenie nie ma dokąd iść.
+                    await _dialogs!.WaitForSettingsAsync(atLeastOnce: _settings!.Current.Programs.Count == 0);
+                    ShowReport();
+                }
+                while (!await _reportContent!.ReceiveAsync(data));
+                await Task.Run(data.DeleteFile);
+            });
         }
-
-        do
+        finally
         {
-            ShowReport();
+            if (_starts.IsEmpty)
+            {
+                ShutdownMode = ShutdownMode.OnLastWindowClose;
+                if (Windows.Count == 0)
+                {
+                    Shutdown();
+                }
+            }
         }
-        while (!await _reportContent!.ReceiveAsync(data));
     }
 
     /// <summary>Zajmuje folder z ustawieniami i kolejką.</summary>

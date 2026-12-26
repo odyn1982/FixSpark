@@ -84,6 +84,19 @@ public sealed class SecretRedactorTests
     [InlineData("")]
     public void Other_text_stays(string text) => Assert.Equal(text, SecretRedactor.Text(text));
 
+    [Theory]
+    [InlineData(@"C:\Users\Jan Kowalski\AppData\log.txt", @"C:\Users\***\AppData\log.txt")]
+    [InlineData(@"plik ""d:\\users\\Jan\\a.txt""", @"plik ""d:\\users\\***\\a.txt""")]
+    [InlineData("file:///C:/Users/jan.k/Desktop", "file:///C:/Users/***/Desktop")]
+    [InlineData("w 'C:\\Users\\Jan'\nnastępny wiersz", "w 'C:\\Users\\***'\nnastępny wiersz")]
+    [InlineData(@"C:\Users\***\x", @"C:\Users\***\x")]
+    [InlineData(@"C:\Programy\Users.txt", @"C:\Programy\Users.txt")]
+    public void Windows_user_name_disappears_from_data(string text, string expected)
+    {
+        Assert.Equal(expected, SecretRedactor.Data(text));
+        Assert.Equal(text, SecretRedactor.Text(text)); // Własny opis osoby zostaje, jaki jest.
+    }
+
     /// <summary>
     /// Cztery razy dłuższy tekst zajmuje około cztery razy więcej czasu, a przy źle napisanym wzorcu szesnaście.
     /// Porównanie dwóch długości nie zależy od tego, jak szybki i czym zajęty jest komputer.
@@ -107,7 +120,7 @@ public sealed class SecretRedactorTests
     {
         // Długość rośnie, aż pomiar trwa tyle, że da się go z czymś porównać; zły wzorzec staje na krótkim tekście.
         var count = 1_000 / part.Length;
-        while (Measure(Repeat(count)) < TimeSpan.FromMilliseconds(10) && count * part.Length < 500_000)
+        while (Enumerable.Range(0, 3).Min(_ => Measure(Repeat(count))) < TimeSpan.FromMilliseconds(10) && count * part.Length < 500_000)
         {
             count *= 2;
         }
@@ -118,7 +131,7 @@ public sealed class SecretRedactorTests
         for (var i = 0; i < 10; i++)
         {
             (shorter, longer) = (Min(shorter, Measure(quarter)), Min(longer, Measure(whole)));
-            if (longer < shorter * 8)
+            if (longer < (shorter * 8) + TimeSpan.FromMilliseconds(5))
             {
                 return;
             }

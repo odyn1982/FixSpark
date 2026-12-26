@@ -682,8 +682,8 @@ public sealed class ReportViewModelTests
 
         Assert.True(report.Prefill(data));
         Assert.Equal(("p2", true, "Wyliczenie", "Sklep", "Oferta 12", "cena: 5"), (report.Program!.Id, report.IsIdea, report.Area, report.Service, report.Title, report.Context));
-        Assert.False(report.HasContent);
-        Assert.True(report.Prefill(data with { Title = "Oferta 13" }));
+        Assert.True(report.HasContent);
+        Assert.True(report.Prefill(data with { Title = "Oferta 13" }, replace: true));
 
         report.Description = "Moje słowa";
         Assert.True(report.HasContent);

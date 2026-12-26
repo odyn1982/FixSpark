@@ -6,7 +6,18 @@ namespace FixSpark.Core;
 /// <summary>Dane z innego programu po odczytaniu.</summary>
 /// <param name="Prefill">Null, gdy nie ma czym wypełnić okna.</param>
 /// <param name="Problem">Dlaczego danych nie ma; null, gdy wszystko się udało.</param>
-public sealed record StartData(ReportPrefill? Prefill, string? Problem);
+/// <param name="File">Przeczytany plik; null, gdy nie ma czego usuwać.</param>
+public sealed record StartData(ReportPrefill? Prefill, string? Problem, string? File = null)
+{
+    /// <summary>Usuwa plik, także niepoprawny, bo mogą w nim być dane klientów. Dopiero gdy dane są w oknie.</summary>
+    public void DeleteFile()
+    {
+        if (File is not null)
+        {
+            SafeFile.TryDelete(File);
+        }
+    }
+}
 
 /// <summary>Z czym uruchomiono program: <c>--program "Mój program" --dane "…\dane.json"</c>.</summary>
 /// <param name="DataFile">Pełna ścieżka pliku JSON z polami <see cref="ReportPrefill"/>.</param>
@@ -50,7 +61,7 @@ public sealed partial record StartArguments(string? Program, string? DataFile)
         return new(program, file);
     }
 
-    /// <summary>Czyta plik z danymi i go usuwa. Każdy kłopot jest w wyniku, bo okno i tak ma się otworzyć.</summary>
+    /// <summary>Czyta plik z danymi. Każdy kłopot jest w wyniku, bo okno i tak ma się otworzyć.</summary>
     /// <param name="temporaryFolder">Plik spoza tego folderu nie jest ani czytany, ani usuwany.</param>
     public StartData Read(string temporaryFolder)
     {
@@ -60,7 +71,7 @@ public sealed partial record StartArguments(string? Program, string? DataFile)
             return new(IsEmpty ? null : data, null);
         }
 
-        string? problem = null;
+        string? problem = null, read = null;
         if (FullPath(DataFile) is not { } path || !IsInside(temporaryFolder, path) || HasLink(temporaryFolder, path)
             || !path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
         {
@@ -76,7 +87,7 @@ public sealed partial record StartArguments(string? Program, string? DataFile)
                 }
                 else
                 {
-                    SafeFile.TryDelete(path); // Mogą tam być dane klientów, więc znika także niepoprawny.
+                    read = path;
                     data = Parse(bytes, Program);
                 }
             }
@@ -90,7 +101,7 @@ public sealed partial record StartArguments(string? Program, string? DataFile)
             }
         }
 
-        return new(problem is null || Program is not null ? data : null, problem);
+        return new(problem is null || Program is not null ? data : null, problem, read);
     }
 
     /// <summary>

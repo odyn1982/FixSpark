@@ -36,6 +36,9 @@ public sealed class StartArgumentsTests
 
         Assert.Null(data.Problem);
         Assert.True(await desk.Report.ReceiveAsync(data));
+        Assert.True(File.Exists(file)); // Dopóki danych nie ma w oknie, plik jest jedyną kopią.
+        data.DeleteFile();
+        Assert.False(File.Exists(file));
         Assert.Equal(
             ("p2", true, "Wyliczenie", "Oferta 12", "cena: 5"),
             (desk.Report.Program!.Id, desk.Report.IsIdea, desk.Report.Area, desk.Report.Title, desk.Report.Context));
@@ -75,6 +78,7 @@ public sealed class StartArgumentsTests
         Assert.Equal("p2", desk.Report.Program!.Id);
         Assert.Contains("danych", desk.Report.Message);
         Assert.True(desk.Report.IsError);
+        data.DeleteFile(); // Uszkodzony też mógł mieć dane klientów.
         Assert.False(File.Exists(file));
 
         // Wpisana treść zostaje i nikt o nic nie pyta, bo nie ma czym jej zastąpić.
@@ -96,6 +100,7 @@ public sealed class StartArgumentsTests
         var data = new StartArguments(null, tooBig).Read(folder.Path);
         Assert.Null(data.Prefill);
         Assert.Contains("1 MB", data.Problem);
+        data.DeleteFile();
         Assert.True(File.Exists(tooBig)); // Nieprzeczytany, więc może to nie są dane dla FixSparka.
 
         static string Json(int size) => "{\"context\":\"" + new string('a', size - 14) + "\"}";
@@ -110,7 +115,9 @@ public sealed class StartArgumentsTests
         const string json = """{ "title": "Oferta" }""";
         var good = Path.Combine(temporary, "w środku", "dane.json");
         File.WriteAllText(good, json);
-        Assert.Equal("Oferta", new StartArguments(null, good).Read(temporary).Prefill!.Title);
+        var read = new StartArguments(null, good).Read(temporary);
+        Assert.Equal("Oferta", read.Prefill!.Title);
+        read.DeleteFile();
         Assert.False(File.Exists(good));
 
         var outside = Write(folder, json);
@@ -131,6 +138,7 @@ public sealed class StartArgumentsTests
         {
             var data = new StartArguments(null, path).Read(temporary);
             Assert.True(data is { Prefill: null, Problem: not null }, path);
+            data.DeleteFile();
         }
 
         Assert.True(File.Exists(outside));
@@ -178,6 +186,7 @@ public sealed class StartArgumentsTests
     {
         using var desk = new Desk(Desk.Program());
         await desk.Ui;
+        desk.Dialogs.Answers.Enqueue("Zastąp danymi z programu");
         var data = new StartData(new(null, null, null, null, "Oferta", null, null), null);
         var early = desk.Report.ReceiveAsync(data);
         var second = desk.Report.ReceiveAsync(data with { Prefill = data.Prefill! with { Title = "Oferta 2" } });
@@ -224,6 +233,78 @@ public sealed class StartArgumentsTests
         first.Dispose();
         using var next = FolderLock.TryTake(path);
         Assert.NotNull(next);
+    }
+
+    /// <summary>„FixSpark już działa” przy zepsutym folderze wysłałoby osobę do Menedżera zadań po nic.</summary>
+    [Fact]
+    public void Other_folder_errors_are_not_taken_for_another_FixSpark()
+    {
+        using var folder = new TempFolder();
+        File.CreateSymbolicLink(folder.File("fixspark.lock"), folder.File("fixspark.lock"));
+        Assert.ThrowsAny<IOException>(() => FolderLock.TryTake(folder.Path));
+    }
+
+    /// <summary>Okno zajęte pierwszym uruchomieniem dochodzi do drugiego, gdy tamto już powiedziało, że się nie udało.</summary>
+    [Fact]
+    public async Task Start_that_gave_up_is_not_received_later()
+    {
+        var name = Name();
+        using var stop = new CancellationTokenSource();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var received = new List<string?>();
+        var listening = StartChannel.ListenAsync(
+            name, async (arguments, _) =>
+            {
+                received.Add(arguments.Program);
+                await release.Task;
+            },
+            stop.Token, Long);
+
+        var first = StartChannel.SendAsync(name, new("pierwszy", null), Long);
+        Assert.False(await StartChannel.SendAsync(name, new("spóźniony", null), Short));
+        release.SetResult();
+        Assert.True(await first);
+        Assert.True(await StartChannel.SendAsync(name, new("trzeci", null), Long));
+
+        Assert.Equal(["pierwszy", "trzeci"], received);
+        await stop.CancelAsync();
+        await listening.WaitAsync(Long);
+    }
+
+    [Fact]
+    public async Task Starts_are_handled_one_by_one_and_in_order()
+    {
+        var line = new TaskLine();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var done = new List<int>();
+        var first = line.AddAsync(async () => { await release.Task; done.Add(1); throw new InvalidOperationException(); });
+        var second = line.AddAsync(() => { done.Add(2); return Task.CompletedTask; });
+        Assert.False(line.IsEmpty);
+        Assert.Empty(done);
+
+        release.SetResult();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => first);
+        await second;
+        Assert.Equal([1, 2], done);
+        Assert.True(line.IsEmpty);
+    }
+
+    /// <summary>Dwa okna Ustawień: zapis w drugim skasowałby programy i tokeny z pierwszego.</summary>
+    [Fact]
+    public async Task Settings_open_once_at_a_time()
+    {
+        var settings = new SingleDialog();
+        Assert.True(settings.Closed.IsCompleted);
+        Task? closed = null;
+        Assert.True(settings.Show(() =>
+        {
+            closed = settings.Closed;
+            Assert.False(settings.Show(() => Assert.Fail("drugie okno")));
+        }));
+        await closed!.WaitAsync(Long);
+        Assert.Throws<InvalidOperationException>(() => settings.Show(() => throw new InvalidOperationException()));
+        Assert.True(settings.Closed.IsCompleted);
+        Assert.True(settings.Show(() => { }));
     }
 
     [Fact]

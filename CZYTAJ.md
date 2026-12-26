@@ -25,8 +25,12 @@ Token to klucz, którym FixSpark łączy się z Twoim kontem na GitHubie. Tworzy
 6. **Permissions → Repository permissions:**
    - Issues – Read and write,
    - Contents – Read and write, gdy zdjęcia i pliki mają iść do tego samego repozytorium.
+
+   To repozytorium musi mieć choć jeden plik. W zupełnie pustym utwórz go na GitHubie, na przykład README.
 7. Naciśnij „Generate token” i skopiuj token. GitHub pokazuje go tylko raz.
 8. Wklej go w FixSparku. Lista repozytoriów pobierze się sama.
+
+Repozytoria organizacji mogą się pojawić dopiero, gdy jej administrator zatwierdzi token na GitHubie.
 
 **Ważne:** kto ma token z uprawnieniem Contents – Read and write, może zmienić kod w tym repozytorium. Na komputerach innych osób wybierz w Ustawieniach „W osobnym repozytorium”. Token do zgłoszeń ma wtedy tylko Issues, a drugi token tylko Contents i tylko w repozytorium na pliki.
 
@@ -52,9 +56,10 @@ Repozytorium, którego nie ma na liście, dodasz przyciskiem „Dodaj ręcznie�
 
 - Bez internetu zgłoszenie czeka i wychodzi samo, gdy internet wróci, a FixSpark jest włączony.
 - „Zapisz do pliku…” robi archiwum zip i niczego nie wysyła.
-- Niedokończone zgłoszenie zapisuje się samo i wraca po ponownym otwarciu.
-- Przy publicznym repozytorium zgłoszenie, zdjęcia i dziennik zobaczy każdy w internecie. FixSpark pyta wtedy o zgodę przed każdą wysyłką.
-- FixSpark ukrywa w tekście rozpoznane hasła, tokeny i klucze, ale nie rozpozna wszystkiego. Na zdjęciach nie ukrywa niczego. Sprawdź je przed wysłaniem.
+- Niedokończone zgłoszenie zapisuje się samo i wraca po ponownym otwarciu, także z danymi z innego programu.
+- Każde zgłoszenie ma Twoje imię i wersję Windows, a w prywatnym repozytorium także nazwę komputera. Imię zmienisz w Ustawieniach w polu „Twoje imię w zgłoszeniach”. Pod nim możesz wyłączyć „Dodawaj nazwę komputera”.
+- Przy publicznym repozytorium zgłoszenie z Twoim imieniem, zdjęcia, dziennik i dane z innego programu, na przykład ceny i koszty, zobaczy każdy w internecie. FixSpark pyta wtedy o zgodę przed każdą wysyłką.
+- FixSpark ukrywa w tekście rozpoznane hasła, tokeny i klucze, a w dzienniku i danych z innego programu także adresy e-mail i nazwę konta Windows w ścieżkach. Nie rozpozna jednak wszystkiego. Na zdjęciach nie ukrywa niczego. Sprawdź je przed wysłaniem.
 
 ## Lista zgłoszeń
 
@@ -98,9 +103,9 @@ Ta część jest dla programisty. Inny program może otworzyć FixSpark z gotowy
 FixSpark.exe --program "Mój program" --dane "C:\Users\…\AppData\Local\Temp\zgloszenie.json"
 ```
 
-- `--program` to nazwa z listy w FixSparku. Wielkość liter nie ma znaczenia.
-- `--dane` to plik `.json` w folderze tymczasowym Windows, do 1 MB. FixSpark usuwa go po odczytaniu. Pliku z innego miejsca nie otworzy.
-- Gdy FixSpark już działa, dane trafiają do otwartego okna. Jeśli ktoś coś w nim wpisał, FixSpark najpierw pyta.
+- `--program` to nazwa z listy w FixSparku albo nazwa repozytorium. Wielkość liter, spacje, kropki i znaki „-” i „_” nie mają znaczenia, więc „Moj Program” pasuje do „Moj-Program”.
+- `--dane` to plik `.json` w folderze tymczasowym Windows, do 1 MB. FixSpark usuwa go, gdy dane są już w oknie. Pliku z innego miejsca nie otworzy.
+- Gdy FixSpark już działa, dane trafiają do otwartego okna. Jeśli jest w nim inne zgłoszenie, także z danymi z programu, FixSpark najpierw pyta. Te same dane przekazane drugi raz niczego nie zmieniają.
 - FixSpark niczego nie wysyła sam. Osoba widzi dane w „Pokaż, co wyślę” i może je usunąć.
 
 Wszystkie pola są nieobowiązkowe:
@@ -122,6 +127,7 @@ Wszystkie pola są nieobowiązkowe:
 Po pierwszym uruchomieniu FixSpark zapisuje swoje położenie w rejestrze, więc można go znaleźć. Przykład w C#:
 
 ```csharp
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
@@ -148,7 +154,15 @@ start.ArgumentList.Add("--program");
 start.ArgumentList.Add("Mój program");
 start.ArgumentList.Add("--dane");
 start.ArgumentList.Add(data);
-Process.Start(start)?.Dispose();
+try
+{
+    Process.Start(start)?.Dispose();
+}
+catch
+{
+    File.Delete(data); // FixSpark się nie uruchomił, więc nikt inny tego pliku nie usunie.
+    throw;
+}
 ```
 
 ## Co sprawdzić przy pierwszym użyciu

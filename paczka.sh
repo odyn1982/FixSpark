@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Robi archiwum dla właściciela: FixSpark.exe, CZYTAJ.md i cały kod w folderze „kod”.
 # Bierze tylko to, co jest zatwierdzone w gicie, a gotowe archiwum rozpakowuje, buduje i testuje.
-# Użycie: ./paczka.sh [folder na archiwum]   (domyślnie „wydanie”)
+# Użycie: ./paczka.sh [folder na archiwum]   (domyślnie „wydanie” obok skryptu)
 set -euo pipefail
 
+target=${1:-}
+[ -z "$target" ] || [[ $target = /* ]] || target=$PWD/$target # Folder podany względnie liczy się od miejsca, z którego uruchomiono skrypt.
 cd "$(dirname "${BASH_SOURCE[0]}")"
 root=$PWD
-target=${1:-wydanie}
+target=${target:-$root/wydanie}
 mkdir -p "$target"
 target=$(cd "$target" && pwd)
 
@@ -30,7 +32,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 MSBUILDDISABLENODEREUSE=1
 # Tokeny i klucze. Atrapy w testach zaczynają się od „ghp_test” i „github_pat_test”. Adresów e-mail i nazw firm szuka człowiek.
 scan() {
   local found
-  found=$(grep -rnIoP 'gh[pousr]_(?!test|TEST)[A-Za-z0-9_]{16,}|github_pat_(?!test|TEST)[A-Za-z0-9_]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----\s*$|\bAKIA[0-9A-Z]{16}\b' "$1" || true)
+  found=$(grep -rnIoP 'gh[pousr]_(?!test|TEST)[A-Za-z0-9_]{16,}|github_pat_(?!test|TEST)[A-Za-z0-9_]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----\s*$|\bAKIA[0-9A-Z]{16}\b' "$1") || [ $? = 1 ] || fail "nie udało się przeszukać kodu" # 1 = nic nie znaleziono, 2 = błąd.
   [ -z "$found" ] || fail "w kodzie jest coś, co wygląda na token albo klucz:"$'\n'"$(cut -c1-120 <<< "$found")"
   found=$(find "$1" \( -type d \( -name bin -o -name obj -o -name .git -o -name .vs \) \) -o -name '*.user' -o -name '*.pdb' -o -name 'ustawienia.json' | head)
   [ -z "$found" ] || fail "w archiwum są zbędne pliki:"$'\n'"$found"

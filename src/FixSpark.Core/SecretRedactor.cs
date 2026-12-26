@@ -34,10 +34,11 @@ public static partial class SecretRedactor
     }
 
     /// <summary>
-    /// Jak <see cref="Text"/>, a do tego bez adresów e-mail. Dla dziennika i danych z innego programu,
+    /// Jak <see cref="Text"/>, a do tego bez adresów e-mail i nazwy konta Windows w ścieżkach. Dla dziennika i danych z innego programu,
     /// bo zgłoszenie może trafić do publicznego repozytorium.
     /// </summary>
-    public static string Data(string text) => Mail().Replace(Text(text), Hidden + "@" + Hidden);
+    public static string Data(string text) =>
+        UserFolder().Replace(Mail().Replace(Text(text), Hidden + "@" + Hidden), "${folder}" + Hidden);
 
     /// <summary>Ukrywa tylko klucze rozpoznane po wyglądzie. Dla tekstu, w którym słowa „hasło” i „token” są zwykłymi słowami.</summary>
     internal static string Tokens(string text) => KnownToken().Replace(text, Hidden);
@@ -107,4 +108,8 @@ public static partial class SecretRedactor
 
     [GeneratedRegex(@"(?<![\w.%+-])[\w.%+-]+(?:@|%40)[\w-]+(?:\.[\w-]+)*\.\p{L}{2,}", Options)]
     private static partial Regex Mail();
+
+    // Nazwa konta może mieć spacje, więc sięga do następnego ukośnika, cudzysłowu albo końca wiersza.
+    [GeneratedRegex(@"(?<folder>[a-z]:[\\/]+Users[\\/]+)[^\\/:*?""<>|\r\n']+", Options)]
+    private static partial Regex UserFolder();
 }

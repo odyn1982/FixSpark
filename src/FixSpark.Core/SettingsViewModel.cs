@@ -290,6 +290,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _dialogs = dialogs;
         var config = settings.Current;
         Person = config.Person;
+        AddComputer = config.AddComputer;
         Programs = [.. config.Programs.Select(program => new ProgramEditor(program, settings))];
         Selected = Programs.FirstOrDefault(program => program.Id == config.LastProgramId) ?? Programs.FirstOrDefault();
         Models = [.. config.AiModels.Select(model => new ModelEditor(model))];
@@ -310,6 +311,9 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     public partial string Person { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool AddComputer { get; set; }
 
     public ObservableCollection<ProgramEditor> Programs { get; }
 
@@ -514,12 +518,13 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         var programs = Programs.Where(program => !program.IsBlank).Select(program => program.Build()).ToList();
         var models = Models.Select(model => model.Build()).ToList();
-        var (person, bug, idea) = (Person.Trim(), Prompt(BugPrompt, DefaultPrompts.Bug), Prompt(IdeaPrompt, DefaultPrompts.Idea));
+        var (person, addComputer, bug, idea) = (Person.Trim(), AddComputer, Prompt(BugPrompt, DefaultPrompts.Bug), Prompt(IdeaPrompt, DefaultPrompts.Idea));
         try
         {
             await _settings.UpdateAsync(config => config with
             {
                 Person = person,
+                AddComputer = addComputer,
                 Programs = programs,
                 AiModels = models,
                 BugPrompt = bug,
@@ -602,6 +607,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private string Snapshot() => System.Text.Json.JsonSerializer.Serialize(new
     {
         Person,
+        AddComputer,
         Programs = Programs.Select(program => program.Build()),
         Models = Models.Select(model => model.Build()),
         Bug = BugPrompt.ReplaceLineEndings("\n"),

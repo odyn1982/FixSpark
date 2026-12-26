@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text.Json;
 
@@ -6,7 +7,7 @@ namespace FixSpark.Core;
 
 /// <summary>
 /// Drugie uruchomienie oddaje swoje argumenty pierwszemu przez potok, do którego ma dostęp tylko to konto Windows.
-/// Wiadomość: długość (4 bajty) i JSON; odpowiedź: jeden bajt, gdy okno je przyjęło.
+/// Wiadomość: długość (4 bajty) i JSON <see cref="Message"/>; odpowiedź: jeden bajt, gdy okno je przyjęło.
 /// </summary>
 public static class StartChannel
 {
@@ -15,7 +16,7 @@ public static class StartChannel
 
     private const byte Accepted = 1;
 
-    /// <summary>Krócej, niż czeka drugie uruchomienie: po jego komunikacie dane nie mogą się już pojawić.</summary>
+    /// <summary>Gdy drugie uruchomienie nic nie napisze albo okno nie odpowiada.</summary>
     private static readonly TimeSpan DefaultLimit = TimeSpan.FromSeconds(4);
 
     /// <summary>Przyjmuje argumenty kolejnych uruchomień, aż do przerwania. Nie kończy się wyjątkiem.</summary>
@@ -64,13 +65,15 @@ public static class StartChannel
         string name, StartArguments arguments, TimeSpan limit, TimeSpan? connectLimit = null, Action<NamedPipeClientStream>? connected = null)
     {
         using var stop = new CancellationTokenSource(limit);
+        var clock = Stopwatch.StartNew();
         try
         {
             await using var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
             await pipe.ConnectAsync(connectLimit ?? limit, stop.Token).ConfigureAwait(false);
             connected?.Invoke(pipe);
 
-            var json = JsonSerializer.SerializeToUtf8Bytes(arguments);
+            // Okno ma trochę mniej czasu niż to uruchomienie: po komunikacie, że się nie udało, dane nie mogą się już pojawić.
+            var json = JsonSerializer.SerializeToUtf8Bytes(new Message(arguments, Environment.TickCount64 + (long)(limit - clock.Elapsed).TotalMilliseconds * 4 / 5));
             var message = new byte[4 + json.Length];
             BinaryPrimitives.WriteInt32LittleEndian(message, json.Length);
             json.CopyTo(message, 4);
@@ -84,6 +87,9 @@ public static class StartChannel
             return false;
         }
     }
+
+    /// <param name="Deadline">Do kiedy tamto uruchomienie czeka, według <see cref="Environment.TickCount64"/>, wspólnego dla całego komputera.</param>
+    private sealed record Message(StartArguments? Arguments, long Deadline);
 
     private static NamedPipeServerStream Create(string name) => new(
         name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte,
@@ -105,11 +111,14 @@ public static class StartChannel
 
             var json = new byte[size];
             await pipe.ReadExactlyAsync(json, stop.Token).ConfigureAwait(false);
-            if (JsonSerializer.Deserialize<StartArguments>(json) is not { } arguments)
+            if (JsonSerializer.Deserialize<Message>(json) is not { Arguments: { } arguments } message
+                || message.Deadline - Environment.TickCount64 is not (> 0 and <= int.MaxValue and var left))
             {
                 return;
             }
 
+            // Tamto uruchomienie mogło czekać w kolejce tak długo, że już się poddało.
+            stop.CancelAfter(TimeSpan.FromMilliseconds(Math.Min(left, limit.TotalMilliseconds)));
             await receive(arguments, stop.Token).ConfigureAwait(false);
             await pipe.WriteAsync(new[] { Accepted }, stop.Token).ConfigureAwait(false);
         }

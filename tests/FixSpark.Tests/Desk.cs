@@ -10,6 +10,9 @@ internal sealed class FakeDialogs : IDialogs
 
     public Queue<string> Answers { get; } = [];
 
+    /// <summary>Co się dzieje, gdy pytanie jest na ekranie.</summary>
+    public Action? OnAsk { get; set; }
+
     public IReadOnlyList<string> Files { get; set; } = [];
 
     public string? SavePath { get; set; }
@@ -27,6 +30,7 @@ internal sealed class FakeDialogs : IDialogs
     public int Ask(string title, string text, params string[] buttons)
     {
         Questions.Add($"{title}\n{text}\n{string.Join('|', buttons)}");
+        OnAsk?.Invoke();
         if (!Answers.TryDequeue(out var answer))
         {
             return -1;
