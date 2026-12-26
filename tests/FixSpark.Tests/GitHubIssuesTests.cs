@@ -362,6 +362,21 @@ public sealed class GitHubIssuesTests
         Assert.Equal(["dotyczy: API"], FakeGitHub.LabelsOf(issue));
     }
 
+    /// <summary>GitHub potrafi pominąć etykietę bez błędu. Wtedy poprzednia zostaje, a osoba dowiaduje się, że nic się nie zmieniło.</summary>
+    [Fact]
+    public async Task Label_ignored_by_GitHub_is_reported_and_the_old_one_stays()
+    {
+        var issue = _gitHub.Add("x", labels: ["model: Claude"]);
+        _gitHub.Before = request => request.Method == "POST" ? FakeGitHub.Json(200, issue["labels"]!.DeepClone()) : null;
+        var seen = await Only();
+
+        var error = await Assert.ThrowsAsync<IssueChangeException>(() => Issues.SetLabelAsync(seen, "model", "GPT", default));
+
+        Assert.Contains("nie dodał etykiety „model: GPT”", error.Message);
+        Assert.DoesNotContain("częściowo", error.Message);
+        Assert.Equal(["model: Claude"], FakeGitHub.LabelsOf(issue));
+    }
+
     [Fact]
     public async Task Long_value_is_shown_whole_and_not_added_twice()
     {

@@ -585,8 +585,14 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
         {
             if (wanted is not null && !Issue.Labels.Contains(wanted, StringComparer.OrdinalIgnoreCase))
             {
+                var hadWritten = HasWritten;
                 var reply = await WriteAsync(HttpMethod.Post, Path + "/labels", new { labels = new[] { wanted } }).ConfigureAwait(false);
                 SetLabels(reply, reply.Status == HttpStatusCode.OK);
+                if (!Issue.Labels.Contains(wanted, StringComparer.OrdinalIgnoreCase))
+                {
+                    HasWritten = hadWritten;
+                    throw new GitHubException($"GitHub przyjął zapytanie, ale nie dodał etykiety „{wanted}”. Token może nie mieć do tego uprawnień.");
+                }
             }
 
             foreach (var label in Issue.Labels.Where(label => isInGroup(label) && (wanted is null || !IssueItem.IsSame(label, wanted))).ToList())

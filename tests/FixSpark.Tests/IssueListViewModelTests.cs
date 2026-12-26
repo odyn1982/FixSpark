@@ -507,6 +507,32 @@ public sealed class IssueListViewModelTests
         Assert.Empty(desk.Dialogs.Questions);
     }
 
+    /// <summary>Jeden model w ustawieniach, a etykiety drugiego nie ma jeszcze w repozytorium.</summary>
+    [Fact]
+    public async Task Ai_model_can_be_changed_with_one_model_in_the_settings()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Settings.UpdateAsync(config => config with { AiModels = [config.AiModels[0]] });
+        await desk.Ui;
+        var first = desk.GitHub.Add("a", labels: ["model: GPT"]);
+        var second = desk.GitHub.Add("b", labels: ["model: GPT"]);
+        var list = await Started(desk);
+
+        // Menu wygląda tak samo przy obu zgłoszeniach, a ma zmienić to, które jest zaznaczone.
+        list.Select([list.Rows.Single(row => row.Title == "a")]);
+        list.Select([list.Rows.Single(row => row.Title == "b")]);
+        Assert.Equal(["(brak)", "Claude", "GPT"], list.ModelMenu.Choices.Select(choice => choice.Name));
+        await Choose(list.ModelMenu, "Claude");
+
+        Assert.Equal(["model: GPT"], FakeGitHub.LabelsOf(first));
+        Assert.Equal(["model: Claude"], FakeGitHub.LabelsOf(second));
+        Assert.Equal("Claude", list.SelectedRows[0].AiModel);
+        Assert.Equal("Model AI: Claude", list.ModelMenu.Header);
+
+        await Choose(list.ModelMenu, "(brak)");
+        Assert.Empty(FakeGitHub.LabelsOf(second));
+    }
+
     [Fact]
     public async Task Waiting_reports_are_on_top_with_the_reason()
     {
