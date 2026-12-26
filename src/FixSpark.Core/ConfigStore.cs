@@ -78,7 +78,7 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
             [.. (file.Programs ?? []).OfType<ProgramEntry>().Select(Read)],
             file.AiModels is null
                 ? AppConfig.DefaultAiModels
-                : [.. file.AiModels.OfType<ModelEntry>().Select(m => new AiModel(m.Name ?? "", m.Thinking ?? "", Clean(m.BugSkills), Clean(m.IdeaSkills)))],
+                : [.. file.AiModels.OfType<ModelEntry>().Select(m => new AiModel(m.Name ?? "", m.Thinking ?? "", Clean(m.BugSkills), Clean(m.IdeaSkills), m.ChatLink ?? AiModel.DefaultChatLink(m.Name ?? "")))],
             file.BugPrompt,
             file.IdeaPrompt,
             file.LastProgramId,
@@ -103,6 +103,7 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
                 Thinking = m.Thinking,
                 BugSkills = [.. m.BugSkills],
                 IdeaSkills = [.. m.IdeaSkills],
+                ChatLink = m.ChatLink,
             })],
             BugPrompt = config.BugPrompt,
             IdeaPrompt = config.IdeaPrompt,
@@ -237,5 +238,6 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
         public string? Thinking { get; set; }
         public List<string?>? BugSkills { get; set; }
         public List<string?>? IdeaSkills { get; set; }
+        public string? ChatLink { get; set; }
     }
 }

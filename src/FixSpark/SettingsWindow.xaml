@@ -192,6 +192,9 @@
               <TextBox x:Name="ModelNameBox" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
               <Label Content="_Stopień myślenia" Target="{Binding ElementName=ThinkingBox}" />
               <ComboBox x:Name="ThinkingBox" Width="200" HorizontalAlignment="Left" IsEditable="True" ToolTip="Wybierz z listy albo wpisz własny" ItemsSource="{Binding ThinkingLevels}" Text="{Binding Thinking, UpdateSourceTrigger=PropertyChanged}" />
+              <Label Content="Link do _chatu" Target="{Binding ElementName=ChatBox}" />
+              <TextBox x:Name="ChatBox" Text="{Binding ChatLink, UpdateSourceTrigger=PropertyChanged}" />
+              <TextBlock Margin="0,4,0,0" Style="{StaticResource Hint}" Text="Otwiera go przycisk „Otwórz chat” w oknie promptu AI. Tylko adres https." />
               <Label Content="Skille przy _błędzie" Target="{Binding ElementName=BugSkillsBox}" />
               <TextBox x:Name="BugSkillsBox" MinHeight="110" MaxHeight="260" Style="{StaticResource LinesBox}" Text="{Binding BugSkills, UpdateSourceTrigger=PropertyChanged}" />
               <Label Content="Skille przy p_omyśle" Target="{Binding ElementName=IdeaSkillsBox}" />

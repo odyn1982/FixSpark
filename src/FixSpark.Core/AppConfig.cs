@@ -31,7 +31,9 @@ public sealed record AppConfig(
 
     /// <summary>Modele AI wpisane na start.</summary>
     public static IReadOnlyList<AiModel> DefaultAiModels { get; } =
-        [new("Claude", "high", BugSkills, IdeaSkills), new("GPT", "high", BugSkills, IdeaSkills)];
+        [Model("Claude"), Model("GPT")];
+
+    private static AiModel Model(string name) => new(name, "high", BugSkills, IdeaSkills, AiModel.DefaultChatLink(name));
 
     /// <summary>Stopnie myślenia do wyboru; można też wpisać własny.</summary>
     public static IReadOnlyList<string> ThinkingLevels { get; } = ["low", "medium", "high", "extra"];

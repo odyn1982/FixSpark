@@ -261,6 +261,7 @@ public sealed partial class ModelEditor : ObservableObject
         Thinking = model.Thinking;
         BugSkills = TextLines.Join(model.BugSkills);
         IdeaSkills = TextLines.Join(model.IdeaSkills);
+        ChatLink = model.ChatLink;
         ThinkingLevels = [.. AppConfig.ThinkingLevels.Append(model.Thinking).Where(level => level.Length > 0).Distinct()];
     }
 
@@ -282,10 +283,13 @@ public sealed partial class ModelEditor : ObservableObject
     [ObservableProperty]
     public partial string IdeaSkills { get; set; } = "";
 
+    [ObservableProperty]
+    public partial string ChatLink { get; set; } = "";
+
     /// <summary>Tak nazywa wiersz czytnik ekranu.</summary>
     public override string ToString() => DisplayName;
 
-    internal AiModel Build() => new(Name.Trim(), Thinking.Trim(), TextLines.Split(BugSkills), TextLines.Split(IdeaSkills));
+    internal AiModel Build() => new(Name.Trim(), Thinking.Trim(), TextLines.Split(BugSkills), TextLines.Split(IdeaSkills), ChatLink.Trim());
 }
 
 /// <summary>Okno ustawień. Nic się nie zapisuje przed „Zapisz”.</summary>
@@ -612,11 +616,15 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             var isRepeated = Models.Any(other =>
                 other != model && string.Equals(other.Name.Trim(), model.Name.Trim(), StringComparison.OrdinalIgnoreCase));
-            if (string.IsNullOrWhiteSpace(model.Name) || isRepeated)
+            var mistake = string.IsNullOrWhiteSpace(model.Name) && !isRepeated ? "Wpisz nazwę modelu AI."
+                : isRepeated ? $"Dwa modele mają taką samą nazwę „{model.Name.Trim()}”."
+                : !string.IsNullOrWhiteSpace(model.ChatLink) && AiModel.Address(model.ChatLink) is null ? $"{model.Name.Trim()}: link do chatu musi być adresem https://, bez hasła w środku."
+                : null;
+            if (mistake is not null)
             {
                 Tab = 1;
                 SelectedModel = model;
-                return isRepeated ? $"Dwa modele mają taką samą nazwę „{model.Name.Trim()}”." : "Wpisz nazwę modelu AI.";
+                return mistake;
             }
         }
 

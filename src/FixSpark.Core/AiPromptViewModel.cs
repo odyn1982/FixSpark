@@ -65,7 +65,14 @@ public sealed partial class AiPromptViewModel : ObservableObject
     public IReadOnlyList<string> Models { get; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ChatTip))]
+    [NotifyCanExecuteChangedFor(nameof(OpenChatCommand))]
     public partial string Model { get; set; }
+
+    /// <summary>Co zrobi „Otwórz chat” albo dlaczego nie można go nacisnąć.</summary>
+    public string ChatTip => Model == ReportViewModel.None ? "Wybierz model, żeby otworzyć jego chat."
+        : ModelSettings?.ChatAddress is { } address ? $"Kopiuje prompt i otwiera {new Uri(address).Host}"
+        : $"Model „{Model}” nie ma linku do chatu. Wpisz go w Ustawieniach, w zakładce „Modele AI”.";
 
     /// <summary>Podpowiedzi; można też wpisać własny.</summary>
     public IReadOnlyList<string> ThinkingLevels { get; } = AppConfig.ThinkingLevels;
@@ -266,7 +273,16 @@ public sealed partial class AiPromptViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task CopyAsync()
+    private Task CopyAsync() => CopyAsync(null);
+
+    private bool CanOpenChat() => ModelSettings?.ChatAddress is not null;
+
+    /// <summary>Promptu nie ma w adresie, bo trafiłby do historii przeglądarki; osoba wkleja go sama.</summary>
+    [RelayCommand(CanExecute = nameof(CanOpenChat))]
+    private Task OpenChatAsync() => CopyAsync(ModelSettings?.ChatAddress);
+
+    /// <param name="chat">Strona do otwarcia po skopiowaniu; null = tylko skopiuj.</param>
+    private async Task CopyAsync(string? chat)
     {
         if (_typing is not null)
         {
@@ -280,12 +296,17 @@ public sealed partial class AiPromptViewModel : ObservableObject
         }
         catch (ExternalException)
         {
-            (IsError, Message) = (true, "Schowek jest zajęty przez inny program. Spróbuj jeszcze raz za chwilę.");
+            (IsError, Message) = (true, $"Schowek jest zajęty przez inny program{(chat is null ? "" : ", więc chat się nie otworzył")}. Spróbuj jeszcze raz za chwilę.");
             return;
         }
 
         _copied = Preview;
-        (IsError, Message) = (false, "Skopiowane. Wklej prompt w programie AI.");
+        (IsError, Message) = (false, chat is null ? "Skopiowane. Wklej prompt w programie AI." : "Skopiowane. Wklej prompt w otwartym chacie (Ctrl+V).");
+        if (chat is not null)
+        {
+            _dialogs.OpenAddress(chat);
+        }
+
         try
         {
             var (thinking, skills) = FromSettings();

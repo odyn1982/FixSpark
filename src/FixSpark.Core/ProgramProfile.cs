@@ -73,12 +73,26 @@ public sealed partial record ProgramProfile(
 }
 
 /// <summary>Model AI, któremu można przypisać zgłoszenie, z domyślnym stopniem myślenia i skillami.</summary>
+/// <param name="ChatLink">Strona, którą otwiera „Otwórz chat”; pusty = tego przycisku nie da się nacisnąć.</param>
 public sealed record AiModel(
     string Name,
     string Thinking,
     IReadOnlyList<string> BugSkills,
-    IReadOnlyList<string> IdeaSkills)
+    IReadOnlyList<string> IdeaSkills,
+    string ChatLink = "")
 {
+    /// <summary>Link gotowy do otwarcia; null, gdy go nie ma albo nie jest adresem https.</summary>
+    public string? ChatAddress => Address(ChatLink);
+
+    /// <summary>Link dla modelu o znanej nazwie, np. „Claude Opus”; pusty dla innych.</summary>
+    internal static string DefaultChatLink(string name) =>
+        name.Contains("Claude", StringComparison.OrdinalIgnoreCase) ? "https://claude.ai/code"
+        : name.Contains("GPT", StringComparison.OrdinalIgnoreCase) ? "https://chatgpt.com/codex"
+        : "";
+
+    internal static string? Address(string link) =>
+        Uri.TryCreate(link.Trim(), UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0 ? uri.AbsoluteUri : null;
+
     /// <summary>Tak nazywa pozycję czytnik ekranu.</summary>
     public override string ToString() => Name;
 }
