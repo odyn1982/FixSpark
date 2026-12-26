@@ -82,6 +82,7 @@
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Padding" Value="0" />
     <Setter Property="Margin" Value="0,14,0,4" />
+    <Setter Property="local:FieldNames.Field" Value="{Binding Target, RelativeSource={RelativeSource Self}}" />
   </Style>
 
   <!-- Ramki z komunikatami; kolor zawsze idzie w parze ze słowami. -->
@@ -326,7 +327,7 @@
                 </ControlTemplate>
               </ToggleButton.Template>
             </ToggleButton>
-            <TextBox x:Name="PART_EditableTextBox" Margin="1,1,28,1" VerticalAlignment="Center" IsReadOnly="{TemplateBinding IsReadOnly}" Visibility="Collapsed">
+            <TextBox x:Name="PART_EditableTextBox" Margin="1,1,28,1" VerticalAlignment="Center" IsReadOnly="{TemplateBinding IsReadOnly}" Visibility="Collapsed" AutomationProperties.Name="{TemplateBinding AutomationProperties.Name}" AutomationProperties.LabeledBy="{TemplateBinding AutomationProperties.LabeledBy}">
               <TextBox.Template>
                 <ControlTemplate TargetType="TextBox">
                   <ScrollViewer x:Name="PART_ContentHost" Focusable="False" />
@@ -432,7 +433,7 @@
             <Border DockPanel.Dock="Top" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1">
               <TabPanel Margin="12,0" IsItemsHost="True" KeyboardNavigation.TabIndex="1" />
             </Border>
-            <ContentPresenter ContentSource="SelectedContent" KeyboardNavigation.TabIndex="2" KeyboardNavigation.TabNavigation="Local" />
+            <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" KeyboardNavigation.TabIndex="2" KeyboardNavigation.TabNavigation="Local" />
           </DockPanel>
         </ControlTemplate>
       </Setter.Value>

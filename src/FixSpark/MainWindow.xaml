@@ -141,8 +141,8 @@
     <Border DockPanel.Dock="Bottom" Style="{StaticResource Footer}" Padding="16,5">
       <StackPanel>
         <DockPanel Margin="0,2,0,5" Visibility="{Binding Message, Converter={StaticResource Shown}}">
-          <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Top" Style="{StaticResource CloseIconButton}" AutomationProperties.Name="Ukryj tę wiadomość" ToolTip="Ukryj" Command="{Binding HideMessageCommand}" Visibility="{Binding IsChanging, Converter={StaticResource ShownWhenEmpty}}" />
-          <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" Content="_Przerwij" ToolTip="Zaczęta zmiana jednego zgłoszenia się dokończy" Command="{Binding StopChangingCommand}" Visibility="{Binding IsChanging, Converter={StaticResource Shown}}" />
+          <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Top" Style="{StaticResource CloseIconButton}" AutomationProperties.Name="Ukryj tę wiadomość" ToolTip="Ukryj" Command="{Binding HideMessageCommand}" Visibility="{Binding CanStop, Converter={StaticResource ShownWhenEmpty}}" />
+          <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" Content="_Przerwij" ToolTip="Zaczęta zmiana zgłoszenia się dokończy, a następne już nie ruszą" Command="{Binding StopCommand}" Visibility="{Binding CanStop, Converter={StaticResource Shown}}" />
           <ScrollViewer Focusable="False" MaxHeight="110" VerticalAlignment="Center" VerticalScrollBarVisibility="Auto">
             <TextBlock Text="{Binding Message}" local:LiveRegion.Setting="Assertive">
               <TextBlock.Style>

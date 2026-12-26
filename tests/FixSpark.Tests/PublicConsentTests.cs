@@ -1,0 +1,185 @@
+using FixSpark.Core;
+
+namespace FixSpark.Tests;
+
+/// <summary>Zgoda na publiczne repozytorium: pytanie mówi dokładnie, co zobaczy każdy, a nazwa komputera nie trafia tam nigdy.</summary>
+public sealed class PublicConsentTests
+{
+    /// <summary>Bez internetu nie wiadomo, że repozytorium jest publiczne, więc zgłoszenie w kolejce ma jeszcze nazwę komputera.</summary>
+    [Fact]
+    public async Task Computer_name_queued_offline_never_reaches_a_public_repository()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        MakePublic(desk, "ktos/repo");
+        desk.GitHub.Before = _ => throw new HttpRequestException("brak");
+        var report = await desk.TypedAsync();
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+        Assert.NotEqual("", Assert.Single(desk.Queue.Waiting()).Report.Computer);
+        desk.GitHub.Before = null;
+        var item = Assert.Single(desk.Sending.Items);
+        await desk.Sending.RetryCommand.ExecuteAsync(item);
+        Assert.True(item.NeedsAgreement);
+
+        desk.Dialogs.Answers.Enqueue("Wyślij publicznie");
+        await desk.Sending.AgreeCommand.ExecuteAsync(item);
+
+        Assert.DoesNotContain("komputera", desk.Dialogs.Questions[^1]);
+        Assert.DoesNotContain("Komputer:", Body(desk));
+    }
+
+    /// <summary>Zgoda zapisana, zanim ktoś zmienił repozytorium na publiczne, nie obejmuje nazwy komputera.</summary>
+    [Theory]
+    [InlineData("ktos/repo")]
+    [InlineData("ktos/pliki")]
+    public async Task Sender_removes_the_computer_name_by_itself(string repository)
+    {
+        using var desk = new Desk(Sample.Profile());
+        MakePublic(desk, repository);
+        await desk.Queue.AddAsync(Sample.Report() with { PublicAllowed = true }, [Sample.File("a.txt", "x")], default);
+
+        await desk.Sender.SendAsync("abc123", default);
+
+        Assert.DoesNotContain("KOMPUTER", Body(desk));
+    }
+
+    [Fact]
+    public async Task Private_repository_keeps_the_computer_name()
+    {
+        using var desk = new Desk(Sample.Profile());
+        await desk.Queue.AddAsync(Sample.Report(), [], default);
+
+        await desk.Sender.SendAsync("abc123", default);
+
+        Assert.Contains("Komputer: KOMPUTER", Body(desk));
+    }
+
+    [Fact]
+    public async Task Question_lists_everything_that_goes_out()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        MakePublic(desk, "ktos/repo");
+        var report = await desk.TypedAsync();
+        report.Prefill(new(null, ReportKind.Bug, null, null, "Oferta 12", "cena: 5", "2.0"), replace: true);
+        report.Description = "Opis";
+        report.Links = "https://example.com/a";
+
+        await report.SendCommand.ExecuteAsync(null);
+
+        var question = Assert.Single(desk.Dialogs.Questions);
+        Assert.All(["treść", "linki", "dane z programu", "imię „Jan”", "wersję Windows", "wersję programu"], part => Assert.Contains(part, question));
+        Assert.DoesNotContain("pliki", question);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Only_public_files_are_called_public(bool isQueued)
+    {
+        using var desk = new Desk(Desk.Program() with { SeparateFiles = true, FilesRepository = "ktos/pliki", FilesToken = Sample.Token });
+        await desk.Ui;
+        MakePublic(desk, "ktos/pliki");
+        desk.Clipboard.Content = [Sample.File("a.txt", "x")];
+
+        var question = await AskedAsync(desk, isQueued);
+
+        Assert.Contains("Repozytorium na pliki jest publiczne", question);
+        Assert.Contains("prywatnym", question);
+        Assert.DoesNotContain("imię", question);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Private_files_are_not_called_public(bool isQueued)
+    {
+        using var desk = new Desk(Desk.Program() with { SeparateFiles = true, FilesRepository = "ktos/pliki", FilesToken = Sample.Token });
+        await desk.Ui;
+        MakePublic(desk, "ktos/repo");
+        desk.Clipboard.Content = [Sample.File("a.txt", "x")];
+
+        var question = await AskedAsync(desk, isQueued);
+
+        Assert.Contains("Repozytorium na zgłoszenia jest publiczne", question);
+        Assert.Contains("imię „Jan”", question);
+        Assert.Contains("idą do osobnego, prywatnego repozytorium", question);
+    }
+
+    /// <summary>Podgląd i Ustawienia mówią to samo co pytanie.</summary>
+    [Fact]
+    public async Task Warnings_name_the_public_repository()
+    {
+        using var desk = new Desk(Desk.Program() with { SeparateFiles = true, FilesRepository = "ktos/pliki", FilesToken = Sample.Token });
+        await desk.Ui;
+        MakePublic(desk, "ktos/pliki");
+        var report = await desk.TypedAsync();
+        Assert.StartsWith("Repozytorium na pliki jest publiczne", report.PublicWarning);
+        await report.PreviewCommand.ExecuteAsync(null);
+        Assert.Null(desk.Dialogs.Preview!.PublicWarning);
+        desk.Clipboard.Content = [Sample.File("a.txt", "x")];
+        await report.PasteCommand.ExecuteAsync(null);
+        await report.PreviewCommand.ExecuteAsync(null);
+        Assert.StartsWith("Repozytorium na pliki jest publiczne", desk.Dialogs.Preview!.PublicWarning);
+
+        var settings = desk.NewSettings();
+        await settings.CheckCommand.ExecuteAsync(null);
+        Assert.StartsWith("Repozytorium na pliki jest publiczne", settings.Selected!.PublicWarning);
+        Assert.DoesNotContain("Repozytorium jest prywatne", settings.Selected.CheckResult);
+    }
+
+    /// <summary>Bez plików nic nie trafia do publicznego repozytorium, więc nie ma o co pytać.</summary>
+    [Fact]
+    public async Task Public_files_repository_does_not_matter_without_files()
+    {
+        using var desk = new Desk(Desk.Program() with { SeparateFiles = true, FilesRepository = "ktos/pliki", FilesToken = Sample.Token });
+        await desk.Ui;
+        MakePublic(desk, "ktos/pliki");
+        var report = await desk.TypedAsync();
+
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+
+        Assert.Empty(desk.Dialogs.Questions);
+        Assert.Single(desk.GitHub.Issues);
+    }
+
+    [Fact]
+    public async Task Waiting_report_says_that_it_goes_out_by_itself()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        desk.GitHub.Before = _ => FakeGitHub.Reply(503, "x");
+        var report = await desk.TypedAsync();
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+
+        var item = Assert.Single(desk.Sending.Items);
+        Assert.Contains("czeka", item.Status);
+        Assert.Contains("sam", item.Status);
+    }
+
+    /// <summary>Pytanie zadane od razu przy wysyłaniu albo dopiero przy zgłoszeniu, które czeka.</summary>
+    private static async Task<string> AskedAsync(Desk desk, bool isQueued)
+    {
+        desk.GitHub.Before = isQueued ? _ => throw new HttpRequestException("brak") : null;
+        var report = await desk.TypedAsync();
+        await report.PasteCommand.ExecuteAsync(null);
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+        if (isQueued)
+        {
+            desk.GitHub.Before = null;
+            var item = Assert.Single(desk.Sending.Items);
+            await desk.Sending.RetryCommand.ExecuteAsync(item);
+            await desk.Sending.AgreeCommand.ExecuteAsync(item);
+        }
+
+        return Assert.Single(desk.Dialogs.Questions);
+    }
+
+    private static void MakePublic(Desk desk, string repository) => desk.GitHub.Repositories[repository]["private"] = false;
+
+    private static string Body(Desk desk) => (string)Assert.Single(desk.GitHub.Issues)["body"]!;
+}

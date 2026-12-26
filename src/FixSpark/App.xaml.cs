@@ -42,6 +42,7 @@ public partial class App : Application
             typeof(FrameworkElement), new FrameworkPropertyMetadata(XmlLanguage.GetLanguage("pl-PL")));
 
         WheelForwarding.Register();
+        PlainLetters.Register();
 
         var arguments = StartArguments.Parse(e.Args);
         if (!TakeFolder(arguments))
@@ -64,9 +65,7 @@ public partial class App : Application
         _sender = new ReportSender(_http, _queue, () => _settings!.Current, gitHub: _gitHub);
         _sending = new SendingViewModel(_queue, _sender, _dialogs, action => Dispatcher.BeginInvoke(action));
 
-        var issues = new GitHubIssues(_gitHub, () => _settings!.Current);
-        new MainWindow(new IssueListViewModel(
-            _settings!, issues, new IssueCache(Folder), _sending, new WpfClipboardFiles(), new WpfClipboardText(), _dialogs, Thumbnails.Picture)).Show();
+        ShowList();
         _keepSending = _sending.StartAsync(_stop.Token);
 
         var waiting = _waiting!;
@@ -86,6 +85,10 @@ public partial class App : Application
         _http.Dispose();
         base.OnExit(e);
     }
+
+    private void ShowList() => new MainWindow(new IssueListViewModel(
+        _settings!, new GitHubIssues(_gitHub!, () => _settings!.Current), new IssueCache(Folder), _sending!,
+        new WpfClipboardFiles(), new WpfClipboardText(), _dialogs!, Thumbnails.Picture)).Show();
 
     /// <summary>Otwiera okno zgłoszenia albo pokazuje już otwarte, bo szkic jest jeden.</summary>
     private void ShowReport()
@@ -117,7 +120,13 @@ public partial class App : Application
             return;
         }
 
-        if (Windows.OfType<Window>().LastOrDefault(window => window.IsVisible) is { } top)
+        // Lista mogła zostać zamknięta, gdy okno zgłoszenia było jeszcze otwarte.
+        var top = Windows.OfType<Window>().LastOrDefault(window => window.IsVisible);
+        if (start.IsEmpty && top is null or ReportWindow && !Windows.OfType<MainWindow>().Any())
+        {
+            ShowList();
+        }
+        else if (top is not null)
         {
             SingleInstance.BringToFront(top);
         }
@@ -230,7 +239,7 @@ public partial class App : Application
         e.Handled = true;
         var text = SecretRedactor.Text(e.Exception.Message);
         MessageBox.Show(
-            $"Wystąpił nieoczekiwany błąd: {text}\n\nWpisana treść zapisuje się w szkicu. Jeśli okno nie działa, uruchom FixSpark ponownie.",
+            $"Wystąpił nieoczekiwany błąd: {text}\n\nTreść nowego zgłoszenia zapisuje się w szkicu. Niewysłana odpowiedź i niezapisane zmiany w Ustawieniach nie mają szkicu, więc najpierw je wyślij albo zapisz. Jeśli okno nie działa, uruchom FixSpark ponownie.",
             "FixSpark",
             MessageBoxButton.OK,
             MessageBoxImage.Error);

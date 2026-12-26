@@ -132,6 +132,60 @@ public sealed partial class XamlTests
         }
     }
 
+    /// <summary>
+    /// Sam „Target” daje tylko skrót z Alt, a czytnik ekranu nie zna wtedy nazwy pola. Wspólny styl etykiety podaje ją polu,
+    /// a lista z wpisywaniem przekazuje ją dalej, bo kursor stoi w polu w jej środku.
+    /// </summary>
+    [Fact]
+    public void Label_gives_its_name_to_the_field()
+    {
+        var theme = Load("Theme");
+        var style = Assert.Single(theme.Elements(Ui + "Style"), e => (string?)e.Attribute("TargetType") == "Label");
+        Assert.Null(style.Attribute(X + "Key"));
+        Assert.Contains(style.Elements(Ui + "Setter"), e => (string?)e.Attribute("Property") == "local:FieldNames.Field"
+            && (string?)e.Attribute("Value") == "{Binding Target, RelativeSource={RelativeSource Self}}");
+        Assert.All(WindowNames().SelectMany(name => Load(name).Descendants(Ui + "Label")), label => Assert.Null(label.Attribute("Style")));
+        Assert.Contains("AutomationProperties.SetLabeledBy(", File.ReadAllText(Folder("FieldNames.cs")));
+
+        var inner = Assert.Single(theme.Descendants(Ui + "TextBox"), e => (string?)e.Attribute(X + "Name") == "PART_EditableTextBox");
+        Assert.Equal("{TemplateBinding AutomationProperties.LabeledBy}", (string?)inner.Attribute("AutomationProperties.LabeledBy"));
+        Assert.Equal("{TemplateBinding AutomationProperties.Name}", (string?)inner.Attribute("AutomationProperties.Name"));
+    }
+
+    /// <summary>Po tej nazwie WPF znajduje treść zakładki dla czytnika ekranu. Bez niej całe Ustawienia są dla niego puste.</summary>
+    [Fact]
+    public void Tab_content_is_visible_to_a_screen_reader()
+    {
+        var content = Assert.Single(Load("Theme").Descendants(Ui + "ContentPresenter"), e => (string?)e.Attribute("ContentSource") == "SelectedContent");
+        Assert.Equal("PART_SelectedContentHost", (string?)content.Attribute(X + "Name"));
+    }
+
+    /// <summary>WPF naciska przycisk także samą literą, bez Alt, więc „w” wysłałoby zgłoszenie. Zachowanie sprawdza próba na ekranie.</summary>
+    [Fact]
+    public void Letter_without_alt_does_not_press_buttons()
+    {
+        var code = File.ReadAllText(Folder("PlainLetters.cs"));
+        Assert.Contains("RegisterClassHandler(typeof(Window), UIElement.TextInputEvent", code);
+        Assert.Contains("PlainLetters.Register();", File.ReadAllText(Folder("App.xaml.cs")));
+    }
+
+    /// <summary>Wynik wysłania jest poza przewijaną częścią, więc widać go w każdym rozmiarze okna.</summary>
+    [Fact]
+    public void Newest_result_does_not_scroll_away()
+    {
+        var window = Load("ReportWindow");
+        var status = Assert.Single(window.Descendants(Ui + "TextBlock"), e => ((string?)e.Attribute("Text"))?.Contains("LastSent.Status") == true);
+        Assert.DoesNotContain(status.Ancestors(), e => e.Name.LocalName == "ScrollViewer");
+        Assert.Contains("Scroll.ScrollToTop()", File.ReadAllText(Folder("ReportWindow.xaml.cs")));
+    }
+
+    [Theory]
+    [InlineData("SettingsWindow", "HasWaitingData")]
+    [InlineData("ReportWindow", "PublicWarning")]
+    [InlineData("MainWindow", "CanStop")]
+    public void Window_shows(string name, string property) =>
+        Assert.Contains(Load(name).Descendants().Attributes(), attribute => attribute.Value.Contains("{Binding " + property));
+
     /// <summary>Alt z literą nie może oznaczać dwóch rzeczy naraz widocznych.</summary>
     [Theory]
     [MemberData(nameof(Windows))]
@@ -315,6 +369,22 @@ public sealed partial class XamlTests
         var box = Assert.Single(Load("MessageWindow").Descendants(Ui + "TextBox"));
         Assert.Equal("True", (string?)box.Attribute("IsReadOnly"));
     }
+
+    /// <summary>Własny stopień myślenia można wpisać w obu oknach.</summary>
+    [Theory]
+    [InlineData("SettingsWindow")]
+    [InlineData("AiPromptWindow")]
+    public void Thinking_level_can_be_typed(string name)
+    {
+        var box = Named(Load(name))["ThinkingBox"];
+        Assert.Equal("True", (string?)box.Attribute("IsEditable"));
+        Assert.StartsWith("{Binding Thinking,", (string?)box.Attribute("Text"));
+    }
+
+    [Theory]
+    [InlineData("AiPromptWindow", "_prompt.CanClose()")]
+    [InlineData("MainWindow", "_list.HoldsWindows()")]
+    public void Unsaved_text_holds_the_window(string name, string check) => Assert.Contains(check, File.ReadAllText(Folder(name + ".xaml.cs")));
 
     [Fact]
     public void Removing_a_token_also_clears_the_password_box()

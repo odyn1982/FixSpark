@@ -25,18 +25,20 @@ public sealed partial class AiPromptViewModel : ObservableObject
 
     private readonly AppSettings _settings;
     private readonly IClipboardText _clipboard;
+    private readonly IDialogs _dialogs;
     private readonly string? _note;
     private readonly TimeProvider _time;
     private readonly AiPromptIssues _prepared;
     private CancellationTokenSource? _typing;
     private bool _isFilling = true;
+    private string? _copied;
 
     /// <param name="issues">Z <see cref="AiPrompt.Prepare"/>; przy wielu zgłoszeniach warto je przygotować w tle.</param>
     /// <param name="note">Czego nie udało się dołączyć; null, gdy jest wszystko.</param>
     public AiPromptViewModel(
-        AppSettings settings, AiPromptIssues issues, IClipboardText clipboard, string? note = null, TimeProvider? time = null)
+        AppSettings settings, AiPromptIssues issues, IClipboardText clipboard, IDialogs dialogs, string? note = null, TimeProvider? time = null)
     {
-        (_settings, _prepared, _clipboard, _note) = (settings, issues, clipboard, note);
+        (_settings, _prepared, _clipboard, _dialogs, _note) = (settings, issues, clipboard, dialogs, note);
         _time = time ?? TimeProvider.System;
         IsIdea = AiPrompt.IsIdea(Issues.Select(issue => issue.Issue));
 
@@ -63,7 +65,7 @@ public sealed partial class AiPromptViewModel : ObservableObject
     public partial string Model { get; set; }
 
     /// <summary>Podpowiedzi; można też wpisać własny.</summary>
-    public IReadOnlyList<string> ThinkingLevels { get; } = ["low", "medium", "high", "extra"];
+    public IReadOnlyList<string> ThinkingLevels { get; } = AppConfig.ThinkingLevels;
 
     [ObservableProperty]
     public partial string Thinking { get; set; } = "";
@@ -222,6 +224,14 @@ public sealed partial class AiPromptViewModel : ObservableObject
         Warning = warnings.Any(text => text is not null) ? string.Join('\n', warnings.Where(text => text is not null)) : null;
     }
 
+    /// <summary>Pyta, gdy ręczne poprawki nie są skopiowane. Fałsz = okno ma zostać.</summary>
+    public bool CanClose() =>
+        !IsEdited || Preview == _copied || _dialogs.Ask(
+            "Zamknąć bez kopiowania?",
+            "Podgląd ma ręczne poprawki, których nie ma w schowku. Po zamknięciu okna znikną.",
+            "Zamknij bez kopiowania",
+            "Wróć do polecenia") == 0;
+
     [RelayCommand]
     private void AddSkill()
     {
@@ -271,6 +281,7 @@ public sealed partial class AiPromptViewModel : ObservableObject
             return;
         }
 
+        _copied = Preview;
         (IsError, Message) = (false, "Skopiowane. Wklej polecenie w programie AI.");
         try
         {

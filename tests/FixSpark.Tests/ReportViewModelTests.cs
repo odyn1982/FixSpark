@@ -1047,6 +1047,122 @@ public sealed class ReportViewModelTests
         Assert.Null(desk.Queue.LoadDraft());
     }
 
+    /// <summary>Wynik na dole okna dotyczy zawsze ostatniego zgłoszenia, a nie starszego z listy.</summary>
+    [Fact]
+    public async Task Newest_result_is_kept_apart_from_the_list()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+        Assert.Null(report.LastSent);
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+        Assert.Equal("Zła kwota", report.LastSent?.Title);
+        Assert.True(report.LastSent!.IsDone);
+
+        desk.GitHub.Before = _ => throw new HttpRequestException("brak");
+        (report.Title, report.Description) = ("Drugie", "Opis");
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+        Assert.Equal("Drugie", report.LastSent?.Title);
+        Assert.False(report.LastSent!.IsDone);
+
+        desk.Dialogs.Answers.Enqueue("Usuń");
+        await desk.Sending.RemoveCommand.ExecuteAsync(desk.Sending.Items.Single(item => item.Title == "Zła kwota"));
+        Assert.Equal("Drugie", report.LastSent?.Title);
+        desk.Sending.Items.Remove(report.LastSent!);
+        Assert.Null(report.LastSent);
+    }
+
+    /// <summary>Program zapisany od nowa pod tą samą nazwą to dalej ten sam program.</summary>
+    [Fact]
+    public async Task Program_added_again_under_the_same_name_stays_chosen()
+    {
+        using var desk = new Desk(Desk.Program(name: "A"), Desk.Program("p2", "B"));
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+        report.Program = report.Programs[1];
+
+        await desk.Settings.UpdateAsync(config => config with { Programs = [config.Programs[0], Desk.Program("p3", "b ")] });
+
+        Assert.Equal("p3", report.Program?.Id);
+        Assert.Empty(report.Notices);
+    }
+
+    /// <summary>Zgłoszenie do usuniętego programu nie może po cichu pójść do innego.</summary>
+    [Fact]
+    public async Task Report_for_a_removed_program_does_not_move_to_another()
+    {
+        using var desk = new Desk(Desk.Program(name: "A"), Desk.Program("p2", "B") with { IssuesRepository = "ktos/pliki" });
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+        report.Program = report.Programs[1];
+
+        await desk.Settings.UpdateAsync(config => config with { Programs = [config.Programs[0]] });
+
+        Assert.Null(report.Program);
+        Assert.Contains("„B”", Assert.Single(report.Notices));
+        Assert.Equal("Zła kwota", report.Title);
+        await report.SendCommand.ExecuteAsync(null);
+        Assert.Contains("Wybierz program", report.Message);
+        Assert.Empty(desk.Queue.Waiting());
+
+        // Kolejny zapis ustawień dalej niczego nie wybiera, a ponowne otwarcie okna pamięta, czyje to zgłoszenie.
+        await desk.Settings.UpdateAsync(config => config with { Programs = [config.Programs[0] with { Areas = ["Nowy"] }] });
+        Assert.Null(report.Program);
+        Assert.True(await report.CloseAsync());
+        using var again = desk.NewReport();
+        await again.StartAsync();
+        Assert.Null(again.Program);
+        Assert.Contains(again.Notices, notice => notice.Contains("„B”"));
+
+        again.Program = again.Programs[0];
+        Assert.DoesNotContain(again.Notices, notice => notice.Contains("„B”"));
+        await again.SendCommand.ExecuteAsync(null);
+        await again.LastSend;
+        Assert.Single(desk.GitHub.Issues);
+    }
+
+    /// <summary>Okno zamknięte w czasie sprawdzania przed wysłaniem: szkic nie może zostać obok wysłanego zgłoszenia.</summary>
+    [Fact]
+    public async Task Closing_waits_for_the_check_before_sending()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+        using var gate = new ManualResetEventSlim();
+        desk.GitHub.Before = _ => gate.Wait(TimeSpan.FromSeconds(20)) ? null : null;
+
+        var sending = report.SendCommand.ExecuteAsync(null);
+        var closing = report.CloseAsync();
+        await Task.WhenAny(closing, Task.Delay(300));
+        Assert.False(closing.IsCompleted);
+        gate.Set();
+
+        Assert.True(await closing);
+        await sending;
+        await report.LastSend;
+        Assert.Single(desk.GitHub.Issues);
+        using var again = desk.NewReport();
+        await again.StartAsync();
+        Assert.Equal("", again.Title);
+    }
+
+    [Fact]
+    public async Task Window_closed_during_a_failed_send_stays_and_says_why()
+    {
+        using var desk = new Desk(Desk.Program(log: "/nie/ma/dziennika.log"));
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+
+        var sending = report.SendCommand.ExecuteAsync(null);
+        Assert.False(await report.CloseAsync());
+        await sending;
+
+        Assert.Contains("dziennika", report.Message);
+        Assert.True(await report.CloseAsync());
+    }
+
     [Fact]
     public async Task Saving_settings_keeps_the_choice_about_the_log()
     {

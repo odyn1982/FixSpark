@@ -45,17 +45,22 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
     private readonly Func<byte[], object?> _picture;
     private readonly TimeProvider _time;
     private readonly Action<IReadOnlyList<IssueComment>, string> _replied;
+    private readonly Action<IssueDetailsViewModel, string> _failed;
+    private readonly AttachmentIntake _files;
     private readonly List<Attempt> _attempts = [];
     private CancellationTokenSource _loading = new();
     private string _replyId = NewId();
 
     /// <param name="replied">Odpowiedzi, które są już na GitHubie, i komunikat dla osoby.</param>
+    /// <param name="failed">Powód, dla którego odpowiedź nie wyszła. Te szczegóły mogą już nie być w oknie.</param>
     internal IssueDetailsViewModel(
-        IssueRow row, GitHubIssues issues, IClipboardFiles clipboard, IDialogs dialogs, Func<byte[], object?> picture, TimeProvider time, Action<IReadOnlyList<IssueComment>, string> replied)
+        IssueRow row, GitHubIssues issues, IClipboardFiles clipboard, IDialogs dialogs, Func<byte[], object?> picture, TimeProvider time, Action<IReadOnlyList<IssueComment>, string> replied,
+        Action<IssueDetailsViewModel, string> failed)
     {
         Row = row;
         Issue = row.Issue;
-        (_issues, _clipboard, _dialogs, _picture, _time, _replied) = (issues, clipboard, dialogs, picture, time, replied);
+        (_issues, _clipboard, _dialogs, _picture, _time, _replied, _failed) = (issues, clipboard, dialogs, picture, time, replied, failed);
+        _files = new AttachmentIntake(ReplyFiles, OnFilesAdded);
         Blocks = [];
         Show();
     }
@@ -110,7 +115,7 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
 
     public bool IsReady => !IsSending;
 
-    internal bool HasReply => IsSending || !string.IsNullOrWhiteSpace(ReplyText) || ReplyFiles.Count > 0;
+    internal bool HasReply => IsSending || !string.IsNullOrWhiteSpace(ReplyText) || ReplyFiles.Count > 0 || !_files.Adding.IsCompleted;
 
     internal void StartReply() => IsReplying = true;
 
@@ -242,49 +247,67 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task PickFilesAsync() => await AddAsync(() => [.. _dialogs.PickFiles().Select(ClipboardFiles.FromPath)]);
+    private Task PickFilesAsync() => _dialogs.PickFiles() is { Count: > 0 } paths
+        ? AddAsync(() => [.. paths.Select(path => new FoundFile(ClipboardFiles.FromPath(path), null))])
+        : Task.CompletedTask;
 
     [RelayCommand]
-    private async Task PasteAsync() => await AddAsync(() => _clipboard.Read() is { Count: > 0 } files ? files : throw new IOException("W schowku nie ma obrazu ani pliku."));
+    private async Task PasteAsync()
+    {
+        IReadOnlyList<AttachmentSource> files;
+        try
+        {
+            files = _clipboard.Read();
+        }
+        catch (Exception ex) when (ex is ExternalException or IOException)
+        {
+            ReplyProblem = "Schowek jest zajęty przez inny program. Spróbuj jeszcze raz za chwilę.";
+            return;
+        }
+
+        if (files.Count == 0)
+        {
+            ReplyProblem = "W schowku nie ma obrazu ani pliku.";
+            return;
+        }
+
+        await AddAsync(() => [.. files.Select(file => new FoundFile(file, null))]);
+    }
 
     [RelayCommand]
     private void RemoveFile(AttachmentItem item) => ReplyFiles.Remove(item);
 
-    /// <summary>Zawartość od razu trafia do pamięci, bo programy do zrzutów kasują swoje pliki.</summary>
-    private async Task AddAsync(Func<IReadOnlyList<AttachmentSource>> find)
+    private Task AddAsync(Func<IReadOnlyList<FoundFile>> find)
     {
         ReplyProblem = null;
-        try
-        {
-            foreach (var file in find())
-            {
-                if (ReplyFiles.Count >= ReportText.MaxAttachments)
-                {
-                    throw new AttachmentLimitException(ReportText.TooMany);
-                }
-
-                var source = file.FileName.Length > 0 ? file : file with { FileName = $"zrzut-{ReplyFiles.Count + 1}.png" };
-                var bytes = await Task.Run(async () =>
-                {
-                    using var content = new MemoryStream();
-                    await AttachmentFiles.CopyAsync(source, content, CancellationToken.None, ReportText.MaxAttachmentBytes);
-                    return content.ToArray();
-                });
-                ReplyFiles.Add(new AttachmentItem(source with { Open = () => new MemoryStream(bytes, writable: false) }, bytes.Length, null));
-            }
-        }
-        catch (ExternalException)
-        {
-            ReplyProblem = "Schowek jest zajęty przez inny program. Spróbuj jeszcze raz za chwilę.";
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            ReplyProblem = ex.Message;
-        }
+        return _files.AddAsync(find);
     }
 
     [RelayCommand]
     private async Task SendReplyAsync()
+    {
+        IsSending = true;
+        ReplyProblem = null;
+        try
+        {
+            // Plik, który się jeszcze czyta, ma wyjść razem z tekstem. Gdy się nie uda, powód jest już pod polem.
+            await _files.WaitAsync();
+            if (ReplyProblem is null)
+            {
+                await SendReadyReplyAsync();
+            }
+        }
+        finally
+        {
+            IsSending = false;
+            if (ReplyProblem is { } problem)
+            {
+                _failed(this, problem);
+            }
+        }
+    }
+
+    private async Task SendReadyReplyAsync()
     {
         if (string.IsNullOrWhiteSpace(ReplyText) && ReplyFiles.Count == 0)
         {
@@ -292,8 +315,6 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
             return;
         }
 
-        IsSending = true;
-        ReplyProblem = null;
         var (issue, text, files) = (Issue, ReplyText, ReplyFiles.Select(item => item.Source).ToList());
         try
         {
@@ -315,7 +336,7 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
             }
             catch (PublicRepositoryException ex)
             {
-                if (_dialogs.Ask("Repozytorium jest publiczne", $"{ex.Message} Odpowiedź i jej pliki zobaczy każdy w internecie.", "Wyślij publicznie", "Nie wysyłaj") != 0)
+                if (_dialogs.Ask(PublicParts.Heading(ex.Part), $"{ex.Message} {Who(ex.Part)}", "Wyślij publicznie", "Nie wysyłaj") != 0)
                 {
                     return;
                 }
@@ -359,19 +380,31 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
         {
             ReplyProblem = $"Odpowiedź nie jest wysłana. {ex.Message} Tekst został, możesz spróbować jeszcze raz.";
         }
-        finally
+
+        // Numer, bo w czasie wysyłania osoba mogła zaznaczyć inne zgłoszenie.
+        string Who(PublicPart part) => part switch
         {
-            IsSending = false;
-        }
+            PublicPart.Files => $"Pliki z odpowiedzi do {Row.Number} zobaczy każdy w internecie. Sam tekst zostaje w prywatnym repozytorium.",
+            PublicPart.Issues => $"Odpowiedź do {Row.Number} zobaczy każdy w internecie. Jej pliki idą do osobnego, prywatnego repozytorium, ale ich nazwy będą widoczne.",
+            _ => $"Odpowiedź do {Row.Number}{(files.Count > 0 ? " i jej pliki" : "")} zobaczy każdy w internecie.",
+        };
 
         void SayUncertain(string reason) => ReplyProblem = $"Nie wiadomo, czy odpowiedź dotarła. {reason} Tekst został. Następna próba najpierw sprawdzi, czy odpowiedź jest już na GitHubie.";
+    }
+
+    private void OnFilesAdded(IReadOnlyList<string> reasons)
+    {
+        if (reasons.Count > 0)
+        {
+            ReplyProblem = string.Join('\n', reasons);
+        }
     }
 
     private void ClearReply()
     {
         IsReplying = false;
         ReplyText = "";
-        ReplyFiles.Clear();
+        _files.Clear();
         ReplyProblem = null;
         _attempts.Clear();
         _replyId = NewId();

@@ -140,6 +140,14 @@ public static partial class AiPrompt
             i = end;
         }
 
+        if (output.DropEmptySection())
+        {
+            while (output.Lines is [.., ""])
+            {
+                output.Lines.RemoveAt(output.Lines.Count - 1);
+            }
+        }
+
         if (!string.IsNullOrWhiteSpace(options.Extra))
         {
             Insert(output.Lines, extraAt, "Dodatkowo", SecretRedactor.Text(Lines(options.Extra.Trim())));
@@ -309,13 +317,23 @@ public static partial class AiPrompt
     {
         private bool _skipsBlank;
 
+        // Z tej części coś zniknęło, więc mógł zostać sam nagłówek.
+        private bool _hasLost;
+
         public List<string> Lines { get; } = [];
 
         public void Fill(string line)
         {
             var (isMissing, hasData) = Look(line);
+            if (line.StartsWith(Heading, StringComparison.Ordinal))
+            {
+                DropEmptySection();
+            }
+
             if (isMissing && !hasData)
             {
+                _hasLost = true;
+
                 // Podpis nad pustą wartością, np. „Odpowiedzi:”, też nie ma sensu.
                 if (Placeholder().Replace(line, "").Trim().Length == 0 && Lines.Count > 0 && Lines[^1].EndsWith(':'))
                 {
@@ -330,6 +348,20 @@ public static partial class AiPrompt
                 _skipsBlank = false;
                 Lines.Add(isMissing ? Substitute(WithoutEmptySentences(line)).TrimEnd() : Substitute(line));
             }
+        }
+
+        /// <summary>Usuwa ostatni nagłówek, gdy zniknęło wszystko, co pod nim było.</summary>
+        public bool DropEmptySection()
+        {
+            var heading = Lines.FindLastIndex(line => line.Length > 0);
+            var isEmpty = _hasLost && heading >= 0 && Lines[heading].StartsWith(Heading, StringComparison.Ordinal);
+            if (isEmpty)
+            {
+                Lines.RemoveRange(heading, Lines.Count - heading);
+            }
+
+            _hasLost = false;
+            return isEmpty;
         }
 
         private string WithoutEmptySentences(string line)

@@ -201,7 +201,9 @@ public sealed class AddRepositoriesTests
         Assert.Contains("po „Zapisz”", settings.Selected!.IssuesToken.Status);
         settings.AddCommand.Execute(null);
         var manual = settings.Selected!;
-        Assert.Equal((manual.Areas, manual.Services, manual.SeparateFiles), (settings.Programs[0].Areas, settings.Programs[0].Services, settings.Programs[0].SeparateFiles));
+        Assert.Equal((manual.Services, manual.SeparateFiles), (settings.Programs[0].Services, settings.Programs[0].SeparateFiles));
+        Assert.Equal("", manual.Areas);
+        Assert.All(settings.Programs.Take(2), program => Assert.Contains("Interfejs", program.Areas));
 
         await settings.SaveCommand.ExecuteAsync(null);
         Assert.Equal(

@@ -389,7 +389,7 @@ public sealed class IssueListViewModelTests
         {
             if (request.Method == "PATCH")
             {
-                desk.Ui.Post(_ => list.StopChangingCommand.Execute(null), null);
+                desk.Ui.Post(_ => list.StopCommand.Execute(null), null);
                 Thread.Sleep(50);
             }
         };
@@ -855,7 +855,7 @@ public sealed class IssueListViewModelTests
         var issues = Enumerable.Range(1, 200).Select(number => (new IssueItem(
             "p1", "ktos/repo", number, "Tytuł", text, "Błąd", null, null, null, IssueStatus.New, "jan", desk.Time.Now, desk.Time.Now, 1,
             $"https://github.com/ktos/repo/issues/{number}", []), (IReadOnlyList<string>)[text])).ToList();
-        var prompt = new AiPromptViewModel(desk.Settings, AiPrompt.Prepare(desk.Settings.Current.Programs[0], issues), desk.Clipboard);
+        var prompt = new AiPromptViewModel(desk.Settings, AiPrompt.Prepare(desk.Settings.Current.Programs[0], issues), desk.Clipboard, desk.Dialogs);
 
         var best = TimeSpan.MaxValue;
         for (var i = 0; i < 6; i++)
@@ -1098,6 +1098,133 @@ public sealed class IssueListViewModelTests
         Assert.True(best < TimeSpan.FromMilliseconds(250), $"{best}");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Windows_shutdown_is_held_only_by_an_unsent_reply(bool isHidden)
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        desk.GitHub.Add("a");
+        desk.GitHub.Add("b");
+        var list = await Started(desk);
+        var (first, second) = (list.Rows[0], list.Rows[1]);
+        list.Select([first]);
+        Assert.False(list.HoldsWindows());
+
+        list.Details!.ReplyText = "Tekst";
+        if (isHidden)
+        {
+            list.Select([second]);
+        }
+
+        Assert.True(list.HoldsWindows());
+        Assert.Contains(first.Number, list.Message);
+        Assert.Contains("nie jest wysłana", list.Message);
+        Assert.True(list.IsError);
+
+        list.Select([first]);
+        list.Details!.ReplyText = "";
+        Assert.False(list.HoldsWindows());
+    }
+
+    [Fact]
+    public async Task Loading_replies_for_many_shows_a_count_and_can_be_stopped()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        for (var i = 1; i <= 3; i++)
+        {
+            desk.GitHub.Add("z" + i)["comments"] = 1;
+        }
+
+        using var gate = new ManualResetEventSlim();
+        var asked = 0;
+        var list = desk.NewList(new GateHandler(desk.GitHub, request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/comments", StringComparison.Ordinal) && Interlocked.Increment(ref asked) == 2)
+            {
+                gate.Wait(TimeSpan.FromSeconds(20));
+            }
+
+            return null;
+        }));
+        await list.StartAsync();
+        list.Select(list.Rows);
+
+        var preparing = list.PromptCommand.ExecuteAsync(null);
+        await Desk.UntilAsync(() => list.Message?.Contains("2 z 3") == true && Volatile.Read(ref asked) == 2);
+        Assert.True(list.CanStop);
+        Assert.False(list.CanChange);
+        list.StopCommand.Execute(null);
+        gate.Set();
+        await preparing;
+
+        Assert.Null(desk.Dialogs.Prompt);
+        Assert.Equal(2, asked);
+        Assert.Contains("Przerwane", list.Message);
+        Assert.False(list.CanStop);
+
+        // Następnym razem idzie od początku do końca.
+        await list.PromptCommand.ExecuteAsync(null);
+        Assert.NotNull(desk.Dialogs.Prompt);
+        Assert.Null(list.Message);
+    }
+
+    [Fact]
+    public async Task Edited_prompt_is_not_dropped_without_asking()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var prompt = Prompt(desk, "Błąd", null);
+        Assert.True(prompt.CanClose());
+        Assert.Empty(desk.Dialogs.Questions);
+
+        prompt.Preview += "\nMoja poprawka";
+        Assert.False(prompt.CanClose());
+        Assert.Single(desk.Dialogs.Questions);
+        desk.Dialogs.Answers.Enqueue("Zamknij bez kopiowania");
+        Assert.True(prompt.CanClose());
+
+        await prompt.CopyCommand.ExecuteAsync(null);
+        Assert.True(prompt.CanClose());
+        Assert.Equal(2, desk.Dialogs.Questions.Count);
+        prompt.Preview += "\nJeszcze jedna";
+        Assert.False(prompt.CanClose());
+    }
+
+    [Fact]
+    public async Task Rows_and_choices_have_names_for_a_screen_reader()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        desk.GitHub.Add("Zła kwota", type: "Bug");
+        var list = await Started(desk);
+
+        Assert.Equal("#1, Zła kwota, Nowe, Błąd, Mój program", list.Rows[0].ToString());
+        Assert.Equal("Najnowsze", list.SortChoices[0].ToString());
+        var settings = desk.NewSettings();
+        Assert.Equal("Mój program", settings.Programs[0].ToString());
+        Assert.Equal(settings.Models[0].Name, settings.Models[0].ToString());
+        settings.Programs[0].Name = "";
+        Assert.Equal("(bez nazwy)", settings.Programs[0].ToString());
+    }
+
+    /// <summary>Oba okna podpowiadają to samo, a własny wpis zostaje.</summary>
+    [Fact]
+    public async Task Thinking_levels_are_the_same_everywhere()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        await desk.Settings.UpdateAsync(config => config with { AiModels = [new AiModel("A", "high", [], []), new AiModel("B", "xhigh", [], [])] });
+
+        string[] levels = ["low", "medium", "high", "extra"];
+        var models = desk.NewSettings().Models;
+        Assert.Equal(levels, Prompt(desk, "Błąd", null).ThinkingLevels);
+        Assert.Equal(levels, models[0].ThinkingLevels);
+        Assert.Equal([.. levels, "xhigh"], models[1].ThinkingLevels);
+    }
+
     private static async Task<IssueListViewModel> Started(Desk desk)
     {
         var list = desk.NewList();
@@ -1110,7 +1237,7 @@ public sealed class IssueListViewModelTests
         var issue = new IssueItem(
             "p1", "ktos/repo", 12, "Zła kwota", "Opis", kind, null, null, model, IssueStatus.New, "jan", desk.Time.Now, desk.Time.Now, 0, "https://github.com/ktos/repo/issues/12", []);
         settings ??= desk.Settings;
-        return new AiPromptViewModel(settings, AiPrompt.Prepare(settings.Current.Programs[0], [(issue, [])]), desk.Clipboard);
+        return new AiPromptViewModel(settings, AiPrompt.Prepare(settings.Current.Programs[0], [(issue, [])]), desk.Clipboard, desk.Dialogs);
     }
 
     private static IEnumerable<Request> Loads(Desk desk) => desk.GitHub.Sent("GET", "/issues").Where(request => request.Query.Contains("state=all"));

@@ -12,7 +12,10 @@ public sealed record ReportResult(string Id, int? Number, string? Url, string? E
     /// Repozytorium jest publiczne, a osoba się na to nie zgodziła. Po zgodzie wywołaj
     /// <see cref="ReportQueue.AllowPublic"/> i wyślij jeszcze raz.
     /// </summary>
-    public bool NeedsConsent { get; init; }
+    public bool NeedsConsent => Public != PublicPart.None;
+
+    /// <summary>Co zobaczyłby każdy; <see cref="PublicPart.None"/>, gdy zgoda nie jest potrzebna.</summary>
+    public PublicPart Public { get; init; }
 
     /// <summary>
     /// Próba, po której nie da się sprawdzić, czy zgłoszenie już powstało w poprzednim repozytorium. Po „Wyślij mimo to”
@@ -183,7 +186,7 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
 
             return new ReportResult(id, null, null, error)
             {
-                NeedsConsent = ex is SendException { NeedsConsent: true },
+                Public = (ex as SendException)?.Public ?? PublicPart.None,
                 UncertainAttempt = (ex as SendException)?.UncertainAttempt,
             };
         }
@@ -250,13 +253,21 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
             }
         }
 
-        if (!report.PublicAllowed && (issuesInfo.IsPublic || filesInfo.IsPublic))
+        var part = PublicParts.Of(issuesInfo.IsPublic, filesInfo.IsPublic);
+        if (part != PublicPart.None)
         {
-            throw new SendException(
-                $"Repozytorium „{(issuesInfo.IsPublic ? issues : files)}” jest publiczne: zgłoszenie i pliki zobaczy każdy w internecie. Czeka na Twoją zgodę.")
+            if (!report.PublicAllowed)
             {
-                NeedsConsent = true,
-            };
+                var what = part == PublicPart.Files ? "pliki" : part == PublicPart.Issues || !hasFiles ? "zgłoszenie" : "zgłoszenie i pliki";
+                throw new SendException(
+                    $"Repozytorium „{(issuesInfo.IsPublic ? issues : files)}” jest publiczne: {what} zobaczy każdy w internecie. Czeka na Twoją zgodę.")
+                {
+                    Public = part,
+                };
+            }
+
+            // Zgoda mogła powstać, zanim repozytorium stało się publiczne, a nazwa komputera nie idzie tam nigdy.
+            report = report with { Computer = "" };
         }
 
         // W repozytorium ze zgłoszeniami któregokolwiek programu może być jego kod, więc pliki nie idą tam na gałąź domyślną.
@@ -573,7 +584,7 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
     /// <summary>Powód, dla którego zgłoszenie czeka, gotowy do pokazania.</summary>
     private sealed class SendException(string message) : Exception(message)
     {
-        public bool NeedsConsent { get; init; }
+        public PublicPart Public { get; init; }
 
         public UncertainIssue? UncertainAttempt { get; init; }
     }

@@ -21,8 +21,8 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto">
       <StackPanel Margin="20,16,20,20">
         <TextBlock Style="{StaticResource Hint}" Text="To wszystko opuści ten komputer po „Wyślij zgłoszenie”. Teraz nic nie jest wysyłane. W miejscu „adres-po-wysłaniu” będzie link do pliku." />
-        <Border Style="{StaticResource DangerBox}" Margin="0,12,0,0" Visibility="{Binding IsPublic, Converter={StaticResource Shown}}">
-          <TextBlock Style="{StaticResource DangerText}" Text="Repozytorium jest publiczne: zobaczy to każdy w internecie." />
+        <Border Style="{StaticResource DangerBox}" Margin="0,12,0,0" Visibility="{Binding PublicWarning, Converter={StaticResource Shown}}">
+          <TextBlock Style="{StaticResource DangerText}" Text="{Binding PublicWarning}" />
         </Border>
         <Grid Margin="0,12,0,0">
           <Grid.ColumnDefinitions>

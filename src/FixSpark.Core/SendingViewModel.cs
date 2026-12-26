@@ -21,7 +21,7 @@ public sealed partial class SendingItem(Report report) : ObservableObject
     internal ReportResult? Result { get; private set; }
 
     [ObservableProperty]
-    public partial string Status { get; private set; } = "Czeka na wysłanie.";
+    public partial string Status { get; private set; } = "Czeka na wysłanie. Wyjdzie samo.";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanAgree), nameof(CanRetry))]
@@ -71,9 +71,14 @@ public sealed partial class SendingItem(Report report) : ObservableObject
     {
         IsWorking = !IsDone && (IsRequested || current == Id);
         Status = IsDone ? $"Wysłane jako zgłoszenie #{Result!.Number}."
-            : !IsWorking ? _error ?? "Czeka na wysłanie."
+            : !IsWorking ? Waiting()
             : current is null || current == Id ? "Wysyłam…"
             : $"Czeka na swoją kolej – najpierw kończy się wysyłanie „{currentTitle}”.";
+
+        // Bez zgody osoby nie wyjdzie samo, a powód mówi już, na co czeka.
+        string Waiting() => _error is null ? "Czeka na wysłanie. Wyjdzie samo."
+            : NeedsAgreement ? _error
+            : $"{_error} Zgłoszenie czeka, a FixSpark sam spróbuje jeszcze raz.";
     }
 }
 
@@ -182,7 +187,7 @@ public sealed partial class SendingViewModel(ReportQueue queue, ReportSender sen
 
             await ChangeAsync(() => queue.AllowResend(item.Id, attempt));
         }
-        else if (AskPublic(dialogs, item.Report))
+        else if (AskPublic(dialogs, item.Report, result.Public))
         {
             await ChangeAsync(() => queue.AllowPublic(item.Id));
         }
@@ -262,37 +267,44 @@ public sealed partial class SendingViewModel(ReportQueue queue, ReportSender sen
     [RelayCommand]
     private void HideProblem() => Problem = null;
 
+    /// <summary>Co z tego zgłoszenia zobaczy każdy. Bez plików repozytorium na pliki nie ma znaczenia.</summary>
+    internal static PublicPart PublicPartOf(Report report, PublicPart repositories) =>
+        repositories == PublicPart.Files && !HasFiles(report) ? PublicPart.None : repositories;
+
     /// <summary>Pytanie o wysłanie do publicznego repozytorium; prawda = osoba się zgadza.</summary>
-    internal static bool AskPublic(IDialogs dialogs, Report report)
+    internal static bool AskPublic(IDialogs dialogs, Report report, PublicPart part)
     {
-        var parts = new List<string> { "treść" };
-        if (report.Attachments.Count > 0)
+        // Nazwy komputera tu nie ma, bo do publicznego repozytorium nie idzie nigdy.
+        List<string?> files =
+        [
+            report.Attachments.Count > 0 ? "zdjęcia i pliki" : null,
+            string.IsNullOrWhiteSpace(report.Log) ? null : "ostatnie wpisy dziennika",
+        ];
+        List<string?> content =
+        [
+            "treść",
+            ReportText.Links(report).Count > 0 ? "linki" : null,
+            string.IsNullOrWhiteSpace(report.Context) ? null : "dane z programu (mogą zawierać ceny i koszty)",
+            $"imię „{report.Person}”",
+            "wersję Windows",
+            string.IsNullOrWhiteSpace(report.ProgramVersion) ? null : "wersję programu",
+        ];
+        var title = ReportText.Title(report);
+        var text = part switch
         {
-            parts.Add("zdjęcia i pliki");
-        }
+            // Za długi opis, linki i dane idą jako pliki.
+            PublicPart.Files => $"Pliki ze zgłoszenia „{title}” zobaczy każdy w internecie. Dotyczy to: "
+                + $"{List([.. files, .. ReportText.TextFiles(report).Select(file => file.FileName == ReportText.LogFile ? null : $"plik „{file.FileName}”")])}. Treść zgłoszenia zostaje w prywatnym repozytorium.",
+            PublicPart.Issues => $"Zgłoszenie „{title}” zobaczy każdy w internecie. Dotyczy to: {List(content)}."
+                + (HasFiles(report) ? " Zdjęcia i pliki idą do osobnego, prywatnego repozytorium, ale ich nazwy będą widoczne." : ""),
+            _ => $"Zgłoszenie „{title}” zobaczy każdy w internecie. Dotyczy to: {List([.. content[..3], .. files, .. content[3..]])}.",
+        };
+        return dialogs.Ask(PublicParts.Heading(part), text, "Wyślij publicznie", "Nie wysyłaj") == 0;
 
-        if (!string.IsNullOrWhiteSpace(report.Context))
-        {
-            parts.Add("dane z programu (mogą zawierać ceny i koszty)");
-        }
-
-        if (!string.IsNullOrWhiteSpace(report.Log))
-        {
-            parts.Add("ostatnie wpisy dziennika");
-        }
-
-        parts.Add($"imię „{report.Person}”");
-        if (report.Computer != "")
-        {
-            parts.Add($"nazwę komputera „{report.Computer}”");
-        }
-
-        return dialogs.Ask(
-            "Repozytorium jest publiczne",
-            $"Zgłoszenie „{ReportText.Title(report)}” zobaczy każdy w internecie. Dotyczy to: {string.Join(", ", parts)}.",
-            "Wyślij publicznie",
-            "Nie wysyłaj") == 0;
+        static string List(IEnumerable<string?> parts) => string.Join(", ", parts.OfType<string>());
     }
+
+    private static bool HasFiles(Report report) => report.Attachments.Count > 0 || ReportText.TextFiles(report).Count > 0;
 
     /// <summary>Gdy osoba zleciła już następną próbę, liczy się tylko jej wynik.</summary>
     private void FinishInBackground(ReportResult result)

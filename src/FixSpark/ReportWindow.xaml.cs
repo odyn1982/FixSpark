@@ -95,7 +95,19 @@ public partial class ReportWindow : Window
             // Po wysłaniu okno jest puste i czeka na następny tytuł.
             var isEmptied = _hadContent && !_report.HasContent;
             var target = !isEmptied && _focused is UIElement { IsVisible: true } element ? element : TitleBox;
-            Dispatcher.BeginInvoke(() => target.Focus(), DispatcherPriority.Input);
+            Dispatcher.BeginInvoke(() => Return(target, toTop: isEmptied), DispatcherPriority.Input);
+        }
+    }
+
+    /// <param name="toTop">Kursor w tytule przewinąłby okno tylko do niego, a wynik wysłania jest wyżej.</param>
+    private void Return(UIElement target, bool toTop)
+    {
+        target.Focus();
+        if (toTop)
+        {
+            UpdateLayout();
+            Scroll.ScrollToTop();
+            SentScroll.ScrollToTop();
         }
     }
 

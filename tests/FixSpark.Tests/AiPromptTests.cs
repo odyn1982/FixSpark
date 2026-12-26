@@ -121,10 +121,29 @@ public sealed partial class AiPromptTests
     [InlineData("a\nServis: {serwis}\nb", "a\nb")]
     [InlineData("a\n\nOdpowiedzi:\n{odpowiedzi}\n\nb", "a\n\nb")]
     [InlineData("a\n{zasady_programu}\nb", "a\nb")]
+    [InlineData("a\n\n## Praca\n- Skille: {skille}.\n\n## Dalej\nb", "a\n\n## Dalej\nb")]
+    [InlineData("a\n\n## Praca\n- Skille: {skille}.\n", "a")]
+    [InlineData("a\n## Praca\n- Skille: {skille}.\nb", "a\n## Praca\nb")]
+    [InlineData("## Moje\n## Dalej\nb", "## Moje\n## Dalej\nb")]
     public void Line_without_data_disappears(string template, string expected)
     {
         var issue = Bug with { Service = null, Body = "x" };
         Assert.Equal(expected, AiPrompt.Text(template, Program() with { AiRules = null }, Options with { Model = null, Skills = [] }, [(issue, [])]));
+    }
+
+    /// <summary>Bez modelu, stopnia i skilli nie zostaje sam nagłówek, a „Dodatkowo” stoi dalej przed zgłoszeniem.</summary>
+    [Fact]
+    public void Empty_settings_leave_no_heading()
+    {
+        var options = Options with { Model = null, Thinking = "", Skills = [], Extra = "Uwaga" };
+        foreach (var template in new[] { DefaultPrompts.Bug, DefaultPrompts.Idea })
+        {
+            var text = AiPrompt.Text(template, Program(), options, [(Bug, [])]);
+            Assert.DoesNotContain("## Ustawienia pracy", text);
+            Assert.Contains("\n\n## Jak pracować\n1.", text);
+            Assert.DoesNotContain("\n\n\n", text);
+            Assert.Contains("\n## Dodatkowo\nUwaga\n\n## Zgłoszenie\n", text);
+        }
     }
 
     [Fact]

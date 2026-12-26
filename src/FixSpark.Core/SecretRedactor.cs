@@ -109,7 +109,8 @@ public static partial class SecretRedactor
     [GeneratedRegex(@"(?<![\w.%+-])[\w.%+-]+(?:@|%40)[\w-]+(?:\.[\w-]+)*\.\p{L}{2,}", Options)]
     private static partial Regex Mail();
 
-    // Nazwa konta może mieć spacje, więc sięga do następnego ukośnika, cudzysłowu albo końca wiersza.
-    [GeneratedRegex(@"(?<folder>[a-z]:[\\/]+Users[\\/]+)[^\\/:*?""<>|\r\n']+", Options)]
+    // Nazwa konta może mieć spacje, więc sięga do następnego ukośnika, cudzysłowu, następnej ścieżki albo końca wiersza.
+    // Apostrof należy do nazwy tylko przed literą, np. „O'Brien”.
+    [GeneratedRegex(@"(?<folder>[a-z]:[\\/]+Users[\\/]+)(?:(?![a-z]:[\\/])[^\\/:*?""<>|\r\n']|'(?=\p{L}))+(?<!\s)", Options)]
     private static partial Regex UserFolder();
 }

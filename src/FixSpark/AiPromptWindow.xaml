@@ -34,7 +34,7 @@
         <DockPanel>
           <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
             <Button Margin="12,3,8,3" Style="{StaticResource PrimaryButton}" Content="_Kopiuj" Command="{Binding CopyCommand}" />
-            <Button Margin="0,3" Content="_Zamknij" Click="OnClose" IsCancel="True" />
+            <Button Margin="0,3" Content="_Zamknij" IsCancel="True" />
           </WrapPanel>
           <TextBlock VerticalAlignment="Center" Style="{StaticResource Hint}" Text="Model i stopień myślenia ustaw też w Claude albo GPT. Kopiowanie niczego nie zmienia na GitHubie." />
         </DockPanel>

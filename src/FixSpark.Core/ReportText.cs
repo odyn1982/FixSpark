@@ -33,7 +33,7 @@ public static partial class ReportText
     private const string DescriptionFile = "opis.txt";
     private const string LinksFile = "linki.txt";
     private const string ContextFile = "dane.txt";
-    private const string LogFile = "dziennik.txt";
+    internal const string LogFile = "dziennik.txt";
 
     /// <summary>Znak, którego nie widać, a który przerywa „@osoba” i „#12”.</summary>
     internal const string Joiner = "\u2060";

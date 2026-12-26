@@ -15,8 +15,11 @@ public sealed class GitHubException(string message, HttpStatusCode? status = nul
 
 /// <summary>Wynik „Sprawdź połączenie”.</summary>
 /// <param name="Missing">Czego brakuje, gotowe do pokazania. Pusta lista = nie znaleziono braków.</param>
-/// <param name="IsPublic">Czy zgłoszenie albo jego pliki zobaczy każdy w internecie.</param>
-public sealed record RepositoryCheck(IReadOnlyList<string> Missing, bool IsPublic);
+/// <param name="Public">Co zobaczy każdy w internecie.</param>
+public sealed record RepositoryCheck(IReadOnlyList<string> Missing, PublicPart Public)
+{
+    public bool IsPublic => Public != PublicPart.None;
+}
 
 /// <summary>Repozytorium razem z tokenem, który do niego służy.</summary>
 internal sealed record RepositoryAccess(string Name, string Token)
@@ -107,7 +110,7 @@ public sealed partial class GitHubClient(HttpClient http, TimeProvider? time = n
             }
         }
 
-        return new RepositoryCheck([.. missing.Distinct()], issues?.Info.IsPublic == true || files?.Info.IsPublic == true);
+        return new RepositoryCheck([.. missing.Distinct()], PublicParts.Of(issues?.Info.IsPublic == true, files?.Info.IsPublic == true));
 
         async Task<(RepositoryAccess Access, RepositoryInfo Info)?> LookAsync(string? repository, string? token, string purpose)
         {

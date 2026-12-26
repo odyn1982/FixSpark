@@ -11,25 +11,12 @@ namespace FixSpark;
 /// <param name="showReport">Otwiera okno zgłoszenia albo pokazuje już otwarte.</param>
 public sealed class WpfDialogs(Func<SettingsViewModel> settings, Action showReport) : IDialogs
 {
-    // Dwa okna Ustawień: ostatni zapis skasowałby programy i tokeny z pierwszego.
-    private readonly SingleDialog _settings = new();
-    private readonly TaskCompletionSource _firstClosed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly SettingsGate _settings = new();
     private Window? _settingsWindow;
 
     /// <summary>Kończy się, gdy Ustawienia są zamknięte.</summary>
     /// <param name="atLeastOnce">Ustawienia dopiero się otworzą, bo nie ma jeszcze programów.</param>
-    public async Task WaitForSettingsAsync(bool atLeastOnce)
-    {
-        if (atLeastOnce)
-        {
-            await _firstClosed.Task;
-        }
-
-        while (!_settings.Closed.IsCompleted)
-        {
-            await _settings.Closed;
-        }
-    }
+    public Task WaitForSettingsAsync(bool atLeastOnce) => _settings.WaitUntilClosedAsync(atLeastOnce);
 
     public int Ask(string title, string text, params string[] buttons)
     {
@@ -66,15 +53,14 @@ public sealed class WpfDialogs(Func<SettingsViewModel> settings, Action showRepo
 
     public void ShowSettings()
     {
-        var isShown = _settings.Show(() =>
+        var isShown = _settings.Show(settings, content =>
         {
-            _settingsWindow = Owned(new SettingsWindow(settings()));
+            _settingsWindow = Owned(new SettingsWindow(content));
             _settingsWindow.ShowDialog();
         });
         if (isShown)
         {
             _settingsWindow = null;
-            _firstClosed.TrySetResult();
         }
         else if (_settingsWindow is { } open)
         {

@@ -147,10 +147,17 @@ public sealed partial class ProgramEditor : ObservableObject
     public partial bool IsCheckGood { get; private set; }
 
     [ObservableProperty]
-    public partial bool IsPublic { get; private set; }
+    [NotifyPropertyChangedFor(nameof(PublicWarning))]
+    private partial PublicPart Public { get; set; }
+
+    /// <summary>Co zobaczy każdy w internecie; null, gdy nic.</summary>
+    public string? PublicWarning => PublicParts.Warning(Public) is { } warning ? $"{warning} FixSpark zapyta o zgodę przed wysłaniem." : null;
 
     [ObservableProperty]
     public partial bool IsChecking { get; private set; }
+
+    /// <summary>Tak nazywa wiersz czytnik ekranu.</summary>
+    public override string ToString() => DisplayName;
 
     /// <summary>Program w postaci do zapisu, z poprawionym zapisem repozytoriów.</summary>
     internal ProgramProfile Build() => new(
@@ -197,13 +204,13 @@ public sealed partial class ProgramEditor : ObservableObject
         var program = Build();
         IsChecking = true;
         string result;
-        var (isGood, isPublic) = (false, false);
+        var (isGood, part) = (false, PublicPart.None);
         try
         {
             var check = await Task.Run(() => gitHub.CheckAsync(program, CancellationToken.None));
-            (isGood, isPublic) = (check.Missing.Count == 0, check.IsPublic);
+            (isGood, part) = (check.Missing.Count == 0, check.Public);
             result = isGood
-                ? $"Połączenie działa. {(isPublic ? "Repozytorium jest publiczne." : "Repozytorium jest prywatne.")} Prawo zapisu sprawdzi dopiero pierwsze zgłoszenie."
+                ? $"Połączenie działa. {(part == PublicPart.None ? "Repozytorium jest prywatne." : PublicParts.Heading(part) + ".")} Prawo zapisu sprawdzi dopiero pierwsze zgłoszenie."
                 : "Brakuje:\n" + string.Join('\n', check.Missing.Select(missing => "• " + missing));
         }
         catch (Exception ex) when (ex is GitHubException or OperationCanceledException)
@@ -217,7 +224,7 @@ public sealed partial class ProgramEditor : ObservableObject
 
         if (version == _version)
         {
-            (CheckResult, IsCheckGood, IsPublic) = (result, isGood, isPublic);
+            (CheckResult, IsCheckGood, Public) = (result, isGood, part);
         }
     }
 
@@ -235,7 +242,7 @@ public sealed partial class ProgramEditor : ObservableObject
     private void ForgetCheck()
     {
         _version++;
-        (CheckResult, IsCheckGood, IsPublic) = (null, false, false);
+        (CheckResult, IsCheckGood, Public) = (null, false, PublicPart.None);
     }
 }
 
@@ -248,7 +255,7 @@ public sealed partial class ModelEditor : ObservableObject
         Thinking = model.Thinking;
         BugSkills = TextLines.Join(model.BugSkills);
         IdeaSkills = TextLines.Join(model.IdeaSkills);
-        ThinkingLevels = [.. new[] { "low", "medium", "high", "xhigh", "max", model.Thinking }.Where(level => level.Length > 0).Distinct()];
+        ThinkingLevels = [.. AppConfig.ThinkingLevels.Append(model.Thinking).Where(level => level.Length > 0).Distinct()];
     }
 
     /// <summary>Stopnie myślenia do wyboru, także własny wpisany wcześniej w pliku.</summary>
@@ -268,6 +275,9 @@ public sealed partial class ModelEditor : ObservableObject
 
     [ObservableProperty]
     public partial string IdeaSkills { get; set; } = "";
+
+    /// <summary>Tak nazywa wiersz czytnik ekranu.</summary>
+    public override string ToString() => DisplayName;
 
     internal AiModel Build() => new(Name.Trim(), Thinking.Trim(), TextLines.Split(BugSkills), TextLines.Split(IdeaSkills));
 }
@@ -343,6 +353,10 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     public partial string? Error { get; private set; }
 
+    /// <summary>Inny program przekazał zgłoszenie, a ono czeka na zamknięcie tego okna.</summary>
+    [ObservableProperty]
+    public partial bool HasWaitingData { get; internal set; }
+
     /// <summary>Zakładka: 0 programy, 1 modele AI, 2 polecenia.</summary>
     [ObservableProperty]
     public partial int Tab { get; set; }
@@ -352,13 +366,13 @@ public sealed partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private void Add()
     {
-        var program = NewProgram("", "", null);
+        var program = NewProgram("", "", null, []);
         Programs.Add(program);
         Selected = program;
     }
 
-    private static ProgramEditor NewProgram(string name, string repository, string? token) =>
-        new(new ProgramProfile(NewId(), name, repository, token, [], [], false, null, null, null, null, null), null);
+    private static ProgramEditor NewProgram(string name, string repository, string? token, IReadOnlyList<string> areas) =>
+        new(new ProgramProfile(NewId(), name, repository, token, areas, [], false, null, null, null, null, null), null);
 
     /// <summary>Okno jest już widoczne. Bez programów od razu pokazuje listę repozytoriów.</summary>
     public void Open()
@@ -388,7 +402,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         var first = Programs.Count;
         foreach (var (repository, token) in repositories.Chosen)
         {
-            Programs.Add(NewProgram(FreeName(repository.FullName), repository.FullName, token));
+            Programs.Add(NewProgram(FreeName(repository.FullName), repository.FullName, token, AppConfig.DefaultAreas));
         }
 
         Selected = Programs[first];

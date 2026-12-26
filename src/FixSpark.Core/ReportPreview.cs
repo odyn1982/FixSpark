@@ -6,11 +6,12 @@ public sealed record PreviewText(string Name, string Text);
 /// <summary>Wszystko, co opuści komputer po „Wyślij zgłoszenie”.</summary>
 /// <param name="Target">Repozytorium na zgłoszenia.</param>
 /// <param name="Files">Dokąd idą zdjęcia i pliki; null, gdy ich nie ma.</param>
+/// <param name="PublicWarning">Co zobaczy każdy; null, gdy nic.</param>
 /// <param name="Attachments">Zdjęcia i pliki dodane przez osobę, z rozmiarem.</param>
 public sealed record ReportPreview(
     string Target,
     string? Files,
-    bool IsPublic,
+    string? PublicWarning,
     string Title,
     string Kind,
     string Labels,
@@ -21,7 +22,7 @@ public sealed record ReportPreview(
     /// <summary>Stoi w treści zamiast adresów plików, bo te powstają dopiero przy wysyłce.</summary>
     private const string Address = "adres-po-wysłaniu";
 
-    internal static ReportPreview Create(AppConfig config, ProgramProfile? program, Report report, IReadOnlyList<AttachmentSource> files, bool isPublic)
+    internal static ReportPreview Create(AppConfig config, ProgramProfile? program, Report report, IReadOnlyList<AttachmentSource> files, PublicPart repositories)
     {
         var repository = Repository(program?.IssuesRepository);
         var prepared = AttachmentFiles.Prepare(report, files);
@@ -31,7 +32,7 @@ public sealed record ReportPreview(
         return new ReportPreview(
             repository,
             prepared.Count == 0 ? null : filesRepository + (ownBranch ? $", gałąź „{ReportSender.FilesBranch}”" : ""),
-            isPublic,
+            PublicParts.Warning(SendingViewModel.PublicPartOf(report, repositories)),
             ReportText.Title(report),
             report.Kind == ReportKind.Bug
                 ? "Błąd (typ „Bug”, a gdy repozytorium nie ma typów, etykieta „bug”)"

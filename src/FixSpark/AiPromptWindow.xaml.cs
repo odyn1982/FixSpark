@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Input;
 using FixSpark.Core;
@@ -17,7 +18,11 @@ public partial class AiPromptWindow : Window
         Loaded += (_, _) => ModelBox.Focus();
     }
 
-    private void OnClose(object sender, RoutedEventArgs e) => Close();
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        e.Cancel = !_prompt.CanClose();
+    }
 
     private void OnSkillKeyDown(object sender, KeyEventArgs e)
     {

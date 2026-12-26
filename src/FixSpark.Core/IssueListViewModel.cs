@@ -6,7 +6,11 @@ using CommunityToolkit.Mvvm.Input;
 namespace FixSpark.Core;
 
 /// <summary>Pozycja listy sortowania; null = według nagłówka kolumny.</summary>
-public sealed record SortChoice(string Name, IssueSort? Sort);
+public sealed record SortChoice(string Name, IssueSort? Sort)
+{
+    /// <summary>Tak nazywa pozycję czytnik ekranu.</summary>
+    public override string ToString() => Name;
+}
 
 /// <summary>Nagłówki kolumn, ze strzałką przy tej, według której lista jest posortowana.</summary>
 public sealed record IssueHeaders(string Number, string Program, string Kind, string Title, string Status, string AiModel, string Updated);
@@ -58,6 +62,7 @@ public sealed partial class IssueListViewModel : ObservableObject
     private bool _isShowing;
     private bool _isRestoring;
     private bool _stopsChanging;
+    private CancellationTokenSource? _preparing;
     private bool _isClosing;
     private Task _changing = Task.CompletedTask;
     private long _change;
@@ -210,11 +215,20 @@ public sealed partial class IssueListViewModel : ObservableObject
 
     /// <summary>Trwa zmiana zaznaczonych zgłoszeń.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanChange))]
+    [NotifyPropertyChangedFor(nameof(CanChange), nameof(CanStop))]
+    [NotifyCanExecuteChangedFor(nameof(PromptCommand))]
     public partial bool IsChanging { get; private set; }
 
+    /// <summary>Trwa zbieranie odpowiedzi do polecenia dla AI.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanChange), nameof(CanStop))]
+    private partial bool IsPreparing { get; set; }
+
+    /// <summary>Trwa coś, co można przerwać.</summary>
+    public bool CanStop => IsChanging || IsPreparing;
+
     /// <summary>Można zmienić zaznaczone.</summary>
-    public bool CanChange => HasSelection && !IsChanging;
+    public bool CanChange => HasSelection && !CanStop;
 
     /// <summary>Zapis filtrów do ustawień; nie kończy się wyjątkiem.</summary>
     internal Task FilterSaving { get; private set; } = Task.CompletedTask;
@@ -307,7 +321,7 @@ public sealed partial class IssueListViewModel : ObservableObject
             return false;
         }
 
-        var replies = _replies.Append(Details).OfType<IssueDetailsViewModel>().Distinct().Where(details => details.HasReply).ToList();
+        var replies = Unsent();
         var sending = replies.Where(details => details.IsSending).ToList();
         if (sending.Count > 0 && _dialogs.Ask(
             "Zamknąć w czasie wysyłania?",
@@ -334,7 +348,8 @@ public sealed partial class IssueListViewModel : ObservableObject
         if (failed.Count > 0)
         {
             _isClosing = false;
-            Say($"Okno zostaje otwarte, bo nie udało się wysłać odpowiedzi do {string.Join(", ", failed.Select(details => details.Row.Number))}. Powód jest pod polem odpowiedzi.", isError: true);
+            var reasons = failed.Select(details => details.ReplyProblem is { } problem ? $"\n{details.Row.Number}: {problem}" : "");
+            Say($"Okno zostaje otwarte, bo nie udało się wysłać odpowiedzi do {string.Join(", ", failed.Select(details => details.Row.Number))}.{string.Concat(reasons)}", isError: true);
             return false;
         }
 
@@ -352,6 +367,22 @@ public sealed partial class IssueListViewModel : ObservableObject
         await CacheSaving;
         return true;
     }
+
+    /// <summary>Windows chce się zamknąć. Prawda = nie teraz, bo odpowiedź nie jest wysłana, a szkicu nie ma; okno mówi dlaczego.</summary>
+    public bool HoldsWindows()
+    {
+        if (Unsent() is not { Count: > 0 } replies)
+        {
+            return false;
+        }
+
+        var numbers = string.Join(", ", replies.Select(details => details.Row.Number));
+        Say($"Windows chce się zamknąć, a odpowiedź do {numbers} nie jest wysłana i zniknęłaby. Wyślij ją albo usuń przyciskiem „Anuluj” pod jej polem.", isError: true);
+        return true;
+    }
+
+    /// <summary>Odpowiedzi, których nie ma jeszcze na GitHubie, także przy zgłoszeniach, których teraz nie widać.</summary>
+    private List<IssueDetailsViewModel> Unsent() => [.. _replies.Append(Details).OfType<IssueDetailsViewModel>().Distinct().Where(details => details.HasReply)];
 
     partial void OnSearchChanged(string value) => OnFilterChanged();
 
@@ -861,7 +892,7 @@ public sealed partial class IssueListViewModel : ObservableObject
 
         Details = row is null ? null
             : _replies.Find(details => details.Row == row)
-                ?? new IssueDetailsViewModel(row, _issues, _clipboard, _dialogs, _picture, _time, (comments, message) => OnReplied(row, comments, message));
+                ?? new IssueDetailsViewModel(row, _issues, _clipboard, _dialogs, _picture, _time, (comments, message) => OnReplied(row, comments, message), OnReplyFailed);
         if (Details is { } details)
         {
             details.Refresh();
@@ -876,6 +907,15 @@ public sealed partial class IssueListViewModel : ObservableObject
         Say(message);
         ShowData();
         SaveChanged([row]);
+    }
+
+    /// <summary>Gdy osoba patrzy już na inne zgłoszenie, powód spod pola odpowiedzi nie jest widoczny.</summary>
+    private void OnReplyFailed(IssueDetailsViewModel details, string problem)
+    {
+        if (details != Details)
+        {
+            Say($"{details.Row.Number}: {problem} Tekst jest przy tym zgłoszeniu.", isError: true);
+        }
     }
 
     private void ShowMenus()
@@ -975,7 +1015,7 @@ public sealed partial class IssueListViewModel : ObservableObject
     private void Reply() => Details?.StartReply();
 
     /// <summary>Otwiera okno „Polecenie dla AI” dla zaznaczonych zgłoszeń jednego programu.</summary>
-    [RelayCommand(CanExecute = nameof(HasSelection))]
+    [RelayCommand(CanExecute = nameof(CanChange))]
     private async Task PromptAsync()
     {
         var issues = SelectedRows.Select(row => row.Issue).ToList();
@@ -990,7 +1030,31 @@ public sealed partial class IssueListViewModel : ObservableObject
             return;
         }
 
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+        AiPromptViewModel prompt;
+        (_preparing, IsPreparing) = (stop, true);
+        try
+        {
+            prompt = await PreparePromptAsync(program, issues, stop.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            Say("Przerwane. Polecenie nie jest złożone.");
+            return;
+        }
+        finally
+        {
+            (_preparing, IsPreparing) = (null, false);
+        }
+
+        Message = null;
+        _dialogs.ShowAiPrompt(prompt);
+    }
+
+    private async Task<AiPromptViewModel> PreparePromptAsync(ProgramProfile program, List<IssueItem> issues, CancellationToken cancellationToken)
+    {
         var ready = new List<(IssueItem, IReadOnlyList<string>)>();
+        var (count, next) = (issues.Count(issue => issue.Comments > 0), 0);
         var missing = new List<int>();
         var reason = "";
         foreach (var issue in issues)
@@ -998,10 +1062,10 @@ public sealed partial class IssueListViewModel : ObservableObject
             IReadOnlyList<string> comments = [];
             if (issue.Comments > 0)
             {
-                Say("Pobieram odpowiedzi…");
+                Say(count == 1 ? "Pobieram odpowiedzi…" : $"Pobieram odpowiedzi… {++next} z {count}");
                 try
                 {
-                    var loaded = await Task.Run(() => _issues.CommentsAsync(issue, _stop.Token));
+                    var loaded = await Task.Run(() => _issues.CommentsAsync(issue, cancellationToken));
                     comments = [.. loaded.Select(comment => $"{comment.Author} ({Dates.Full(comment.CreatedAt, _time.LocalTimeZone)}):\n{comment.Body}")];
                 }
                 catch (GitHubException ex)
@@ -1009,35 +1073,35 @@ public sealed partial class IssueListViewModel : ObservableObject
                     missing.Add(issue.Number);
                     reason = ex.Message;
                 }
-                catch (OperationCanceledException)
-                {
-                    return;
-                }
             }
 
             ready.Add((issue, comments));
         }
 
         Say("Składam polecenie…");
-        var prepared = await Task.Run(() => AiPrompt.Prepare(program, ready));
-        Message = null;
+        var prepared = await Task.Run(() => AiPrompt.Prepare(program, ready), cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         var note = missing.Count == 0 ? null
             : $"W poleceniu nie ma odpowiedzi do {string.Join(", ", missing.Select(number => $"#{number}"))}, bo nie udało się ich pobrać. {reason}";
-        _dialogs.ShowAiPrompt(new AiPromptViewModel(_settings, prepared, _clipboardText, note, _time));
+        return new AiPromptViewModel(_settings, prepared, _clipboardText, _dialogs, note, _time);
     }
 
     // ---- Zmiany na GitHubie ----
 
-    /// <summary>Kończy zmianę kilku zgłoszeń po tym, które jest w trakcie.</summary>
+    /// <summary>Kończy zmianę kilku zgłoszeń po tym, które jest w trakcie, albo składanie polecenia dla AI.</summary>
     [RelayCommand]
-    private void StopChanging() => _stopsChanging = true;
+    private void Stop()
+    {
+        _stopsChanging = true;
+        _preparing?.Cancel();
+    }
 
     /// <summary>Zmienia zaznaczone po kolei. Nieudane nie zatrzymuje następnych, a na końcu widać każde z powodem.</summary>
     /// <param name="what">Co zrobić, np. „ustawić „Status: Nowe””.</param>
     private async Task ChangeAsync(string what, Func<IssueItem, Task<IssueData>> change)
     {
         var rows = SelectedRows;
-        if (rows.Count == 0 || IsChanging || _isClosing)
+        if (!CanChange || _isClosing)
         {
             return;
         }

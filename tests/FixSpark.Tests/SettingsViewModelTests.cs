@@ -191,7 +191,7 @@ public sealed class SettingsViewModelTests
         await settings.CheckCommand.ExecuteAsync(null);
         Assert.Contains("Połączenie działa", program.CheckResult);
         Assert.Contains("prywatne", program.CheckResult);
-        Assert.False(program.IsPublic);
+        Assert.Null(program.PublicWarning);
 
         program.IssuesToken.Enter("ghp_testnowy");
         Assert.Null(program.CheckResult);
@@ -199,7 +199,7 @@ public sealed class SettingsViewModelTests
         desk.GitHub.Repositories["ktos/repo"] = FakeGitHub.Repository(1, isPrivate: false);
         await settings.CheckCommand.ExecuteAsync(null);
         Assert.All(desk.GitHub.Requests, request => Assert.Equal("ghp_testnowy", request.Token));
-        Assert.True(program.IsPublic);
+        Assert.NotNull(program.PublicWarning);
 
         program.IssuesRepository = "ktos/brak";
         await settings.CheckCommand.ExecuteAsync(null);

@@ -33,6 +33,9 @@ public sealed class IssueRow : ObservableObject
     /// <summary>Kiedy ostatnio coś się zmieniło, np. „dziś 14:10”.</summary>
     public string Updated { get; private set; }
 
+    /// <summary>Tak nazywa wiersz czytnik ekranu.</summary>
+    public override string ToString() => string.Join(", ", new[] { Number, Title, Status, Kind, Program }.Where(text => !string.IsNullOrEmpty(text)));
+
     internal IssueData Data { get; private set; }
 
     /// <summary>Numer ostatniej zmiany zrobionej w tym programie; wczytywanie zaczęte wcześniej jej nie cofa.</summary>

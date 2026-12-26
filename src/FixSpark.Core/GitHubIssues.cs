@@ -34,7 +34,11 @@ public sealed class EarlierReplyException(IReadOnlyList<IssueComment> found) : E
 }
 
 /// <summary>Repozytorium jest publiczne i potrzebna jest zgoda osoby. Nic nie zostało wysłane.</summary>
-public sealed class PublicRepositoryException(string message) : Exception(message);
+/// <param name="part">Co zobaczyłby każdy.</param>
+public sealed class PublicRepositoryException(string message, PublicPart part) : Exception(message)
+{
+    public PublicPart Part { get; } = part;
+}
 
 /// <summary>Zmiana zgłoszenia się nie udała. Komunikat można pokazać osobie.</summary>
 /// <param name="current">Zgłoszenie takie, jakie jest teraz na GitHubie; null, gdy nie wiadomo.</param>
@@ -161,7 +165,7 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
             var targetInfo = target == repository ? info : await gitHub.GetRepositoryAsync(target, cancellationToken).ConfigureAwait(false);
             if (!options.PublicAllowed && (info.IsPublic || targetInfo.IsPublic))
             {
-                throw new PublicRepositoryException($"Repozytorium „{(info.IsPublic ? repository : target)}” jest publiczne.");
+                throw new PublicRepositoryException($"Repozytorium „{(info.IsPublic ? repository : target)}” jest publiczne.", PublicParts.Of(info.IsPublic, targetInfo.IsPublic));
             }
 
             var result = new List<SentAttachment>();

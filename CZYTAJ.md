@@ -39,7 +39,7 @@ Tokenu nie wysyłaj nikomu i nie wklejaj do zgłoszeń. Gdy ktoś go pozna, usu�
 ## Dodawanie programów
 
 1. W oknie „Dodaj z GitHuba…” zaznacz repozytoria albo naciśnij „Zaznacz wszystkie”, a potem „Dodaj (N)”.
-2. W Ustawieniach możesz zmienić nazwę programu i wpisać obszary, serwisy, plik programu i plik dziennika. To nie jest obowiązkowe.
+2. W Ustawieniach możesz zmienić nazwę programu, poprawić gotowe obszary (lista „Dotyczy”) i wpisać serwisy, plik programu i plik dziennika. To nie jest obowiązkowe.
 3. Naciśnij „Zapisz”. Wcześniej nic się nie zapisuje.
 
 Repozytorium, którego nie ma na liście, dodasz przyciskiem „Dodaj ręcznie”. Tak jest na przykład z repozytoriami organizacji, w których jesteś współpracownikiem z zewnątrz.
@@ -58,7 +58,7 @@ Repozytorium, którego nie ma na liście, dodasz przyciskiem „Dodaj ręcznie�
 - „Zapisz do pliku…” robi archiwum zip i niczego nie wysyła.
 - Niedokończone zgłoszenie zapisuje się samo i wraca po ponownym otwarciu, także z danymi z innego programu.
 - Każde zgłoszenie ma Twoje imię i wersję Windows, a w prywatnym repozytorium także nazwę komputera. Imię zmienisz w Ustawieniach w polu „Twoje imię w zgłoszeniach”. Pod nim możesz wyłączyć „Dodawaj nazwę komputera”.
-- Przy publicznym repozytorium zgłoszenie z Twoim imieniem, zdjęcia, dziennik i dane z innego programu, na przykład ceny i koszty, zobaczy każdy w internecie. FixSpark pyta wtedy o zgodę przed każdą wysyłką.
+- Przy publicznym repozytorium zgłoszenie z Twoim imieniem, zdjęcia, dziennik i dane z innego programu, na przykład ceny i koszty, zobaczy każdy w internecie. FixSpark pyta wtedy o zgodę przed każdą wysyłką. Gdy publiczne jest tylko osobne repozytorium na pliki, każdy zobaczy same pliki.
 - FixSpark ukrywa w tekście rozpoznane hasła, tokeny i klucze, a w dzienniku i danych z innego programu także adresy e-mail i nazwę konta Windows w ścieżkach. Nie rozpozna jednak wszystkiego. Na zdjęciach nie ukrywa niczego. Sprawdź je przed wysłaniem.
 
 ## Lista zgłoszeń
@@ -66,8 +66,8 @@ Repozytorium, którego nie ma na liście, dodasz przyciskiem „Dodaj ręcznie�
 Główne okno pokazuje zgłoszenia ze wszystkich programów, także te dodane wprost na GitHubie.
 
 - Filtry są nad listą. W każdym można wybrać kilka wartości. „Wyczyść filtry” pokazuje znowu wszystko.
-- Status, rodzaj, model AI i etykiety zmieniasz na dole okna albo pod prawym przyciskiem myszy, także dla kilku zaznaczonych zgłoszeń.
-- „Dodaj odpowiedź…” dopisuje komentarz na GitHubie, także ze zdjęciami.
+- Status, model AI, rodzaj, „Dotyczy”, serwis i etykiety zmieniasz na dole okna albo pod prawym przyciskiem myszy, także dla kilku zaznaczonych zgłoszeń.
+- „Dodaj odpowiedź…” dopisuje komentarz na GitHubie, także ze zdjęciami. Niewysłana odpowiedź nie ma szkicu, więc FixSpark wstrzymuje wtedy zamykanie Windows.
 - Lista odświeża się co 5 minut. Bez internetu widać ostatnio pobraną.
 
 ## Polecenie dla AI

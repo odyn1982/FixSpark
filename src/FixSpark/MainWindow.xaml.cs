@@ -76,9 +76,15 @@ public partial class MainWindow : Window
         _list.PropertyChanged -= OnListChanged;
     }
 
-    /// <summary>Windows się zamyka i nie będzie czekać.</summary>
+    /// <summary>Windows się zamyka i nie będzie czekać. Niewysłana odpowiedź nie ma szkicu, więc wtedy prosi o wstrzymanie.</summary>
     private void OnSessionEnding(object sender, SessionEndingCancelEventArgs e)
     {
+        if (_list.HoldsWindows())
+        {
+            e.Cancel = true;
+            return;
+        }
+
         // Zamykanie może jeszcze odwołać coś innego. Prawdziwe zamknie okno, zanim przyjdzie kolej na to polecenie.
         _canClose = true;
         Dispatcher.BeginInvoke(() => _canClose = false, DispatcherPriority.ContextIdle);

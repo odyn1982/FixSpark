@@ -90,6 +90,10 @@ public sealed class SecretRedactorTests
     [InlineData("file:///C:/Users/jan.k/Desktop", "file:///C:/Users/***/Desktop")]
     [InlineData("w 'C:\\Users\\Jan'\nnastępny wiersz", "w 'C:\\Users\\***'\nnastępny wiersz")]
     [InlineData(@"C:\Users\***\x", @"C:\Users\***\x")]
+    [InlineData(@"kopia C:\Users\Jan do D:\Users\Ewa", @"kopia C:\Users\*** D:\Users\***")]
+    [InlineData(@"C:\Users\Jan;D:/Users/Ewa/x", @"C:\Users\***D:/Users/***/x")]
+    [InlineData(@"C:\Users\O'Brien\x", @"C:\Users\***\x")]
+    [InlineData(@"w 'C:\Users\O'Brien' i dalej", @"w 'C:\Users\***' i dalej")]
     [InlineData(@"C:\Programy\Users.txt", @"C:\Programy\Users.txt")]
     public void Windows_user_name_disappears_from_data(string text, string expected)
     {
@@ -116,6 +120,8 @@ public sealed class SecretRedactorTests
     [InlineData("token%3D")]
     [InlineData(";password")]
     [InlineData("c:/Users/")]
+    [InlineData("c:/Users/ ")]
+    [InlineData("c:/Users/a'")]
     public void Long_text_is_checked_quickly(string part)
     {
         // Długość rośnie, aż pomiar trwa tyle, że da się go z czymś porównać; zły wzorzec staje na krótkim tekście.

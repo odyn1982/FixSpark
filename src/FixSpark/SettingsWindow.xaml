@@ -28,6 +28,9 @@
     </DataTemplate>
   </Window.Resources>
   <DockPanel>
+    <Border DockPanel.Dock="Top" Margin="20,12,20,8" Style="{StaticResource InfoBox}" Visibility="{Binding HasWaitingData, Converter={StaticResource Shown}}">
+      <TextBlock Style="{StaticResource InfoText}" Text="Inny program przekazał zgłoszenie. Czeka i otworzy się, gdy zamkniesz Ustawienia." local:LiveRegion.Setting="Polite" />
+    </Border>
     <Border DockPanel.Dock="Bottom" Style="{StaticResource Footer}">
       <DockPanel>
         <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Bottom">
@@ -117,8 +120,8 @@
                   </Style>
                 </TextBlock.Style>
               </TextBlock>
-              <Border Margin="0,8,0,0" Style="{StaticResource DangerBox}" Visibility="{Binding IsPublic, Converter={StaticResource Shown}}">
-                <TextBlock Style="{StaticResource DangerText}" Text="Repozytorium jest publiczne. Zgłoszenia, zdjęcia, dziennik i dane z programu zobaczy każdy w internecie. FixSpark zapyta o zgodę przed każdą wysyłką." />
+              <Border Margin="0,8,0,0" Style="{StaticResource DangerBox}" Visibility="{Binding PublicWarning, Converter={StaticResource Shown}}">
+                <TextBlock Style="{StaticResource DangerText}" Text="{Binding PublicWarning}" />
               </Border>
 
               <Grid>
@@ -190,7 +193,7 @@
               <Label Content="_Nazwa modelu" Target="{Binding ElementName=ModelNameBox}" />
               <TextBox x:Name="ModelNameBox" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
               <Label Content="_Stopień myślenia" Target="{Binding ElementName=ThinkingBox}" />
-              <ComboBox x:Name="ThinkingBox" Width="200" HorizontalAlignment="Left" ItemsSource="{Binding ThinkingLevels}" SelectedItem="{Binding Thinking}" />
+              <ComboBox x:Name="ThinkingBox" Width="200" HorizontalAlignment="Left" IsEditable="True" ToolTip="Wybierz z listy albo wpisz własny" ItemsSource="{Binding ThinkingLevels}" Text="{Binding Thinking, UpdateSourceTrigger=PropertyChanged}" />
               <Label Content="Skille przy _błędzie" Target="{Binding ElementName=BugSkillsBox}" />
               <TextBox x:Name="BugSkillsBox" MinHeight="110" MaxHeight="260" Style="{StaticResource LinesBox}" Text="{Binding BugSkills, UpdateSourceTrigger=PropertyChanged}" />
               <Label Content="Skille przy p_omyśle" Target="{Binding ElementName=IdeaSkillsBox}" />

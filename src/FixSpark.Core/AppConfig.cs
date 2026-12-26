@@ -29,6 +29,12 @@ public sealed record AppConfig(
     public static IReadOnlyList<AiModel> DefaultAiModels { get; } =
         [new("Claude", "high", BugSkills, IdeaSkills), new("GPT", "high", BugSkills, IdeaSkills)];
 
+    /// <summary>Stopnie myślenia do wyboru; można też wpisać własny.</summary>
+    public static IReadOnlyList<string> ThinkingLevels { get; } = ["low", "medium", "high", "extra"];
+
+    /// <summary>Lista „Dotyczy” programu dodanego z GitHuba; można ją zmienić w Ustawieniach.</summary>
+    public static IReadOnlyList<string> DefaultAreas { get; } = ["Interfejs", "Działanie", "Dane", "Inne"];
+
     /// <summary>Ustawienia przy pierwszym uruchomieniu.</summary>
     public static AppConfig Default { get; } = new(Environment.UserName, [], DefaultAiModels, null, null, null);
 }
