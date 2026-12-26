@@ -1066,4 +1066,23 @@ public sealed class ReportSenderTests : IDisposable
         Assert.Equal(Timeout.InfiniteTimeSpan, client.Timeout);
         Assert.False(GitHubClient.CreateHandler().AllowAutoRedirect);
     }
+
+    [Fact]
+    public async Task Report_removed_while_files_are_sent_sends_nothing_more()
+    {
+        await Add(null, Sample.File("a.txt", "a"), Sample.File("b.txt", "b"));
+        _gitHub.After = request =>
+        {
+            if (request.Method == "PUT")
+            {
+                Directory.Delete(Path.Combine(_folder.Path, "kolejka", "abc123"), recursive: true);
+            }
+        };
+
+        var result = await Send();
+
+        Assert.Contains("nie ma już w kolejce", result.Error);
+        Assert.Single(_gitHub.Sent("PUT", "/contents/"));
+        Assert.Empty(_gitHub.Issues);
+    }
 }

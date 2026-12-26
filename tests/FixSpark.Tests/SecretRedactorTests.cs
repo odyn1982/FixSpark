@@ -69,6 +69,64 @@ public sealed class SecretRedactorTests
     }
 
     [Theory]
+    [InlineData("Klucz API: TAJNEabcdef", "Klucz API: ***")]
+    [InlineData("klucz_api: TAJNEabcdef", "klucz_api: ***")]
+    [InlineData("klucz do API = TAJNEabcdef", "klucz do API = ***")]
+    [InlineData("API key: TAJNEabcdef", "API key: ***")]
+    [InlineData("klucz=TAJNEabcdef", "klucz=***")]
+    [InlineData("klucz: TAJNEabcdef123456", "klucz: ***")]
+    [InlineData("Cookie: ASP.NET_SessionId=TAJNEabc; .AUTH=TAJNEdef\nHost: x", "Cookie: ***\nHost: x")]
+    [InlineData("Set-Cookie: sessionid=TAJNEabc; Path=/; HttpOnly", "Set-Cookie: ***")]
+    [InlineData("{\"Cookie\":\"a=TAJNE; b=TAJNE\",\"x\":1}", "{\"Cookie\":\"***\",\"x\":1}")]
+    [InlineData("{\"Set-Cookie\":[\"a=TAJNE; Path=/\"],\"x\":1}", "{\"Set-Cookie\":***,\"x\":1}")]
+    [InlineData("AccountName=x;AccountKey=TAJNEabc==;EndpointSuffix=y", "AccountName=x;AccountKey=***;EndpointSuffix=y")]
+    [InlineData("https://x.example.com/a?sv=2020&sig=TAJNE%2Fabc&se=1", "https://x.example.com/a?sv=2020&sig=***&se=1")]
+    [InlineData("https://x.example.com/a?X-Amz-Signature=TAJNE&a=1", "https://x.example.com/a?X-Amz-Signature=***&a=1")]
+    [InlineData("user=jan&pass=TAJNE", "user=jan&pass=***")]
+    [InlineData("passphrase=TAJNE", "passphrase=***")]
+    [InlineData("credentials: TAJNE", "credentials: ***")]
+    [InlineData("PIN: 1234TAJNE", "PIN: ***")]
+    [InlineData("pin=123456", "pin=***")]
+    [InlineData("{\"pin\":\"1234\",\"pass\":\"TAJNE\"}", "{\"pin\":\"***\",\"pass\":\"***\"}")]
+    [InlineData("{\"bearer\": \"TAJNEabcdef\"}", "{\"bearer\": \"***\"}")]
+    [InlineData("{\"tokenValue\": \"TAJNE\"}", "{\"tokenValue\": \"***\"}")]
+    [InlineData("{\"apiKeyValue\": \"TAJNE\"}", "{\"apiKeyValue\": \"***\"}")]
+    [InlineData("{\"passwordHash\": \"TAJNE\"}", "{\"passwordHash\": \"***\"}")]
+    [InlineData("program --password TAJNE --user jan", "program --password *** --user jan")]
+    [InlineData("program --db-password \"Ala ma TAJNE\" -x", "program --db-password \"***\" -x")]
+    [InlineData("program --api-key=TAJNE -x", "program --api-key=*** -x")]
+    [InlineData("Connect -Password 'Ala ma TAJNE' -x", "Connect -Password '***' -x")]
+    [InlineData("password:\n  TAJNE\ndalej", "password:\n  ***\ndalej")]
+    [InlineData("token=\r\nTAJNE", "token=\r\n***")]
+    [InlineData("Klucz API:\nTAJNE", "Klucz API:\n***")]
+    [InlineData("{\"password\":\n  \"Ala ma TAJNE\"}", "{\"password\":\n  \"***\"}")]
+    public void Other_names_of_secrets_are_known(string text, string expected)
+    {
+        Assert.Equal(expected, SecretRedactor.Text(text));
+        Assert.Equal(expected, SecretRedactor.Text(expected));
+    }
+
+    /// <summary>Wartości są sklejane, bo repozytorium jest publiczne i szukają w nim automaty do prawdziwych kluczy.</summary>
+    [Theory]
+    [InlineData("AKIA", "TAJNETAJNETAJNE1")]
+    [InlineData("AIza", "SyTAJNETAJNETAJNETAJNETAJNETAJNE123")]
+    [InlineData("xoxb", "-1234-TAJNE-TAJNE")]
+    [InlineData("xoxp", "-1234-TAJNE-TAJNE")]
+    [InlineData("sk_live", "_TAJNETAJNETAJNETAJNE")]
+    [InlineData("sk_test", "_TAJNETAJNETAJNETAJNE")]
+    [InlineData("glpat", "-TAJNETAJNETAJNETAJNE")]
+    public void Keys_are_known_by_their_shape(string start, string rest)
+    {
+        Assert.Equal("ustaw *** i dalej", SecretRedactor.Text($"ustaw {start}{rest} i dalej"));
+        Assert.Equal("ustaw *** i dalej", SecretRedactor.Tokens($"ustaw {start}{rest} i dalej"));
+    }
+
+    [Fact]
+    public void Slack_webhook_address_loses_its_secret_part() => Assert.Equal(
+        "https://hooks.slack.com/services/*** dalej",
+        SecretRedactor.Text("https://hooks.slack.com/" + "services/T000/B000/TAJNEabcdef dalej"));
+
+    [Theory]
     [InlineData("Klient jan.test+a@example.com kupił", "Klient ***@*** kupił")]
     [InlineData("?mail=jan%40sklep.example.com&a=1", "?mail=***@***&a=1")]
     [InlineData("Cena 5 @ 10,00", "Cena 5 @ 10,00")]
@@ -81,6 +139,16 @@ public sealed class SecretRedactorTests
     [Theory]
     [InlineData("Kwota 12,50 zł jest zła; https://example.com/a?b=c")]
     [InlineData("Oferta 123456789, SKU AB-1")]
+    [InlineData("Nie mam klucza, bo klucz do szafy leży na stole")]
+    [InlineData("Klucz: niebieski, obok drzwi")]
+    [InlineData("Klucz API nie działa, a klucz w tabeli się powtarza")]
+    [InlineData("Złamany pin wtyczki. Pin: 13 jest krzywy, a pin 1234 nie")]
+    [InlineData("Cookie: okno z pytaniem zasłania przycisk")]
+    [InlineData("Testy: pass: 12, fail: 3")]
+    [InlineData("Hasło nie działa po zmianie, token też")]
+    [InlineData("Hasło:\n- pole jest puste\n- przycisk nie działa")]
+    [InlineData("Podpis (signature) jest pod spodem: obok ceny")]
+    [InlineData("compass=północ, bypass=1")]
     [InlineData("")]
     public void Other_text_stays(string text) => Assert.Equal(text, SecretRedactor.Text(text));
 
@@ -122,11 +190,25 @@ public sealed class SecretRedactorTests
     [InlineData("c:/Users/")]
     [InlineData("c:/Users/ ")]
     [InlineData("c:/Users/a'")]
+    [InlineData("Cookie: ")]
+    [InlineData("cookie: a")]
+    [InlineData("klucz ")]
+    [InlineData("klucz: 1a")]
+    [InlineData("password:\n")]
+    [InlineData("password: \n ")]
+    [InlineData("-password ")]
+    [InlineData("--")]
+    [InlineData("-token\t")]
+    [InlineData("pin:1")]
+    [InlineData("api ")]
+    [InlineData("hooks.slack.com/services/")]
+    [InlineData("AKIA")]
+    [InlineData("xoxb-")]
     public void Long_text_is_checked_quickly(string part)
     {
-        // Długość rośnie, aż pomiar trwa tyle, że da się go z czymś porównać; zły wzorzec staje na krótkim tekście.
+        // Długość rośnie, aż pomiar trwa tyle, że przerwa na inny program mało w nim znaczy; zły wzorzec staje na krótkim tekście.
         var count = 1_000 / part.Length;
-        while (Enumerable.Range(0, 3).Min(_ => Measure(Repeat(count))) < TimeSpan.FromMilliseconds(10) && count * part.Length < 500_000)
+        while (Enumerable.Range(0, 3).Min(_ => Measure(Repeat(count))) < TimeSpan.FromMilliseconds(40) && count * part.Length < 1_000_000)
         {
             count *= 2;
         }
@@ -137,7 +219,7 @@ public sealed class SecretRedactorTests
         for (var i = 0; i < 10; i++)
         {
             (shorter, longer) = (Min(shorter, Measure(quarter)), Min(longer, Measure(whole)));
-            if (longer < (shorter * 8) + TimeSpan.FromMilliseconds(5))
+            if (longer < (shorter * 8) + TimeSpan.FromMilliseconds(20))
             {
                 return;
             }

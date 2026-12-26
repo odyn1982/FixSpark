@@ -11,6 +11,9 @@ namespace FixSpark.Core;
 public sealed class GitHubException(string message, HttpStatusCode? status = null) : Exception(message)
 {
     public HttpStatusCode? Status { get; } = status;
+
+    /// <summary>Zgłoszenie ma już inny adres, np. po zmianie nazwy repozytorium, więc listę trzeba wczytać od nowa.</summary>
+    public bool IsMoved { get; init; }
 }
 
 /// <summary>Wynik „Sprawdź połączenie”.</summary>
@@ -55,7 +58,7 @@ public sealed partial class GitHubClient(HttpClient http, TimeProvider? time = n
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly Lock _pausing = new();
-    private readonly Dictionary<string, (DateTimeOffset Until, int Count)> _pauses = [];
+    private readonly Dictionary<string, (long Start, TimeSpan Length, int Count)> _pauses = [];
 
     /// <summary>
     /// Klient HTTP dla tej klasy i <see cref="ReportSender"/>. Sam nie idzie za przekierowaniami, bo zmieniłby
@@ -338,11 +341,12 @@ public sealed partial class GitHubClient(HttpClient http, TimeProvider? time = n
         lock (_pausing)
         {
             // Godziny z odpowiedzi liczą się od zegara GitHuba, bo zegar komputera może być źle ustawiony.
+            // Sama przerwa mierzy się czasem od włączenia komputera, więc przestawienie zegara jej nie zmienia.
             var now = _time.GetUtcNow();
             var ahead = now - (response.Headers.Date ?? now);
 
             // Kto tylko czyta, nie ma udanego zapisu, więc liczenie od nowa zaczyna też spokojna godzina.
-            var count = _pauses.TryGetValue(token, out var earlier) && now - earlier.Until <= TimeSpan.FromHours(1) ? earlier.Count + 1 : 0;
+            var count = _pauses.TryGetValue(token, out var earlier) && _time.GetElapsedTime(earlier.Start) - earlier.Length <= TimeSpan.FromHours(1) ? earlier.Count + 1 : 0;
             DateTimeOffset? until = null;
             if (response.Headers.RetryAfter is { } after)
             {
@@ -361,7 +365,7 @@ public sealed partial class GitHubClient(HttpClient http, TimeProvider? time = n
                 until = now.AddMinutes(Math.Min(60, 1 << Math.Min(count, 6)));
             }
 
-            _pauses[token] = (until.Value, count);
+            _pauses[token] = (_time.GetTimestamp(), until.Value - now, count);
         }
     }
 
@@ -369,9 +373,9 @@ public sealed partial class GitHubClient(HttpClient http, TimeProvider? time = n
     {
         lock (_pausing)
         {
-            if (_pauses.TryGetValue(token, out var pause) && pause.Until > _time.GetUtcNow())
+            if (_pauses.TryGetValue(token, out var pause) && pause.Length - _time.GetElapsedTime(pause.Start) is var left && left > TimeSpan.Zero)
             {
-                var hour = TimeZoneInfo.ConvertTime(pause.Until, _time.LocalTimeZone).ToString("HH:mm", CultureInfo.InvariantCulture);
+                var hour = TimeZoneInfo.ConvertTime(_time.GetUtcNow() + left, _time.LocalTimeZone).ToString("HH:mm", CultureInfo.InvariantCulture);
                 throw new GitHubException($"GitHub prosi o przerwę, bo dostał za dużo zapytań. Kolejna próba po {hour}.", HttpStatusCode.TooManyRequests);
             }
         }

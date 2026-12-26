@@ -251,16 +251,19 @@ public sealed class StartArgumentsTests
         var name = Name();
         using var stop = new CancellationTokenSource();
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var isReceived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var received = new List<string?>();
         var listening = StartChannel.ListenAsync(
             name, async (arguments, _) =>
             {
                 received.Add(arguments.Program);
+                isReceived.TrySetResult();
                 await release.Task;
             },
             stop.Token, Long);
 
         var first = StartChannel.SendAsync(name, new("pierwszy", null), Long);
+        await isReceived.Task.WaitAsync(Long); // Inaczej drugie uruchomienie mogłoby dojść przed pierwszym.
         Assert.False(await StartChannel.SendAsync(name, new("spóźniony", null), Short));
         release.SetResult();
         Assert.True(await first);

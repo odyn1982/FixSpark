@@ -45,17 +45,20 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
     private readonly Func<byte[], object?> _picture;
     private readonly TimeProvider _time;
     private readonly Action<IReadOnlyList<IssueComment>, string> _replied;
-    private readonly Action<IssueDetailsViewModel, string> _failed;
+    private readonly Action<IssueDetailsViewModel, string, bool> _failed;
     private readonly AttachmentIntake _files;
     private readonly List<Attempt> _attempts = [];
     private CancellationTokenSource _loading = new();
     private string _replyId = NewId();
 
+    /// <summary>Zgłoszenie ma na GitHubie inny adres, zobacz <see cref="GitHubException.IsMoved"/>.</summary>
+    private bool _isMoved;
+
     /// <param name="replied">Odpowiedzi, które są już na GitHubie, i komunikat dla osoby.</param>
     /// <param name="failed">Powód, dla którego odpowiedź nie wyszła. Te szczegóły mogą już nie być w oknie.</param>
     internal IssueDetailsViewModel(
         IssueRow row, GitHubIssues issues, IClipboardFiles clipboard, IDialogs dialogs, Func<byte[], object?> picture, TimeProvider time, Action<IReadOnlyList<IssueComment>, string> replied,
-        Action<IssueDetailsViewModel, string> failed)
+        Action<IssueDetailsViewModel, string, bool> failed)
     {
         Row = row;
         Issue = row.Issue;
@@ -288,6 +291,7 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
     {
         IsSending = true;
         ReplyProblem = null;
+        _isMoved = false;
         try
         {
             // Plik, który się jeszcze czyta, ma wyjść razem z tekstem. Gdy się nie uda, powód jest już pod polem.
@@ -302,7 +306,7 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
             IsSending = false;
             if (ReplyProblem is { } problem)
             {
-                _failed(this, problem);
+                _failed(this, problem, _isMoved);
             }
         }
     }
@@ -374,10 +378,12 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
         }
         catch (Exception ex) when (_attempts.Count > 0 && ex is (GitHubException or IOException or UnauthorizedAccessException))
         {
+            _isMoved = ex is GitHubException { IsMoved: true };
             SayUncertain(ex.Message);
         }
         catch (Exception ex) when (ex is GitHubException or IOException or UnauthorizedAccessException)
         {
+            _isMoved = ex is GitHubException { IsMoved: true };
             ReplyProblem = $"Odpowiedź nie jest wysłana. {ex.Message} Tekst został, możesz spróbować jeszcze raz.";
         }
 

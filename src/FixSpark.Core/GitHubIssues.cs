@@ -44,6 +44,9 @@ public sealed class PublicRepositoryException(string message, PublicPart part) :
 /// <param name="current">Zgłoszenie takie, jakie jest teraz na GitHubie; null, gdy nie wiadomo.</param>
 public sealed class IssueChangeException(string message, IssueData? current) : Exception(message)
 {
+    /// <inheritdoc cref="GitHubException.IsMoved"/>
+    public bool IsMoved { get; init; }
+
     public IssueData? Current { get; } = current;
 }
 
@@ -120,18 +123,22 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
 
         var info = await gitHub.GetRepositoryAsync(repository, cancellationToken).ConfigureAwait(false);
         var sent = await SendFilesAsync().ConfigureAwait(false);
-        GitHubReply reply;
+        if (sent.Count > 0 && !options.PublicAllowed && (await gitHub.GetRepositoryAsync(repository, cancellationToken).ConfigureAwait(false)).IsPublic)
+        {
+            // Ktoś zmienił je w czasie wysyłania plików.
+            throw new PublicRepositoryException($"Repozytorium „{repository}” jest publiczne.", PublicParts.Of(true, !program.SeparateFiles));
+        }
+
         try
         {
-            reply = await gitHub.SendAsync(
+            var reply = await gitHub.SendAsync(
                 HttpMethod.Post, repository, $"{Path(issue)}/comments", Json(new { body = ReportText.Comment(text, sent, options.Id) }), cancellationToken).ConfigureAwait(false);
+            return reply.Status == HttpStatusCode.Created ? ReadComment(reply.Body) : throw Refused(reply, repository);
         }
         catch (GitHubException ex) when (IsUncertain(ex))
         {
             throw new UncertainReplyException(ex.Message, isSent: true);
         }
-
-        return reply.Status == HttpStatusCode.Created ? ReadComment(reply.Body) : throw Refused(reply, repository);
 
         async Task<IssueComment?> FindEarlierAsync()
         {
@@ -491,8 +498,8 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
         ? new GitHubException("Zgłoszenia nie ma już na GitHubie albo token go nie widzi.", reply.Status)
         : GitHubClient.Refused(reply, repository, GitHubClient.IssuesPermission);
 
-    /// <summary>Czy po tym błędzie zapis mógł się jednak udać: odpowiedzi nie było albo zawiódł serwer.</summary>
-    private static bool IsUncertain(GitHubException error) => error.Status is null || (int)error.Status >= 500;
+    /// <summary>Czy po tym błędzie zapis mógł się jednak udać: odpowiedzi nie było, zawiódł serwer, minął jego czas (408) albo potwierdził co innego.</summary>
+    private static bool IsUncertain(GitHubException error) => error.Status is null || (int)error.Status is >= 500 or 408 or < 300;
 
     /// <summary>Zgłoszenie takie, jakie jest teraz. Przeniesione jest już czym innym, więc nie wolno go zmieniać.</summary>
     private async Task<IssueData> FreshAsync(RepositoryAccess repository, IssueItem issue, CancellationToken cancellationToken)
@@ -505,7 +512,7 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
 
         return string.Equals(fresh.Url, issue.Url, StringComparison.OrdinalIgnoreCase)
             ? fresh
-            : throw new GitHubException("Zgłoszenie ma na GitHubie inny adres, np. zostało przeniesione. Wczytaj listę od nowa.");
+            : throw new GitHubException("Zgłoszenie ma na GitHubie inny adres, np. zostało przeniesione. FixSpark wczytuje listę od nowa.") { IsMoved = true };
     }
 
     /// <summary>Czyta zgłoszenie na nowo, żeby zmienić tylko to, co trzeba, i wykonuje zmianę.</summary>
@@ -525,7 +532,7 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
             var message = change is { IsUnknown: true } ? $"Nie wiadomo, czy GitHub zapisał zmianę. {ex.Message} Odśwież listę, żeby to sprawdzić."
                 : change is { HasWritten: true } ? $"Zmiana zapisała się tylko częściowo. {ex.Message}"
                 : ex.Message;
-            throw new IssueChangeException(message, change?.Issue);
+            throw new IssueChangeException(message, change?.Issue) { IsMoved = ex.IsMoved };
         }
     }
 
@@ -596,6 +603,7 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
             {
                 var reply = await gitHub.SendAsync(method, repository, path, body is null ? null : Json(body), cancellationToken).ConfigureAwait(false);
                 HasWritten |= (int)reply.Status < 300;
+                IsUnknown |= reply.Status == HttpStatusCode.RequestTimeout;
                 return reply;
             }
             catch (GitHubException ex) when (IsUncertain(ex))

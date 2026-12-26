@@ -246,6 +246,18 @@ public sealed class GitHubIssuesTests
         Assert.Contains("Nie wiadomo", error.Message);
     }
 
+    [Fact]
+    public async Task Request_timeout_at_github_says_that_the_result_is_unknown()
+    {
+        _gitHub.Add("x");
+        var issue = await Only();
+        _gitHub.Before = request => request.Method == "POST" ? FakeGitHub.Reply(408, "x") : null;
+
+        var error = await Assert.ThrowsAsync<IssueChangeException>(() => Issues.SetStatusAsync(issue, IssueStatus.InProgress, default));
+
+        Assert.Contains("Nie wiadomo", error.Message);
+    }
+
     /// <summary>GitHub przeniósł zgłoszenie do innego repozytorium: zmiana nie może trafić w cudze.</summary>
     [Fact]
     public async Task Transferred_issue_is_not_changed()
@@ -442,6 +454,50 @@ public sealed class GitHubIssuesTests
         Assert.Single(_gitHub.Comments["ktos/repo#1"]);
     }
 
+    /// <summary>Po tych odpowiedziach odpowiedź mogła jednak powstać, więc druga próba musi najpierw jej poszukać.</summary>
+    [Theory]
+    [InlineData(200)]
+    [InlineData(408)]
+    [InlineData(502)]
+    public async Task Reply_with_an_unclear_answer_is_not_added_twice(int status)
+    {
+        _gitHub.Add("x");
+        var issue = await Only();
+        _gitHub.Before = request => request.Method == "POST" ? FakeGitHub.Reply(status, "x") : null;
+
+        var error = await Assert.ThrowsAsync<UncertainReplyException>(() => Issues.AddCommentAsync(issue, "Tekst", [], default, new ReplyOptions("o1")));
+
+        Assert.True(error.IsSent);
+    }
+
+    [Fact]
+    public async Task Refused_reply_is_surely_not_added()
+    {
+        _gitHub.Add("x");
+        var issue = await Only();
+        _gitHub.Before = request => request.Method == "POST" ? FakeGitHub.Reply(422, "x") : null;
+
+        await Assert.ThrowsAsync<GitHubException>(() => Issues.AddCommentAsync(issue, "Tekst", [], default, new ReplyOptions("o1")));
+    }
+
+    [Fact]
+    public async Task Repository_made_public_while_reply_files_are_sent_stops_the_reply()
+    {
+        _gitHub.Add("x");
+        var issue = await Only();
+        _gitHub.After = request =>
+        {
+            if (request.Method == "PUT")
+            {
+                _gitHub.Repositories["ktos/repo"]["private"] = false;
+            }
+        };
+
+        await Assert.ThrowsAsync<PublicRepositoryException>(() => Issues.AddCommentAsync(issue, "Tekst", [Sample.File("a.txt", "x")], default, new ReplyOptions("o1")));
+
+        Assert.Empty(_gitHub.Sent("POST", "/comments"));
+    }
+
     [Theory]
     [InlineData(404)]
     [InlineData(410)]
@@ -519,6 +575,23 @@ public sealed class GitHubIssuesTests
 
         Assert.Null(await Issues.PictureAsync(issue, address, default));
         Assert.Empty(_gitHub.Requests);
+    }
+
+    /// <summary>Program z osobnym repozytorium na pliki ma dwa dozwolone adresy, a nie dowolny.</summary>
+    [Fact]
+    public async Task Token_of_the_files_repository_is_not_used_for_another_one()
+    {
+        _config = AppConfig.Default with { Programs = [Sample.Profile()] };
+        _gitHub.Repositories["ktos/obce"] = FakeGitHub.Repository(3);
+        _gitHub.Files["ktos/obce:main:a.png"] = "obraz";
+        _gitHub.Files["ktos/pliki:main:a.png"] = "obraz";
+        _gitHub.Add("x");
+        var issue = await Only();
+        _gitHub.Requests.Clear();
+
+        Assert.Null(await Issues.PictureAsync(issue, "https://github.com/ktos/obce/blob/main/a.png", default));
+        Assert.Empty(_gitHub.Requests);
+        Assert.NotNull(await Issues.PictureAsync(issue, "https://github.com/ktos/pliki/blob/main/a.png", default));
     }
 
     [Fact]
@@ -606,4 +679,27 @@ public sealed class GitHubIssuesTests
     private Task<IssueBatch> Load() => Issues.LoadAsync(_config.Programs[0], null, default);
 
     private async Task<IssueItem> Only() => IssueItem.From(Assert.Single((await Load()).Issues), _config);
+
+    /// <summary>Przestawienie zegara w czasie przerwy nie może jej skrócić ani wydłużyć o dni.</summary>
+    [Theory]
+    [InlineData(-30)]
+    [InlineData(30)]
+    public async Task Changed_clock_does_not_change_the_break(int days)
+    {
+        _gitHub.Add("x");
+        var issue = await Only();
+        _gitHub.Before = _ => FakeGitHub.Reply(429, "x", ("Retry-After", "60"));
+        await Assert.ThrowsAsync<GitHubException>(() => Issues.CommentsAsync(issue, default));
+        _gitHub.Before = null;
+        _gitHub.Requests.Clear();
+
+        _time.ClockShift = TimeSpan.FromDays(days);
+        _time.Now = _time.Now.AddSeconds(50);
+        await Assert.ThrowsAsync<GitHubException>(() => Issues.CommentsAsync(issue, default));
+        Assert.Empty(_gitHub.Requests);
+
+        _time.Now = _time.Now.AddSeconds(11);
+        await Issues.CommentsAsync(issue, default);
+        Assert.Single(_gitHub.Requests);
+    }
 }

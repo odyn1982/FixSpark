@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Robi archiwum dla właściciela: FixSpark.exe, CZYTAJ.md i cały kod w folderze „kod”.
+# Robi archiwum dla właściciela: FixSpark.exe, CZYTAJ.md, LICENCJE.txt i cały kod w folderze „kod”.
 # Bierze tylko to, co jest zatwierdzone w gicie, a gotowe archiwum rozpakowuje, buduje i testuje.
 # Użycie: ./paczka.sh [folder na archiwum]   (domyślnie „wydanie” obok skryptu)
 set -euo pipefail
@@ -38,6 +38,30 @@ scan() {
   [ -z "$found" ] || fail "w archiwum są zbędne pliki:"$'\n'"$found"
 }
 
+# Licencje tego, co jest w środku FixSpark.exe, przepisane z pakietów w dokładnie tych wersjach, z których powstał.
+licenses() {
+  local assets=$1 packages package name version file count
+  packages=$(dotnet nuget locals global-packages --list | sed 's/^global-packages: *//')
+  echo "Licencje składników programu FixSpark"
+  echo
+  echo "FixSpark.exe zawiera części innych autorów. Poniżej są ich licencje, przepisane bez zmian z pakietów."
+  echo "Ten plik nie jest licencją samego programu FixSpark."
+  for name in Microsoft.NETCore.App.Runtime.win-x64 Microsoft.WindowsDesktop.App.Runtime.win-x64 CommunityToolkit.Mvvm System.Security.Cryptography.ProtectedData; do
+    version=$(tr -d ' \r\n' < "$assets" | grep -oP "\"name\":\"$name\",\"version\":\"\[\K[0-9.]+|\"$name/\K[0-9.]+(?=\")" | sort -u) || true
+    [[ $version =~ ^[0-9.]+$ ]] || fail "nie wiadomo, w jakiej wersji jest $name"
+    package=$packages/${name,,}/$version
+    grep -q '<license type="expression">MIT</license>' "$package/${name,,}.nuspec" || fail "$name ma inną licencję niż MIT, więc trzeba ją przeczytać"
+    printf '\n%s\n%s %s, licencja MIT\n%s\n' "$(printf '=%.0s' {1..80})" "$name" "$version" "$(sed -n 's:.*<copyright>\(.*\)</copyright>.*:\1:p' "$package/${name,,}.nuspec")"
+    count=0
+    while read -r file; do
+      printf '\n--- %s\n\n' "${file##*/}"
+      cat "$file"
+      count=$((count + 1))
+    done < <(find "$package" -maxdepth 1 -type f \( -iname 'license*' -o -iname 'third*party*notices*' \) | LC_ALL=C sort)
+    [ "$count" -gt 0 ] || fail "w pakiecie $name nie ma tekstu licencji"
+  done
+}
+
 echo "== Kod i program"
 mkdir -p "$work/paczka/$name/kod" "$work/budowa"
 git archive HEAD | tar -x -C "$work/paczka/$name/kod"
@@ -50,12 +74,14 @@ dotnet publish "$work/budowa/src/FixSpark" -c Release -r win-x64 --self-containe
   -p:PublishSingleFile=true -p:DebugType=none -p:PathMap="$work/budowa=/fixspark" -o "$work/exe" -v quiet
 [ "$(find "$work/exe" -type f | wc -l)" = 1 ] && [ -s "$work/exe/FixSpark.exe" ] || fail "publikacja nie dała jednego pliku FixSpark.exe"
 cp "$work/exe/FixSpark.exe" "$work/paczka/$name/"
+licenses "$work/budowa/src/FixSpark/obj/project.assets.json" > "$work/licencje"
+sed -e 's/^\xEF\xBB\xBF//' -e 's/\r$//' -e 's/$/\r/' -e '1s/^/\xEF\xBB\xBF/' "$work/licencje" > "$work/paczka/$name/LICENCJE.txt" # Notatnik w starszym Windows 10 potrzebuje CRLF.
 (cd "$work/paczka" && zip -q -r -X "$work/$name.zip" "$name")
 
 echo "== Sprawdzenie w pustym folderze"
 mkdir "$work/proba"
 unzip -q "$work/$name.zip" -d "$work/proba"
-[ "$(ls -A "$work/proba/$name" | sort | tr '\n' ' ')" = "CZYTAJ.md FixSpark.exe kod " ] || fail "w archiwum jest coś innego niż program, opis i kod"
+[ "$(ls -A "$work/proba/$name" | LC_ALL=C sort | tr '\n' ' ')" = "CZYTAJ.md FixSpark.exe LICENCJE.txt kod " ] || fail "w archiwum jest coś innego niż program, opis, licencje i kod"
 diff -r "$work/proba/$name/kod" "$work/paczka/$name/kod"
 cmp "$work/proba/$name/FixSpark.exe" "$work/exe/FixSpark.exe"
 scan "$work/proba/$name"

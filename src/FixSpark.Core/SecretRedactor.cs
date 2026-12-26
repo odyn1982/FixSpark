@@ -14,8 +14,16 @@ public static partial class SecretRedactor
 
     private const string PasswordNames = "password|passwd|pwd";
 
+    // Także z dopiskiem: „tokenValue”, „passwordHash”.
     private const string Names =
-        @"[\w-]*(?:token|secret|" + PasswordNames + "|hasło|haslo|authorization|(?:api|app|access|secret|private)[_-]?key)";
+        @"(?:[\w-]*(?:token|secret|" + PasswordNames + "|passphrase|credentials?|hasło|haslo|authorization|(?:api|app|access|account|secret|private)[ _-]?key)" +
+        "(?:[_-]?(?:value|hash|key|text|string|salt))?|klucz[ _-]?(?:do )?api)";
+
+    // Te słowa bywają zwykłe („klucz do szafy”, „pass: 12”), więc liczą się tylko z „=” albo w cudzysłowie, jak w JSON.
+    private const string UsualNames = @"(?:(?:[\w-]*[_-])?(?:klucz|pass|sig)|[\w-]*signature)";
+
+    // Cudzysłów po nazwie pola w JSON, także zakodowany w adresie.
+    private const string JsonQuote = @"(?<json>\\*[""']|%(?:25)*22)";
 
     // „=”, „:”, „=>” i to samo zakodowane w adresie („%3D”, „%3A”).
     private const string Separator = @"[ \t]*(?:[:=]>?|%(?:25)*3[DA])";
@@ -25,8 +33,12 @@ public static partial class SecretRedactor
     {
         text = PrivateKey().Replace(text, Hidden);
         text = AuthorizationLine().Replace(text, "${name}" + Hidden);
+        text = CookieLine().Replace(text, "${name}" + Hidden);
         text = ConnectionStringPassword().Replace(text, match => HideConnectionPassword(text, match));
         text = NamedValue().Replace(text, "${name}${quote}" + Hidden + "${quote}");
+        text = NextLineValue().Replace(text, "${name}${quote}" + Hidden + "${quote}");
+        text = OptionValue().Replace(text, "${name}${quote}" + Hidden + "${quote}");
+        text = KeyOrPin().Replace(text, "${name}" + Hidden);
         text = Element().Replace(text, "${name}" + Hidden);
         text = Bearer().Replace(text, "${name}" + Hidden);
         text = AddressPassword().Replace(text, Hidden + "@");
@@ -70,6 +82,10 @@ public static partial class SecretRedactor
         Options)]
     private static partial Regex AuthorizationLine();
 
+    // Nagłówek z ciasteczkami ma zawsze „nazwa=wartość”; bez tego to zwykłe zdanie o ciasteczkach.
+    [GeneratedRegex(@"(?<![\w-])(?<name>(?:set-)?cookie[ \t]*:[ \t]*)(?=[^\s=;]{1,200}=)[^\r\n]+", Options)]
+    private static partial Regex CookieLine();
+
     // Po „?” i „&” to parametr adresu, a nie ciąg połączenia.
     [GeneratedRegex(
         @"(?<![\w?&-])(?<name>[\w-]*(?:" + PasswordNames + @")[ \t]*=(?>[ \t]*))" +
@@ -81,7 +97,9 @@ public static partial class SecretRedactor
     // Słowo schematu przed wartością („token: Bearer …”) znika razem z nią.
     // Bez cudzysłowu wartość w JSON kończy się przecinkiem lub nawiasem, a poza nim odstępem, „&” albo „;”.
     [GeneratedRegex(
-        @"(?<![\w-])(?<name>" + Names + @"(?<json>\\*[""']|%(?:25)*22)?" + Separator + @"[ \t]*)" +
+        @"(?<![\w-])(?<name>(?:" + Names + JsonQuote + "?" + Separator +
+        "|" + UsualNames + @"[ \t]*(?:=>?|%(?:25)*3D)" +
+        "|(?:" + UsualNames + "|(?:set-)?cookies?|bearer)" + JsonQuote + Separator + @")(?(json)\s*|[ \t]*))" +
         @"(?:(?<quote>\\+"")[^""\\]*(?:\\+"")?" +
         @"|(?<quote>"")(?>(?:\\.|""""|[^""\\\r\n])*)""?" +
         @"|(?<quote>')(?>(?:''|[^'\r\n])*)'?" +
@@ -90,6 +108,24 @@ public static partial class SecretRedactor
         @"|(?:(?:Bearer|Basic|Token|ApiKey|OAuth)[ \t]+)?(?(json)[^\s&;,}\]]+|[^\s&;]+))",
         Options)]
     private static partial Regex NamedValue();
+
+    // Sama wartość w następnym wierszu. Wiersz z kilkoma słowami albo z dwukropkiem na końcu to dalszy ciąg tekstu.
+    [GeneratedRegex(
+        @"(?<![\w-])(?<name>" + Names + Separator + @"[ \t]*\r?\n[ \t]*)(?<quote>[""']?)(?>[^\s""']{4,})\k<quote>(?<!:)(?=[ \t]*(?:[\r\n]|\z))",
+        Options)]
+    private static partial Regex NextLineValue();
+
+    // Opcja w wierszu poleceń: „--password wartość”, „-Token "wartość"”.
+    [GeneratedRegex(
+        @"(?<![\w-])(?<name>(?=--?\w)(?:" + Names + @"|[\w-]*-pass)[ \t]+)(?:(?<quote>"")[^""\r\n]*""?|(?<quote>')[^'\r\n]*'?|(?![-""'=:])\S+)",
+        Options)]
+    private static partial Regex OptionValue();
+
+    // „klucz: ” z długim ciągiem, w którym jest cyfra, i „PIN: ” z co najmniej czterema cyframi. Krótsze to zwykły tekst („pin: 13”).
+    [GeneratedRegex(
+        @"(?<![\w-])(?<name>klucz[ \t]*:[ \t]*)(?=[\w+/=.-]*\d)[\w+/=.-]{16,}|(?<![\w-])(?<name>pin(?:\\*[""'])?[ \t]*[:=][ \t]*(?:\\*[""'])?)\d{4,}\w*",
+        Options)]
+    private static partial Regex KeyOrPin();
 
     // <Password>wartość</Password>
     [GeneratedRegex(
@@ -103,7 +139,11 @@ public static partial class SecretRedactor
     [GeneratedRegex(@"(?<=://)[^\s/?#@:]{0,200}:[^\s/?#@]{1,300}@", Options)]
     private static partial Regex AddressPassword();
 
-    [GeneratedRegex(@"github_pat_\w+|gh[pousr]_\w+|\beyJ[\w-]{5,}\.[\w-]+\.[\w-]*|\bsk-[\w-]{20,}", Options)]
+    // GitHub, JWT, sztuczna inteligencja (sk-), AWS, Google, Slack, Stripe, GitLab.
+    [GeneratedRegex(
+        @"github_pat_\w+|gh[pousr]_\w+|\beyJ[\w-]{5,}\.[\w-]+\.[\w-]*|\bsk-[\w-]{20,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\bAIza[\w-]{30,}" +
+        @"|\bxox[a-z]-[\w-]{10,}|(?<=hooks\.slack\.com\\?/(?:services|workflows|triggers)\\?/)[\w/\\-]+|\b[sr]k_(?:live|test)_\w{10,}|\bglpat-[\w-]{15,}",
+        Options)]
     private static partial Regex KnownToken();
 
     [GeneratedRegex(@"(?<![\w.%+-])[\w.%+-]+(?:@|%40)[\w-]+(?:\.[\w-]+)*\.\p{L}{2,}", Options)]

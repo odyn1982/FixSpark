@@ -253,27 +253,41 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
             }
         }
 
-        var part = PublicParts.Of(issuesInfo.IsPublic, filesInfo.IsPublic);
-        if (part != PublicPart.None)
+        report = Allowed(issuesInfo);
+
+        // W repozytorium ze zgłoszeniami któregokolwiek programu może być jego kod, więc pliki nie idą tam na gałąź domyślną.
+        var ownBranch = filesInfo.Id == issuesInfo.Id || settings.Programs.Any(other => IsRepository(other, files.Name));
+        var sentFiles = await SendFilesAsync(queued, files, filesInfo, ownBranch, cancellationToken).ConfigureAwait(false);
+        if (hasFiles)
         {
+            // Wysyłanie dużych plików trwa minuty, a przez ten czas ktoś mógł zmienić repozytorium na publiczne.
+            report = Allowed(await _gitHub.GetRepositoryAsync(issues, cancellationToken).ConfigureAwait(false));
+        }
+
+        return await CreateIssueAsync(settings, report, issues, issuesInfo.Id, sentFiles, cancellationToken).ConfigureAwait(false);
+
+        // Zgłoszenie takie, jakie wolno wysłać do repozytorium z tą widocznością.
+        Report Allowed(RepositoryInfo current)
+        {
+            var part = PublicParts.Of(current.IsPublic, files == issues ? current.IsPublic : filesInfo.IsPublic);
+            if (part == PublicPart.None)
+            {
+                return report;
+            }
+
             if (!report.PublicAllowed)
             {
                 var what = part == PublicPart.Files ? "pliki" : part == PublicPart.Issues || !hasFiles ? "zgłoszenie" : "zgłoszenie i pliki";
                 throw new SendException(
-                    $"Repozytorium „{(issuesInfo.IsPublic ? issues : files)}” jest publiczne: {what} zobaczy każdy w internecie. Czeka na Twoją zgodę.")
+                    $"Repozytorium „{(current.IsPublic ? issues : files)}” jest publiczne: {what} zobaczy każdy w internecie. Czeka na Twoją zgodę.")
                 {
                     Public = part,
                 };
             }
 
             // Zgoda mogła powstać, zanim repozytorium stało się publiczne, a nazwa komputera nie idzie tam nigdy.
-            report = report with { Computer = "" };
+            return report with { Computer = "" };
         }
-
-        // W repozytorium ze zgłoszeniami któregokolwiek programu może być jego kod, więc pliki nie idą tam na gałąź domyślną.
-        var ownBranch = filesInfo.Id == issuesInfo.Id || settings.Programs.Any(other => IsRepository(other, files.Name));
-        var sentFiles = await SendFilesAsync(queued, files, filesInfo, ownBranch, cancellationToken).ConfigureAwait(false);
-        return await CreateIssueAsync(settings, report, issues, issuesInfo.Id, sentFiles, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

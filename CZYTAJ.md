@@ -186,3 +186,5 @@ dotnet publish src/FixSpark -c Release -r win-x64 --self-contained true -p:Publi
 ```
 
 Gotowy plik to `wydanie/FixSpark.exe`. Na Linuksie `./paczka.sh` buduje program, robi archiwum zip i je sprawdza.
+
+W archiwum jest też `LICENCJE.txt` z licencjami składników, które są w środku programu: .NET, CommunityToolkit.Mvvm i ProtectedData.

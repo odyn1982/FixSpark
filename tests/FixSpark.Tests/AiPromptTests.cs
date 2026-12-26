@@ -114,6 +114,11 @@ public sealed partial class AiPromptTests
         Assert.Matches(@"</zgloszenie-\w+>\s*\z", text);
     }
 
+    /// <summary>Ostatnie sprawdzenie obejmuje także to, co osoba dopisała w gotowym poleceniu.</summary>
+    [Fact]
+    public void Finished_prompt_is_checked_once_more() =>
+        Assert.Equal("Użyj *** i ***.", AiPrompt.HideTokens($"Użyj {Sample.Token}x i wlasny-token-bez-wzoru.", Program() with { IssuesToken = "wlasny-token-bez-wzoru" }));
+
     [Theory]
     [InlineData("Program: {program} {wersja}", "Program: Mój program")]
     [InlineData("- Model: {model}. Stopień myślenia: {myslenie}. Reszta.", "- Stopień myślenia: high. Reszta.")]

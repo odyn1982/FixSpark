@@ -44,6 +44,65 @@ public sealed class PublicConsentTests
         Assert.DoesNotContain("KOMPUTER", Body(desk));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Repository_made_public_while_files_are_sent_needs_consent(bool separate)
+    {
+        using var desk = new Desk(separate ? Sample.Profile() : Desk.Program());
+        await desk.Queue.AddAsync(Sample.Report(), [Sample.File("a.txt", "x")], default);
+        desk.GitHub.After = request =>
+        {
+            if (request.Method == "PUT")
+            {
+                MakePublic(desk, "ktos/repo");
+            }
+        };
+
+        var result = await desk.Sender.SendAsync("abc123", default);
+
+        Assert.True(result.NeedsConsent);
+        Assert.Equal(separate ? PublicPart.Issues : PublicPart.All, result.Public);
+        Assert.Empty(desk.GitHub.Issues);
+
+        Assert.True(desk.Queue.AllowPublic("abc123"));
+        Assert.NotNull((await desk.Sender.SendAsync("abc123", default)).Number);
+        Assert.DoesNotContain("KOMPUTER", Body(desk));
+    }
+
+    /// <summary>Zgoda była już wcześniej, więc wysyłka idzie dalej, ale bez nazwy komputera.</summary>
+    [Fact]
+    public async Task Computer_name_disappears_when_the_repository_becomes_public_while_files_are_sent()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Queue.AddAsync(Sample.Report() with { PublicAllowed = true }, [Sample.File("a.txt", "x")], default);
+        desk.GitHub.After = request =>
+        {
+            if (request.Method == "PUT")
+            {
+                MakePublic(desk, "ktos/repo");
+            }
+        };
+
+        await desk.Sender.SendAsync("abc123", default);
+
+        Assert.DoesNotContain("KOMPUTER", Body(desk));
+    }
+
+    /// <summary>Gdy GitHub nie mówi, czy repozytorium jest prywatne, bezpieczniej uznać je za publiczne.</summary>
+    [Fact]
+    public async Task Repository_of_unknown_visibility_counts_as_public()
+    {
+        using var desk = new Desk(Desk.Program());
+        desk.GitHub.Repositories["ktos/repo"].Remove("private");
+        await desk.Queue.AddAsync(Sample.Report(), [], default);
+
+        var result = await desk.Sender.SendAsync("abc123", default);
+
+        Assert.True(result.NeedsConsent);
+        Assert.Empty(desk.GitHub.Writes);
+    }
+
     [Fact]
     public async Task Private_repository_keeps_the_computer_name()
     {

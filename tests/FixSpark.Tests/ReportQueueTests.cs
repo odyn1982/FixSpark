@@ -328,4 +328,70 @@ public sealed class ReportQueueTests : IDisposable
         Assert.Equal(["cale", "nowe", "odlozone"],
             Directory.GetDirectories(Path.Combine(_folder.Path, "kolejka")).Select(path => Path.GetFileName(path)).Order(StringComparer.Ordinal));
     }
+
+    /// <summary>Plik z opisem powstaje ostatni, więc przerwany zapis nigdy nie wygląda na gotowe zgłoszenie bez plików.</summary>
+    [Fact]
+    public async Task Report_file_is_written_after_all_attachments()
+    {
+        var seen = new List<bool>();
+        AttachmentSource Watched(string name) => Sample.File(name, "x") with
+        {
+            Open = () =>
+            {
+                seen.Add(File.Exists(Path.Combine(ReportFolder("abc123"), "zgloszenie.json")));
+                return new MemoryStream([1]);
+            },
+        };
+
+        await Queue().AddAsync(Sample.Report(), [Watched("a.txt"), Watched("b.txt")], default);
+
+        Assert.True(seen.Count >= 2);
+        Assert.DoesNotContain(true, seen);
+        Assert.Single(Queue().Waiting());
+    }
+
+    /// <summary>Dopóki nie da się usunąć opisu, zostają też pliki; inaczej po awarii zgłoszenie wyszłoby drugi raz i bez nich.</summary>
+    [Fact]
+    public async Task Files_are_removed_only_after_the_report_file()
+    {
+        await Queue().AddAsync(Sample.Report(), [Sample.File("a.txt", "a")], default);
+        var json = Path.Combine(ReportFolder("abc123"), "zgloszenie.json");
+        File.Delete(json);
+        Directory.CreateDirectory(json); // Takiego „pliku” nie da się usunąć.
+
+        Assert.ThrowsAny<Exception>(() => Queue().Remove("abc123"));
+
+        Assert.True(File.Exists(Path.Combine(ReportFolder("abc123"), "pliki", "a.txt")));
+    }
+
+    [Fact]
+    public async Task Log_on_disk_has_no_mail_addresses()
+    {
+        await Queue().AddAsync(Sample.Report() with { Log = "Klient jan.test@example.com" }, [], default);
+
+        Assert.All(
+            Directory.GetFiles(ReportFolder("abc123"), "*", SearchOption.AllDirectories),
+            file => Assert.DoesNotContain("jan.test", File.ReadAllText(file)));
+    }
+
+    /// <summary>
+    /// Kto ma otwarty starszy plik, dalej czyta go w całości: nowy powstaje obok i zajmuje miejsce dopiero gotowy.
+    /// Windows nie pozwala podmienić otwartego pliku, więc tam sprawdza to tylko brak pozostałości.
+    /// </summary>
+    [Fact]
+    public async Task Saved_file_replaces_the_older_one_only_when_it_is_ready()
+    {
+        var (text, zip) = (_folder.File("a.json"), _folder.File("a.zip"));
+        File.WriteAllText(text, "stary");
+        File.WriteAllText(zip, "stary");
+        using var oldText = OperatingSystem.IsWindows() ? null : File.OpenRead(text);
+        using var oldZip = OperatingSystem.IsWindows() ? null : File.OpenRead(zip);
+
+        SafeFile.WriteText(text, "nowy");
+        await ReportFile.WriteAsync(zip, Sample.Report(), [], default);
+
+        Assert.Equal("nowy", File.ReadAllText(text));
+        Assert.All(new[] { oldText, oldZip }.OfType<Stream>(), old => Assert.Equal("stary", Sample.Read(old)));
+        Assert.Equal(2, Directory.GetFiles(_folder.Path).Length);
+    }
 }

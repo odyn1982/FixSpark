@@ -910,8 +910,13 @@ public sealed partial class IssueListViewModel : ObservableObject
     }
 
     /// <summary>Gdy osoba patrzy już na inne zgłoszenie, powód spod pola odpowiedzi nie jest widoczny.</summary>
-    private void OnReplyFailed(IssueDetailsViewModel details, string problem)
+    private void OnReplyFailed(IssueDetailsViewModel details, string problem, bool isMoved)
     {
+        if (isMoved)
+        {
+            _ = RefreshAsync(whole: true);
+        }
+
         if (details != Details)
         {
             Say($"{details.Row.Number}: {problem} Tekst jest przy tym zgłoszeniu.", isError: true);
@@ -1118,7 +1123,7 @@ public sealed partial class IssueListViewModel : ObservableObject
         IsChanging = true;
         _stopsChanging = false;
         var (done, touched, failures) = (new List<IssueRow>(), new List<IssueRow>(), new List<string>());
-        var next = 0;
+        var (next, isMoved) = (0, false);
         try
         {
             for (; next < rows.Count && !_stopsChanging; next++)
@@ -1134,6 +1139,7 @@ public sealed partial class IssueListViewModel : ObservableObject
                 }
                 catch (IssueChangeException ex)
                 {
+                    isMoved |= ex.IsMoved;
                     failures.Add($"{row.Number}{(isOneProgram ? "" : $" ({row.Program})")}: {ex.Message}");
                     if (ex.Current is { } current)
                     {
@@ -1181,6 +1187,10 @@ public sealed partial class IssueListViewModel : ObservableObject
         }
 
         Say(string.Join('\n', lines), isError: failures.Count > 0);
+        if (isMoved)
+        {
+            _ = RefreshAsync(whole: true);
+        }
 
         // Dwa programy mogą mieć zgłoszenia z tym samym numerem.
         string Numbers(IEnumerable<IssueRow> rows) => string.Join(

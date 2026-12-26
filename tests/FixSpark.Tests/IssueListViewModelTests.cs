@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using FixSpark.Core;
 
@@ -117,13 +118,65 @@ public sealed class IssueListViewModelTests
         await list.RefreshAsync();
 
         Assert.Equal(["b", "a"], Titles(list));
-        Assert.Contains("since=" + first.AddMinutes(-5).ToString("yyyy-MM-ddTHH:mm:ssZ"), Loads(desk).Last().Query);
+        Assert.Contains("since=" + first.AddMinutes(-5).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture), Loads(desk).Last().Query);
 
         // Raz na dobę wszystko od nowa.
         desk.GitHub.Now = first.AddDays(2);
         await list.RefreshAsync();
         await list.RefreshAsync();
         Assert.DoesNotContain("since", Loads(desk).Last().Query);
+    }
+
+    /// <summary>Po zmianie nazwy repozytorium każde zgłoszenie ma nowy adres, a nie zmienia się data zmiany, więc samo odświeżenie go nie poda.</summary>
+    [Fact]
+    public async Task Renamed_repository_is_loaded_again_by_itself()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        foreach (var title in new[] { "a", "b" })
+        {
+            desk.GitHub.Add(title);
+        }
+
+        desk.GitHub.Now = desk.GitHub.Now.AddHours(1);
+        var list = await Started(desk);
+        foreach (var issue in desk.GitHub.Issues)
+        {
+            issue["html_url"] = $"https://github.com/ktos/nowa-nazwa/issues/{issue["number"]}";
+        }
+
+        list.Select([.. list.Rows]);
+        desk.Dialogs.Answers.Enqueue("Zmień 2 zgłoszenia");
+        await Choose(list.StatusMenu, "W trakcie");
+        Assert.Contains("wczytuje listę od nowa", list.Message);
+        await list.RefreshAsync();
+
+        Assert.Equal(2, Loads(desk).Count(request => !request.Query.Contains("since")));
+        Assert.All(list.Rows, row => Assert.Contains("nowa-nazwa", row.Issue.Url));
+        list.Select([list.Rows[0]]);
+        await Choose(list.StatusMenu, "W trakcie");
+        Assert.Single(desk.GitHub.Sent("POST", "/labels"));
+    }
+
+    [Fact]
+    public async Task Reply_after_a_rename_loads_the_list_again_and_can_be_sent()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var issue = desk.GitHub.Add("a");
+        desk.GitHub.Now = desk.GitHub.Now.AddHours(1);
+        var list = await Started(desk);
+        issue["html_url"] = "https://github.com/ktos/nowa-nazwa/issues/1";
+        list.Select([list.Rows[0]]);
+        list.Details!.ReplyText = "Tekst";
+
+        await list.Details.SendReplyCommand.ExecuteAsync(null);
+        Assert.Equal("Tekst", list.Details.ReplyText);
+        await list.RefreshAsync();
+        await list.Details.SendReplyCommand.ExecuteAsync(null);
+
+        Assert.Single(desk.GitHub.Sent("POST", "/comments"));
+        Assert.Null(list.Details.ReplyProblem);
     }
 
     [Fact]

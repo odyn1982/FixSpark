@@ -356,7 +356,10 @@ internal sealed class ManualTime : TimeProvider
 
     public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
 
-    public override DateTimeOffset GetUtcNow() => Now;
+    /// <summary>O ile ktoś przestawił zegar; czas od włączenia komputera się wtedy nie zmienia.</summary>
+    public TimeSpan ClockShift { get; set; }
+
+    public override DateTimeOffset GetUtcNow() => Now + ClockShift;
 
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
