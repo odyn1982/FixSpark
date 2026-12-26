@@ -246,6 +246,43 @@ public sealed partial class AiPromptTests
         Assert.True(started.Elapsed < TimeSpan.FromSeconds(5), $"{started.Elapsed}");
     }
 
+    /// <summary>Kilka długich tekstów czyści się osobno, więc „Przerwij” działa także między nimi.</summary>
+    [Fact]
+    public void Preparing_stops_between_texts()
+    {
+        using var stop = new CancellationTokenSource();
+        var cleaned = 0;
+        var comments = new Comments(["a", "b", "c", "d"], () =>
+        {
+            if (++cleaned == 2)
+            {
+                stop.Cancel();
+            }
+        });
+
+        Assert.Throws<OperationCanceledException>(() => AiPrompt.Prepare(Program(), [(Bug, comments), (Idea, comments)], stop.Token));
+        Assert.Equal(2, cleaned);
+    }
+
+    /// <summary>Odpowiedzi, które mówią, kiedy ktoś po nie sięga.</summary>
+    private sealed class Comments(string[] texts, Action taken) : IReadOnlyList<string>
+    {
+        public int Count => texts.Length;
+
+        public string this[int index] => texts[index];
+
+        public IEnumerator<string> GetEnumerator()
+        {
+            foreach (var text in texts)
+            {
+                taken();
+                yield return text;
+            }
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
     private static ProgramProfile Program() => Desk.Program();
 
     private static string Text(IssueItem issue, params string[] comments) =>

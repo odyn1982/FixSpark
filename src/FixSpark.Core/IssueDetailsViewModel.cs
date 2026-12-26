@@ -347,19 +347,23 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
             }
 
             var options = new ReplyOptions(_replyId, Earlier: [.. _attempts.Select(attempt => new ReplyAttempt(attempt.Id, attempt.At))]);
-            IssueComment comment;
-            try
+            IssueComment? comment = null;
+            while (comment is null)
             {
-                comment = await SendAsync(options);
-            }
-            catch (PublicRepositoryException ex)
-            {
-                if (_dialogs.Ask(PublicParts.Heading(ex.Part), $"{ex.Message} {Who(ex.Part)}", "Wyślij publicznie", "Nie wysyłaj") != 0)
+                try
                 {
-                    return;
+                    comment = await SendAsync(options);
                 }
+                catch (PublicRepositoryException ex)
+                {
+                    if (_dialogs.Ask(PublicParts.Heading(ex.Part), $"{ex.Message} {Who(ex.Part)}", "Wyślij publicznie", "Nie wysyłaj") != 0)
+                    {
+                        return;
+                    }
 
-                comment = await SendAsync(options with { PublicAllowed = true });
+                    // Zgoda jest tylko na to, o co było pytanie. W czasie wysyłania plików publiczne może stać się więcej.
+                    options = options with { PublicAllowed = options.PublicAllowed | ex.Part };
+                }
             }
 
             ClearReply();

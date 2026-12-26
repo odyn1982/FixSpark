@@ -9,7 +9,8 @@ namespace FixSpark.Core;
 /// <param name="Sent">Pliki, które są już w repozytorium; ponowna próba ich nie wysyła.</param>
 /// <param name="Uncertain">Próba, która mogła utworzyć Issue, choć odpowiedź nie dotarła; null, gdy takiej nie było.</param>
 /// <param name="LastError">Powód, dla którego zgłoszenie czeka.</param>
-public sealed record QueuedReport(Report Report, IReadOnlyList<SentAttachment> Sent, UncertainIssue? Uncertain, string? LastError);
+/// <param name="NeedsConsent">Czeka na zgodę osoby, więc samo nie wyjdzie.</param>
+public sealed record QueuedReport(Report Report, IReadOnlyList<SentAttachment> Sent, UncertainIssue? Uncertain, string? LastError, bool NeedsConsent = false);
 
 /// <summary>Gdzie i kiedy mogło powstać Issue, którego numeru nie znamy.</summary>
 public sealed record UncertainIssue(string Repository, long RepositoryId, DateTimeOffset At);
@@ -36,7 +37,7 @@ public sealed partial class ReportQueue
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         RespectNullableAnnotations = true,
         RespectRequiredConstructorParameters = true,
-        Converters = { new JsonStringEnumConverter() },
+        Converters = { new PublicPartConverter(), new JsonStringEnumConverter() },
     };
 
     private readonly string _folder;
@@ -164,17 +165,23 @@ public sealed partial class ReportQueue
     /// <param name="seen">Próba, którą widziała osoba: <see cref="ReportResult.UncertainAttempt"/>. Nowszej zgoda nie dotyczy.</param>
     /// <returns>Fałsz, gdy zgłoszenia nie ma w kolejce, nie da się go odczytać albo była już inna próba; nic nie zostało zapisane.</returns>
     public bool AllowResend(string id, UncertainIssue seen) =>
-        Change(id, queued => queued.Uncertain == seen ? queued with { Uncertain = null } : null);
+        Change(id, queued => queued.Uncertain == seen ? queued with { Uncertain = null, NeedsConsent = false } : null);
 
     /// <summary>Zapamiętuje powód, dla którego zgłoszenie dalej czeka.</summary>
+    /// <param name="needsConsent">Brakuje zgody osoby. Inny powód później, np. brak internetu, tego nie zmienia.</param>
     /// <returns>Fałsz, gdy zgłoszenia nie ma w kolejce albo nie da się go odczytać; nic nie zostało zapisane.</returns>
-    public bool MarkFailed(string id, string error) =>
-        Change(id, queued => queued with { LastError = SecretRedactor.Text(error) });
+    public bool MarkFailed(string id, string error, bool needsConsent = false) =>
+        Change(id, queued => queued with { LastError = SecretRedactor.Text(error), NeedsConsent = needsConsent || queued.NeedsConsent });
 
     /// <summary>Zapamiętuje zgodę osoby na wysłanie tego zgłoszenia do publicznego repozytorium. Nazwa komputera wtedy znika.</summary>
+    /// <param name="part">To, o co zapytało okno: <see cref="ReportResult.Public"/>. Dochodzi do wcześniejszej zgody.</param>
     /// <returns>Fałsz, gdy zgłoszenia nie ma w kolejce albo nie da się go odczytać; nic nie zostało zapisane.</returns>
-    public bool AllowPublic(string id) =>
-        Change(id, queued => queued with { Report = queued.Report with { PublicAllowed = true, Computer = "" } });
+    public bool AllowPublic(string id, PublicPart part) =>
+        Change(id, queued => queued with
+        {
+            Report = queued.Report with { PublicAllowed = queued.Report.PublicAllowed | part, Computer = "" },
+            NeedsConsent = false,
+        });
 
     /// <summary>
     /// Usuwa zgłoszenie z kolejki. Najpierw znika szkic tego samego zgłoszenia, żeby po awarii nie wrócił jako niewysłany,

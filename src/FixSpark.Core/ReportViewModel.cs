@@ -35,6 +35,8 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     // Na wynik sprawdzenia repozytorium przy wysyłaniu czekamy krótko; w razie czego i tak sprawdzi je sama wysyłka.
     private static readonly TimeSpan CheckWait = TimeSpan.FromSeconds(5);
 
+    private const string WaitsForFile = "Czekam na plik…";
+
     private const string DraftNotice = "Wrócił niewysłany szkic zgłoszenia.";
 
     private static readonly HashSet<string> DraftProperties =
@@ -201,7 +203,12 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     public bool IsPublic => Public != PublicPart.None;
 
     /// <summary>Czerwone ostrzeżenie; null, gdy nic nie jest publiczne.</summary>
-    public string? PublicWarning => PublicParts.Warning(Public);
+    public string? PublicWarning => PublicParts.Warning(Public, Unknown);
+
+    /// <summary>Repozytorium, którego nie udało się sprawdzić. Nie wolno nazwać go prywatnym.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PublicWarning))]
+    private partial PublicPart Unknown { get; set; }
 
     /// <summary>Czego brakuje do wysłania, np. tokenu; null, gdy nic nie wiadomo o brakach.</summary>
     [ObservableProperty]
@@ -371,6 +378,11 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
 
     private async Task<bool> PrepareCloseAsync()
     {
+        if (!_files.Adding.IsCompleted)
+        {
+            Say(WaitsForFile);
+        }
+
         if (IsBusy)
         {
             // Zgłoszenie jest właśnie sprawdzane przed wysłaniem. Gdyby okno znikło wcześniej, szkic zostałby obok wysłanego.
@@ -381,13 +393,9 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
             }
         }
 
-        if (!_files.Adding.IsCompleted)
+        if (!_files.Adding.IsCompleted && !await WaitForFilesAsync())
         {
-            Message = null;
-            if (!await WaitForFilesAsync())
-            {
-                return false;
-            }
+            return false;
         }
 
         return await SaveDraftAsync() is not { } problem
@@ -570,8 +578,8 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var (config, program, files, part) = (_settings.Current, Program, Sources(), Public);
-        _dialogs.ShowPreview(await Task.Run(() => ReportPreview.Create(config, program, report, files, part)));
+        var (config, program, files, part, unknown) = (_settings.Current, Program, Sources(), Public, Unknown);
+        _dialogs.ShowPreview(await Task.Run(() => ReportPreview.Create(config, program, report, files, part, unknown)));
     });
 
     /// <summary>Bierze nowszy dziennik zamiast tego z podglądu.</summary>
@@ -615,12 +623,12 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
 
         if (SendingViewModel.PublicPartOf(report, Public) is not PublicPart.None and var part)
         {
-            if (!SendingViewModel.AskPublic(_dialogs, report, part))
+            if (!SendingViewModel.AskPublic(_dialogs, report, part, Unknown))
             {
                 return;
             }
 
-            report = report with { PublicAllowed = true };
+            report = report with { PublicAllowed = part };
         }
 
         var files = Sources();
@@ -849,7 +857,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
 
         if (!isSame || Repositories(previous!) != Repositories(Program!))
         {
-            Public = PublicPart.None;
+            (Public, Unknown) = (PublicPart.None, PublicPart.None);
         }
 
         var (area, service) = (Chosen(Area), Chosen(Service));
@@ -907,10 +915,14 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
         }
 
         Missing = check.Missing.Count == 0 ? null : $"Do wysłania brakuje: {string.Join("; ", check.Missing)}.";
-        if (check.IsPublic)
+
+        // Czego teraz nie udało się sprawdzić, zostaje takie, jak było wiadomo wcześniej.
+        var part = check.Public | (Public & check.Unknown);
+        Unknown = check.Unknown & ~part;
+        if (part != PublicPart.None)
         {
             var wasPublic = IsPublic;
-            Public = check.Public;
+            Public = part;
             if (!wasPublic)
             {
                 // Zaznaczone, zanim było wiadomo, że zobaczy to każdy.
@@ -922,7 +934,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
                 ApplyLog();
             }
         }
-        else if (check.Missing.Count == 0 && IsPublic)
+        else if (IsPublic)
         {
             // Dziennik, którego osoba nie widzi zaznaczonego, nie może dojść sam.
             _logWanted ??= AttachLog;
@@ -1040,6 +1052,11 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     private async Task<bool> WaitForFilesAsync()
     {
         await _files.WaitAsync();
+        if (Message == WaitsForFile)
+        {
+            Message = null;
+        }
+
         return Message is null || !IsError;
     }
 
@@ -1112,7 +1129,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
         _version is { } known && known.ProgramId == Program?.Id ? known.Version : version,
         SystemInfo.Windows,
         _time.GetLocalNow(),
-        false,
+        PublicPart.None,
         Context,
         log,
         [.. Attachments.Select(item => new ReportAttachment(item.FileName, item.Size, item.Source.IsImage))]);
@@ -1143,6 +1160,11 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     private void Touch()
     {
         _change++;
+        if (HasContent)
+        {
+            LastSent = null; // Powstaje następne zgłoszenie. Poprzednie, jeśli czeka, widać na liście.
+        }
+
         if (DraftSaving.IsCompleted)
         {
             DraftSaving = SaveAfterAsync();

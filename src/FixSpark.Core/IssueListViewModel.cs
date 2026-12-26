@@ -376,9 +376,22 @@ public sealed partial class IssueListViewModel : ObservableObject
             return false;
         }
 
-        var numbers = string.Join(", ", replies.Select(details => details.Row.Number));
-        Say($"Windows chce się zamknąć, a odpowiedź do {numbers} nie jest wysłana i zniknęłaby. Wyślij ją albo usuń przyciskiem „Anuluj” pod jej polem.", isError: true);
+        // Wysyłanej nie da się już anulować.
+        var message = "Windows chce się zamknąć.";
+        if (Numbers(isSending: true) is { Length: > 0 } sending)
+        {
+            message += $" Odpowiedź do {sending} właśnie się wysyła. Poczekaj chwilę i zamknij Windows jeszcze raz.";
+        }
+
+        if (Numbers(isSending: false) is { Length: > 0 } unsent)
+        {
+            message += $" Odpowiedź do {unsent} nie jest wysłana i zniknęłaby. Wyślij ją albo usuń przyciskiem „Anuluj” pod jej polem.";
+        }
+
+        Say(message, isError: true);
         return true;
+
+        string Numbers(bool isSending) => string.Join(", ", replies.Where(details => details.IsSending == isSending).Select(details => details.Row.Number));
     }
 
     /// <summary>Odpowiedzi, których nie ma jeszcze na GitHubie, także przy zgłoszeniach, których teraz nie widać.</summary>
@@ -1084,7 +1097,7 @@ public sealed partial class IssueListViewModel : ObservableObject
         }
 
         Say("Składam polecenie…");
-        var prepared = await Task.Run(() => AiPrompt.Prepare(program, ready), cancellationToken);
+        var prepared = await Task.Run(() => AiPrompt.Prepare(program, ready, cancellationToken), cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         var note = missing.Count == 0 ? null
             : $"W poleceniu nie ma odpowiedzi do {string.Join(", ", missing.Select(number => $"#{number}"))}, bo nie udało się ich pobrać. {reason}";

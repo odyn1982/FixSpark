@@ -150,8 +150,12 @@ public sealed partial class ProgramEditor : ObservableObject
     [NotifyPropertyChangedFor(nameof(PublicWarning))]
     private partial PublicPart Public { get; set; }
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PublicWarning))]
+    private partial PublicPart Unknown { get; set; }
+
     /// <summary>Co zobaczy każdy w internecie; null, gdy nic.</summary>
-    public string? PublicWarning => PublicParts.Warning(Public) is { } warning ? $"{warning} FixSpark zapyta o zgodę przed wysłaniem." : null;
+    public string? PublicWarning => PublicParts.Warning(Public, Unknown) is { } warning ? $"{warning} FixSpark zapyta o zgodę przed wysłaniem." : null;
 
     [ObservableProperty]
     public partial bool IsChecking { get; private set; }
@@ -204,11 +208,11 @@ public sealed partial class ProgramEditor : ObservableObject
         var program = Build();
         IsChecking = true;
         string result;
-        var (isGood, part) = (false, PublicPart.None);
+        var (isGood, part, unknown) = (false, PublicPart.None, PublicPart.None);
         try
         {
             var check = await Task.Run(() => gitHub.CheckAsync(program, CancellationToken.None));
-            (isGood, part) = (check.Missing.Count == 0, check.Public);
+            (isGood, part, unknown) = (check.Missing.Count == 0, check.Public, check.Unknown);
             result = isGood
                 ? $"Połączenie działa. {(part == PublicPart.None ? "Repozytorium jest prywatne." : PublicParts.Heading(part) + ".")} Prawo zapisu sprawdzi dopiero pierwsze zgłoszenie."
                 : "Brakuje:\n" + string.Join('\n', check.Missing.Select(missing => "• " + missing));
@@ -224,7 +228,7 @@ public sealed partial class ProgramEditor : ObservableObject
 
         if (version == _version)
         {
-            (CheckResult, IsCheckGood, Public) = (result, isGood, part);
+            (CheckResult, IsCheckGood, Public, Unknown) = (result, isGood, part, unknown);
         }
     }
 
@@ -242,7 +246,7 @@ public sealed partial class ProgramEditor : ObservableObject
     private void ForgetCheck()
     {
         _version++;
-        (CheckResult, IsCheckGood, Public) = (null, false, PublicPart.None);
+        (CheckResult, IsCheckGood, Public, Unknown) = (null, false, PublicPart.None, PublicPart.None);
     }
 }
 

@@ -1,18 +1,22 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace FixSpark.Core;
 
-/// <summary>Co z tego, co wychodzi, trafia do publicznego repozytorium.</summary>
+/// <summary>Co z tego, co wychodzi, trafia do publicznego repozytorium. Także: na co osoba się zgodziła.</summary>
+[Flags]
 public enum PublicPart
 {
-    None,
+    None = 0,
 
     /// <summary>Tylko treść, bo pliki idą do osobnego, prywatnego repozytorium.</summary>
-    Issues,
+    Issues = 1,
 
     /// <summary>Tylko zdjęcia i pliki.</summary>
-    Files,
+    Files = 2,
 
     /// <summary>Treść i pliki.</summary>
-    All,
+    All = Issues | Files,
 }
 
 /// <summary>Zdania o publicznych repozytoriach, wspólne dla okien i pytań.</summary>
@@ -27,6 +31,9 @@ internal static class PublicParts
         _ => PublicPart.None,
     };
 
+    /// <summary>Czy zgoda obejmuje wszystko, co jest teraz publiczne.</summary>
+    public static bool Covers(this PublicPart allowed, PublicPart part) => (part & ~allowed) == PublicPart.None;
+
     /// <summary>Tytuł pytania o zgodę.</summary>
     public static string Heading(PublicPart part) => part switch
     {
@@ -36,11 +43,38 @@ internal static class PublicParts
     };
 
     /// <summary>Ostrzeżenie widoczne przed wysłaniem; null, gdy nic nie jest publiczne.</summary>
-    public static string? Warning(PublicPart part) => part switch
+    /// <param name="unknown">Repozytorium, którego nie udało się sprawdzić, więc nie wolno nazwać go prywatnym.</param>
+    public static string? Warning(PublicPart part, PublicPart unknown = PublicPart.None) => part switch
     {
-        PublicPart.Issues => "Repozytorium na zgłoszenia jest publiczne. Treść zgłoszenia i dane z programu zobaczy każdy w internecie. Zdjęcia i pliki idą do osobnego, prywatnego repozytorium.",
-        PublicPart.Files => "Repozytorium na pliki jest publiczne. Zdjęcia, pliki i dziennik zobaczy każdy w internecie. Treść zgłoszenia zostaje w prywatnym repozytorium.",
+        PublicPart.Issues => "Repozytorium na zgłoszenia jest publiczne. Treść zgłoszenia i dane z programu zobaczy każdy w internecie. " + FilesElsewhere(unknown) + ".",
+        PublicPart.Files => "Repozytorium na pliki jest publiczne. Zdjęcia, pliki i dziennik zobaczy każdy w internecie. " + TextElsewhere(unknown),
         PublicPart.All => "Repozytorium jest publiczne. Zgłoszenie, zdjęcia, dziennik i dane z programu zobaczy każdy w internecie.",
         _ => null,
     };
+
+    /// <summary>Gdzie są pliki, gdy publiczne są tylko zgłoszenia. Bez kropki.</summary>
+    public static string FilesElsewhere(PublicPart unknown) => unknown.HasFlag(PublicPart.Files)
+        ? "Zdjęcia i pliki idą do osobnego repozytorium, a nie wiadomo, czy ono jest prywatne"
+        : "Zdjęcia i pliki idą do osobnego, prywatnego repozytorium";
+
+    /// <summary>Gdzie jest treść, gdy publiczne są tylko pliki.</summary>
+    public static string TextElsewhere(PublicPart unknown) => unknown.HasFlag(PublicPart.Issues)
+        ? "Nie wiadomo, czy repozytorium na zgłoszenia jest prywatne."
+        : "Treść zgłoszenia zostaje w prywatnym repozytorium.";
+}
+
+/// <summary>Zapis zgody w kolejce. Starsza wersja miała tylko „tak” albo „nie”, a pytała wtedy o wszystko naraz.</summary>
+internal sealed class PublicPartConverter : JsonConverter<PublicPart>
+{
+    public override PublicPart Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.TokenType switch
+    {
+        JsonTokenType.True => PublicPart.All,
+        JsonTokenType.False => PublicPart.None,
+
+        // Czego nie da się odczytać, to nie zgoda; FixSpark zapyta jeszcze raz.
+        JsonTokenType.String => Enum.TryParse<PublicPart>(reader.GetString(), out var part) && Enum.IsDefined(part) ? part : PublicPart.None,
+        _ => throw new JsonException(),
+    };
+
+    public override void Write(Utf8JsonWriter writer, PublicPart value, JsonSerializerOptions options) => writer.WriteStringValue(value.ToString());
 }

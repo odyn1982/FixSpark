@@ -1181,6 +1181,44 @@ public sealed class IssueListViewModelTests
         Assert.False(list.HoldsWindows());
     }
 
+    /// <summary>Wysyłanej odpowiedzi nie da się już anulować, więc okno prosi tylko o chwilę.</summary>
+    [Fact]
+    public async Task Windows_shutdown_during_sending_asks_only_to_wait()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        desk.GitHub.Add("a");
+        desk.GitHub.Add("b");
+        using var release = new ManualResetEventSlim();
+        var isHeld = false;
+        var list = desk.NewList(new GateHandler(desk.GitHub, request =>
+        {
+            isHeld |= request.Method == HttpMethod.Post;
+            return request.Method == HttpMethod.Post && !release.Wait(TimeSpan.FromSeconds(30)) ? FakeGitHub.Reply(502, "x") : null;
+        }));
+        await list.StartAsync();
+        var (first, second) = (list.Rows[0], list.Rows[1]);
+        list.Select([first]);
+        list.Details!.ReplyText = "Tekst";
+        var work = list.Details.SendReplyCommand.ExecuteAsync(null);
+        await Desk.UntilAsync(() => isHeld);
+
+        Assert.True(list.HoldsWindows());
+        Assert.Contains(first.Number, list.Message);
+        Assert.Contains("właśnie się wysyła", list.Message);
+        Assert.DoesNotContain("Anuluj", list.Message);
+
+        list.Select([second]);
+        list.Details!.ReplyText = "Drugi";
+        Assert.True(list.HoldsWindows());
+        Assert.Contains(first.Number + " właśnie się wysyła", list.Message);
+        Assert.Contains(second.Number + " nie jest wysłana", list.Message);
+        Assert.Contains("Anuluj", list.Message);
+
+        release.Set();
+        await work;
+    }
+
     [Fact]
     public async Task Loading_replies_for_many_shows_a_count_and_can_be_stopped()
     {

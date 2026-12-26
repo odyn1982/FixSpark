@@ -21,7 +21,8 @@ public sealed class GitHubException(string message, HttpStatusCode? status = nul
 /// <param name="Public">Co zobaczy każdy w internecie.</param>
 public sealed record RepositoryCheck(IReadOnlyList<string> Missing, PublicPart Public)
 {
-    public bool IsPublic => Public != PublicPart.None;
+    /// <summary>Czego nie udało się sprawdzić, np. przez wygasły token. To nie znaczy, że jest prywatne.</summary>
+    public PublicPart Unknown { get; init; }
 }
 
 /// <summary>Repozytorium razem z tokenem, który do niego służy.</summary>
@@ -113,7 +114,10 @@ public sealed partial class GitHubClient(HttpClient http, TimeProvider? time = n
             }
         }
 
-        return new RepositoryCheck([.. missing.Distinct()], PublicParts.Of(issues?.Info.IsPublic == true, files?.Info.IsPublic == true));
+        return new RepositoryCheck([.. missing.Distinct()], PublicParts.Of(issues?.Info.IsPublic == true, files?.Info.IsPublic == true))
+        {
+            Unknown = PublicParts.Of(issues is null, files is null),
+        };
 
         async Task<(RepositoryAccess Access, RepositoryInfo Info)?> LookAsync(string? repository, string? token, string purpose)
         {

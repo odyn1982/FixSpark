@@ -9,6 +9,9 @@ public sealed partial class SendingItem(Report report) : ObservableObject
 {
     private string? _error;
 
+    // Bez zgody osoby nie wyjdzie, także gdy ostatnia próba nie udała się z innego powodu.
+    private bool _needsConsent;
+
     public Report Report { get; } = report;
 
     public string Id => Report.Id;
@@ -47,9 +50,9 @@ public sealed partial class SendingItem(Report report) : ObservableObject
     /// <summary>Tak nazywa pozycję czytnik ekranu.</summary>
     public override string ToString() => $"{Title}, {Status}";
 
-    internal void Load(string? error)
+    internal void Load(string? error, bool needsConsent)
     {
-        _error = error;
+        (_error, _needsConsent) = (error, needsConsent);
         OnPropertyChanged(nameof(IsProblem));
     }
 
@@ -61,12 +64,20 @@ public sealed partial class SendingItem(Report report) : ObservableObject
             return;
         }
 
-        Result = result;
-        Load(result.Error);
-        NeedsAgreement = result.NeedsConsent || result.NeedsResendConsent;
+        var asks = result.NeedsConsent || result.NeedsResendConsent;
         IsDone = result.Number is not null;
+        Load(result.Error, !IsDone && (asks || _needsConsent));
+        if (asks || IsDone || !NeedsAgreement)
+        {
+            Result = result;
+            NeedsAgreement = asks;
+        }
+
         OnPropertyChanged(nameof(Url));
     }
+
+    /// <summary>Osoba się zgodziła, więc kolejna próba zaczyna od nowa.</summary>
+    internal void Agree() => (_needsConsent, NeedsAgreement) = (false, false);
 
     /// <param name="current">Zgłoszenie, które właśnie wychodzi.</param>
     /// <param name="currentTitle">Jego tytuł.</param>
@@ -78,9 +89,8 @@ public sealed partial class SendingItem(Report report) : ObservableObject
             : current is null || current == Id ? "Wysyłam…"
             : $"Czeka na swoją kolej – najpierw kończy się wysyłanie „{currentTitle}”.";
 
-        // Bez zgody osoby nie wyjdzie samo, a powód mówi już, na co czeka.
         string Waiting() => _error is null ? "Czeka na wysłanie. Wyjdzie samo."
-            : NeedsAgreement ? _error
+            : _needsConsent ? _error.EndsWith(ReportSender.WaitsForConsent, StringComparison.Ordinal) ? _error : $"{_error} {ReportSender.WaitsForConsent}"
             : $"{_error} Zgłoszenie czeka, a FixSpark sam spróbuje jeszcze raz.";
     }
 }
@@ -123,7 +133,7 @@ public sealed partial class SendingViewModel(ReportQueue queue, ReportSender sen
             foreach (var queued in waiting.Where(queued => Items.All(item => item.Id != queued.Report.Id)))
             {
                 var item = new SendingItem(queued.Report);
-                item.Load(queued.LastError);
+                item.Load(queued.LastError, queued.NeedsConsent);
                 Items.Insert(0, item);
             }
 
@@ -190,9 +200,9 @@ public sealed partial class SendingViewModel(ReportQueue queue, ReportSender sen
 
             await ChangeAsync(() => queue.AllowResend(item.Id, attempt));
         }
-        else if (AskPublic(dialogs, item.Report, result.Public))
+        else if (AskPublic(dialogs, item.Report, result.Public, result.Unknown))
         {
-            await ChangeAsync(() => queue.AllowPublic(item.Id));
+            await ChangeAsync(() => queue.AllowPublic(item.Id, result.Public));
         }
         else
         {
@@ -212,6 +222,7 @@ public sealed partial class SendingViewModel(ReportQueue queue, ReportSender sen
                 return;
             }
 
+            item.Agree();
             await SendAsync(item.Report);
         }
     }
@@ -275,7 +286,8 @@ public sealed partial class SendingViewModel(ReportQueue queue, ReportSender sen
         repositories == PublicPart.Files && !HasFiles(report) ? PublicPart.None : repositories;
 
     /// <summary>Pytanie o wysłanie do publicznego repozytorium; prawda = osoba się zgadza.</summary>
-    internal static bool AskPublic(IDialogs dialogs, Report report, PublicPart part)
+    /// <param name="unknown">Repozytorium, którego nie udało się sprawdzić.</param>
+    internal static bool AskPublic(IDialogs dialogs, Report report, PublicPart part, PublicPart unknown)
     {
         // Nazwy komputera tu nie ma, bo do publicznego repozytorium nie idzie nigdy.
         List<string?> files =
@@ -297,9 +309,9 @@ public sealed partial class SendingViewModel(ReportQueue queue, ReportSender sen
         {
             // Za długi opis, linki i dane idą jako pliki.
             PublicPart.Files => $"Pliki ze zgłoszenia „{title}” zobaczy każdy w internecie. Dotyczy to: "
-                + $"{List([.. files, .. ReportText.TextFiles(report).Select(file => file.FileName == ReportText.LogFile ? null : $"plik „{file.FileName}”")])}. Treść zgłoszenia zostaje w prywatnym repozytorium.",
+                + $"{List([.. files, .. ReportText.TextFiles(report).Select(file => file.FileName == ReportText.LogFile ? null : $"plik „{file.FileName}”")])}. {PublicParts.TextElsewhere(unknown)}",
             PublicPart.Issues => $"Zgłoszenie „{title}” zobaczy każdy w internecie. Dotyczy to: {List(content)}."
-                + (HasFiles(report) ? " Zdjęcia i pliki idą do osobnego, prywatnego repozytorium, ale ich nazwy będą widoczne." : ""),
+                + (HasFiles(report) ? $" {PublicParts.FilesElsewhere(unknown)}. Ich nazwy będą widoczne." : ""),
             _ => $"Zgłoszenie „{title}” zobaczy każdy w internecie. Dotyczy to: {List([.. content[..3], .. files, .. content[3..]])}.",
         };
         return dialogs.Ask(PublicParts.Heading(part), text, "Wyślij publicznie", "Nie wysyłaj") == 0;

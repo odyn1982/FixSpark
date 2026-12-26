@@ -90,8 +90,10 @@ public static partial class AiPrompt
     /// </summary>
     /// <param name="program">Program wszystkich zgłoszeń.</param>
     /// <param name="issues">Zgłoszenia z odpowiedziami, każda razem z autorem i datą.</param>
-    public static AiPromptIssues Prepare(ProgramProfile program, IReadOnlyList<(IssueItem Issue, IReadOnlyList<string> Comments)> issues) =>
-        new(program, issues, [.. issues.Select(issue => Data(program, issue.Issue, issue.Comments))]);
+    /// <param name="cancellationToken">Przerywa między tekstami, bo długich może być wiele.</param>
+    public static AiPromptIssues Prepare(
+        ProgramProfile program, IReadOnlyList<(IssueItem Issue, IReadOnlyList<string> Comments)> issues, CancellationToken cancellationToken = default) =>
+        new(program, issues, [.. issues.Select(issue => Data(program, issue.Issue, issue.Comments, cancellationToken))]);
 
     /// <inheritdoc cref="Text(string, AiPromptIssues, AiPromptOptions)" />
     public static string Text(
@@ -204,7 +206,7 @@ public static partial class AiPrompt
                 .Select(rule => rule.StartsWith("- ", StringComparison.Ordinal) ? rule : "- " + rule)),
         };
 
-    private static Dictionary<string, string> Data(ProgramProfile program, IssueItem issue, IReadOnlyList<string> comments)
+    private static Dictionary<string, string> Data(ProgramProfile program, IssueItem issue, IReadOnlyList<string> comments, CancellationToken cancellationToken)
     {
         var body = Clean(issue.Body);
         return new()
@@ -219,6 +221,12 @@ public static partial class AiPrompt
             ["pliki"] = string.Join('\n', comments.Prepend(issue.Body).SelectMany(Files).DistinctBy(file => file.Address)
                 .Select(file => $"- {ReportText.OneLine(Clean(file.Name))}: {Clean(file.Address)}")),
         };
+
+        string Clean(string text)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return AiPrompt.Clean(text);
+        }
     }
 
     /// <summary>Wersja z danych, które FixSpark dopisuje na końcu zgłoszenia.</summary>

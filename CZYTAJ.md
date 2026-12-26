@@ -58,7 +58,7 @@ Repozytorium, którego nie ma na liście, dodasz przyciskiem „Dodaj ręcznie�
 - „Zapisz do pliku…” robi archiwum zip i niczego nie wysyła.
 - Niedokończone zgłoszenie zapisuje się samo i wraca po ponownym otwarciu, także z danymi z innego programu.
 - Każde zgłoszenie ma Twoje imię i wersję Windows, a w prywatnym repozytorium także nazwę komputera. Imię zmienisz w Ustawieniach w polu „Twoje imię w zgłoszeniach”. Pod nim możesz wyłączyć „Dodawaj nazwę komputera”.
-- Przy publicznym repozytorium zgłoszenie z Twoim imieniem, zdjęcia, dziennik i dane z innego programu, na przykład ceny i koszty, zobaczy każdy w internecie. FixSpark pyta wtedy o zgodę przed każdą wysyłką. Gdy publiczne jest tylko osobne repozytorium na pliki, każdy zobaczy same pliki.
+- Przy publicznym repozytorium zgłoszenie z Twoim imieniem, zdjęcia, dziennik i dane z innego programu, na przykład ceny i koszty, zobaczy każdy w internecie. FixSpark pyta wtedy o zgodę przed każdą wysyłką. Gdy publiczne jest tylko osobne repozytorium na pliki, każdy zobaczy same pliki. Zgoda dotyczy tylko tego, o co było pytanie: gdy przed wysłaniem publiczne okaże się coś jeszcze, FixSpark zapyta jeszcze raz. Zgłoszenie bez zgody czeka i samo nie wyjdzie.
 - FixSpark ukrywa w tekście rozpoznane hasła, tokeny i klucze, a w dzienniku i danych z innego programu także adresy e-mail i nazwę konta Windows w ścieżkach. Nie rozpozna jednak wszystkiego. Na zdjęciach nie ukrywa niczego. Sprawdź je przed wysłaniem.
 
 ## Lista zgłoszeń

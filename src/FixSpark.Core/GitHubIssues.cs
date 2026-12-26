@@ -12,9 +12,9 @@ public sealed record IssueBatch(IReadOnlyList<IssueData> Issues, IReadOnlyList<s
 
 /// <summary>Jak wysłać odpowiedź.</summary>
 /// <param name="Id">Ten sam przy ponownej próbie. Litery, cyfry i myślniki.</param>
-/// <param name="PublicAllowed">Osoba zgodziła się, że odpowiedź zobaczy każdy w internecie.</param>
+/// <param name="PublicAllowed">Co z odpowiedzi może zobaczyć każdy w internecie, bo osoba się zgodziła.</param>
 /// <param name="Earlier">Poprzednie próby, które mogły się udać. Najpierw trzeba ich poszukać.</param>
-public sealed record ReplyOptions(string Id, bool PublicAllowed = false, IReadOnlyList<ReplyAttempt>? Earlier = null);
+public sealed record ReplyOptions(string Id, PublicPart PublicAllowed = PublicPart.None, IReadOnlyList<ReplyAttempt>? Earlier = null);
 
 /// <summary>Próba wysłania odpowiedzi, po której nie wiadomo, czy dotarła.</summary>
 /// <param name="At">Kiedy, według <see cref="TimeProvider.GetTimestamp"/>, więc zmiana godziny w komputerze nie przeszkadza.</param>
@@ -122,11 +122,14 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
         }
 
         var info = await gitHub.GetRepositoryAsync(repository, cancellationToken).ConfigureAwait(false);
+        var target = files.Count > 0 && program.SeparateFiles ? Access(program.FilesRepository, program.FilesToken, program) : repository;
+        var targetInfo = target == repository ? info : await gitHub.GetRepositoryAsync(target, cancellationToken).ConfigureAwait(false);
+        CheckConsent(info);
         var sent = await SendFilesAsync().ConfigureAwait(false);
-        if (sent.Count > 0 && !options.PublicAllowed && (await gitHub.GetRepositoryAsync(repository, cancellationToken).ConfigureAwait(false)).IsPublic)
+        if (sent.Count > 0)
         {
-            // Ktoś zmienił je w czasie wysyłania plików.
-            throw new PublicRepositoryException($"Repozytorium „{repository}” jest publiczne.", PublicParts.Of(true, !program.SeparateFiles));
+            // Ktoś mógł zmienić je w czasie wysyłania plików.
+            CheckConsent(await gitHub.GetRepositoryAsync(repository, cancellationToken).ConfigureAwait(false));
         }
 
         try
@@ -166,15 +169,17 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
             IssueComment? Find(string id) => comments.FirstOrDefault(comment => comment.Body.Contains(ReportText.CommentMarker(id), StringComparison.Ordinal));
         }
 
+        void CheckConsent(RepositoryInfo current)
+        {
+            var part = PublicParts.Of(current.IsPublic, target == repository ? null : targetInfo.IsPublic);
+            if (!options.PublicAllowed.Covers(part))
+            {
+                throw new PublicRepositoryException($"Repozytorium „{(current.IsPublic ? repository : target)}” jest publiczne.", part);
+            }
+        }
+
         async Task<IReadOnlyList<SentAttachment>> SendFilesAsync()
         {
-            var target = files.Count > 0 && program.SeparateFiles ? Access(program.FilesRepository, program.FilesToken, program) : repository;
-            var targetInfo = target == repository ? info : await gitHub.GetRepositoryAsync(target, cancellationToken).ConfigureAwait(false);
-            if (!options.PublicAllowed && (info.IsPublic || targetInfo.IsPublic))
-            {
-                throw new PublicRepositoryException($"Repozytorium „{(info.IsPublic ? repository : target)}” jest publiczne.", PublicParts.Of(info.IsPublic, targetInfo.IsPublic));
-            }
-
             var result = new List<SentAttachment>();
             if (files.Count == 0)
             {

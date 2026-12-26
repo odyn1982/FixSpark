@@ -33,7 +33,7 @@ internal static class Sample
     public static Report Report(string id = "abc123") => new(
         id, "p1", "Mój program", ReportKind.Bug, "Interfejs", "Sklep", "Claude", "Zła kwota", "Kwota jest zła.",
         ["https://example.com/a"], "Jan", "KOMPUTER", "1.2.3", "Windows 10 1607",
-        new DateTimeOffset(2026, 12, 26, 15, 4, 0, TimeSpan.FromHours(1)), false, null, null, []);
+        new DateTimeOffset(2026, 12, 26, 15, 4, 0, TimeSpan.FromHours(1)), PublicPart.None, null, null, []);
 
     public static AttachmentSource File(string name, string text, bool isImage = false) =>
         new(name, isImage, () => new MemoryStream(Encoding.UTF8.GetBytes(text)));

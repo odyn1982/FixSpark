@@ -1074,6 +1074,57 @@ public sealed class ReportViewModelTests
         Assert.Null(report.LastSent);
     }
 
+    /// <summary>Wynik poprzedniego zgłoszenia nie stoi obok przycisku „Wyślij” następnego. Czekające widać dalej na liście.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Last_result_disappears_when_the_next_report_is_typed(bool isWaiting)
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+        desk.GitHub.Before = isWaiting ? _ => throw new HttpRequestException("brak") : null;
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+        report.Kind = ReportKind.Idea;
+        Assert.NotNull(report.LastSent); // Sam wybór na liście to jeszcze nie pisanie.
+
+        report.Title = "D";
+
+        Assert.Null(report.LastSent);
+        Assert.Equal(!isWaiting, Assert.Single(desk.Sending.Items).IsDone);
+    }
+
+    /// <summary>Okno, które czeka na plik, mówi o tym, zamiast wyglądać na zawieszone.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Closing_says_that_it_waits_for_a_file(bool isSending)
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+        using var gate = new ManualResetEventSlim();
+        desk.Clipboard.Content = [new("a.png", true, () =>
+        {
+            gate.Wait(TimeSpan.FromSeconds(30));
+            return new MemoryStream(Png);
+        })];
+        var pasting = report.PasteCommand.ExecuteAsync(null);
+        var sending = isSending ? report.SendCommand.ExecuteAsync(null) : Task.CompletedTask;
+
+        var closing = report.CloseAsync();
+
+        Assert.Equal("Czekam na plik…", report.Message);
+        Assert.False(report.IsError);
+        gate.Set();
+        await Task.WhenAll(pasting, sending);
+        Assert.True(await closing);
+        await report.LastSend;
+        Assert.Null(report.Message);
+        Assert.Equal(isSending ? 1 : 0, desk.GitHub.Issues.Count);
+    }
+
     /// <summary>Program zapisany od nowa pod tą samą nazwą to dalej ten sam program.</summary>
     [Fact]
     public async Task Program_added_again_under_the_same_name_stays_chosen()

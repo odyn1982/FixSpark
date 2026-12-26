@@ -26,7 +26,7 @@ public sealed record ReportPreview(
     /// <summary>Stoi w treści zamiast adresów plików, bo te powstają dopiero przy wysyłce.</summary>
     private const string Address = "adres-po-wysłaniu";
 
-    internal static ReportPreview Create(AppConfig config, ProgramProfile? program, Report report, IReadOnlyList<AttachmentSource> files, PublicPart repositories)
+    internal static ReportPreview Create(AppConfig config, ProgramProfile? program, Report report, IReadOnlyList<AttachmentSource> files, PublicPart repositories, PublicPart unknown)
     {
         var repository = Repository(program?.IssuesRepository);
         var prepared = AttachmentFiles.Prepare(report, files);
@@ -36,7 +36,7 @@ public sealed record ReportPreview(
         return new ReportPreview(
             repository,
             prepared.Count == 0 ? null : filesRepository + (ownBranch ? $", gałąź „{ReportSender.FilesBranch}”" : ""),
-            PublicParts.Warning(SendingViewModel.PublicPartOf(report, repositories)),
+            PublicParts.Warning(SendingViewModel.PublicPartOf(report, repositories), unknown),
             ReportText.Title(report),
             report.Kind == ReportKind.Bug
                 ? "Błąd (typ „Bug”, a gdy repozytorium nie ma typów, etykieta „bug”)"

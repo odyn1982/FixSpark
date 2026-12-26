@@ -17,6 +17,9 @@ public sealed record ReportResult(string Id, int? Number, string? Url, string? E
     /// <summary>Co zobaczyłby każdy; <see cref="PublicPart.None"/>, gdy zgoda nie jest potrzebna.</summary>
     public PublicPart Public { get; init; }
 
+    /// <summary>Repozytorium, którego ta próba nie sprawdziła, więc nie wiadomo, czy jest prywatne.</summary>
+    public PublicPart Unknown { get; init; }
+
     /// <summary>
     /// Próba, po której nie da się sprawdzić, czy zgłoszenie już powstało w poprzednim repozytorium. Po „Wyślij mimo to”
     /// przekaż ją do <see cref="ReportQueue.AllowResend"/> i wyślij jeszcze raz. Null, gdy zgoda nie jest potrzebna.
@@ -38,6 +41,9 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
 {
     /// <summary>Gałąź na pliki, gdy leżą w tym samym repozytorium co zgłoszenia.</summary>
     public const string FilesBranch = "zgloszenia-pliki";
+
+    /// <summary>Koniec powodu, z którym zgłoszenie samo nie wyjdzie.</summary>
+    internal const string WaitsForConsent = "Czeka na Twoją zgodę.";
 
     private const int PageSize = 100;
 
@@ -177,7 +183,7 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
             };
             try
             {
-                queue.MarkFailed(id, error);
+                queue.MarkFailed(id, error, ex is SendException { NeedsConsent: true });
             }
             catch (Exception saving) when (saving is IOException or UnauthorizedAccessException)
             {
@@ -187,6 +193,7 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
             return new ReportResult(id, null, null, error)
             {
                 Public = (ex as SendException)?.Public ?? PublicPart.None,
+                Unknown = (ex as SendException)?.Unknown ?? PublicPart.None,
                 UncertainAttempt = (ex as SendException)?.UncertainAttempt,
             };
         }
@@ -269,19 +276,22 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
         // Zgłoszenie takie, jakie wolno wysłać do repozytorium z tą widocznością.
         Report Allowed(RepositoryInfo current)
         {
-            var part = PublicParts.Of(current.IsPublic, files == issues ? current.IsPublic : filesInfo.IsPublic);
+            var part = PublicParts.Of(current.IsPublic, files != issues ? filesInfo.IsPublic : !program.SeparateFiles && current.IsPublic);
             if (part == PublicPart.None)
             {
                 return report;
             }
 
-            if (!report.PublicAllowed)
+            if (!report.PublicAllowed.Covers(part))
             {
                 var what = part == PublicPart.Files ? "pliki" : part == PublicPart.Issues || !hasFiles ? "zgłoszenie" : "zgłoszenie i pliki";
                 throw new SendException(
-                    $"Repozytorium „{(current.IsPublic ? issues : files)}” jest publiczne: {what} zobaczy każdy w internecie. Czeka na Twoją zgodę.")
+                    $"Repozytorium „{(current.IsPublic ? issues : files)}” jest publiczne: {what} zobaczy każdy w internecie. {WaitsForConsent}")
                 {
                     Public = part,
+
+                    // Pliki wysłała już wcześniejsza próba, więc ta nie pyta o ich repozytorium.
+                    Unknown = program.SeparateFiles && files == issues ? PublicPart.Files : PublicPart.None,
                 };
             }
 
@@ -600,6 +610,10 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
     {
         public PublicPart Public { get; init; }
 
+        public PublicPart Unknown { get; init; }
+
         public UncertainIssue? UncertainAttempt { get; init; }
+
+        public bool NeedsConsent => Public != PublicPart.None || UncertainAttempt is not null;
     }
 }

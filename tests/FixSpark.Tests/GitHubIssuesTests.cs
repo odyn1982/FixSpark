@@ -435,7 +435,7 @@ public sealed class GitHubIssuesTests
         await Assert.ThrowsAsync<PublicRepositoryException>(() => Issues.AddCommentAsync(issue, "Tekst", [], default, new ReplyOptions("o1")));
         Assert.Empty(_gitHub.Writes);
 
-        await Issues.AddCommentAsync(issue, "Tekst", [], default, new ReplyOptions("o1", PublicAllowed: true));
+        await Issues.AddCommentAsync(issue, "Tekst", [], default, new ReplyOptions("o1", PublicAllowed: PublicPart.All));
         Assert.Single(_gitHub.Comments["ktos/repo#1"]);
     }
 

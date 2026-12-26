@@ -15,7 +15,7 @@ public sealed record SentAttachment(string FileName, string Url, bool IsImage);
 
 /// <summary>Jedno zgłoszenie, dokładnie tak, jak wpisała je osoba.</summary>
 /// <param name="Id">Litery, cyfry i myślniki, najwyżej 64 znaki. To także nazwa folderu w kolejce.</param>
-/// <param name="PublicAllowed">Czy osoba zgodziła się wysłać zgłoszenie do publicznego repozytorium.</param>
+/// <param name="PublicAllowed">Co osoba zgodziła się wysłać do publicznego repozytorium.</param>
 /// <param name="Context">Dane z innego programu, np. numer oferty i wyliczenie.</param>
 /// <param name="Log">Ostatnie wiersze dziennika programu.</param>
 public sealed record Report(
@@ -34,7 +34,7 @@ public sealed record Report(
     string? ProgramVersion,
     string Windows,
     DateTimeOffset CreatedAt,
-    bool PublicAllowed,
+    PublicPart PublicAllowed,
     string? Context,
     string? Log,
     IReadOnlyList<ReportAttachment> Attachments);

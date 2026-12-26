@@ -564,7 +564,7 @@ public sealed class ReportSenderTests : IDisposable
     {
         var client = new GitHubClient(new HttpClient(_gitHub), _time);
         Assert.Equal([], (await client.CheckAsync(Sample.Profile(), default)).Missing);
-        Assert.False((await client.CheckAsync(Same(), default)).IsPublic);
+        Assert.Equal(PublicPart.None, (await client.CheckAsync(Same(), default)).Public);
 
         _gitHub.Before = request => request.Path.Contains("/issues") || request.Path.Contains("/git/ref/")
             ? FakeGitHub.Reply(403, "Resource not accessible by personal access token")
@@ -581,7 +581,7 @@ public sealed class ReportSenderTests : IDisposable
         _gitHub.Repositories["ktos/pliki"]["private"] = false;
         _gitHub.Repositories["ktos/pliki"]["permissions"]!["push"] = false;
         var check = await client.CheckAsync(Sample.Profile(), default);
-        Assert.True(check.IsPublic);
+        Assert.Equal((PublicPart.Files, PublicPart.None), (check.Public, check.Unknown));
         Assert.Contains("Issues", check.Missing[0]);
         Assert.Contains("Contents", check.Missing[1]);
 
@@ -668,8 +668,8 @@ public sealed class ReportSenderTests : IDisposable
             Assert.Empty(_gitHub.Writes);
         }
 
-        Assert.True(_queue.AllowPublic("abc123"));
-        Assert.False(_queue.AllowPublic("brak"));
+        Assert.True(_queue.AllowPublic("abc123", PublicPart.All));
+        Assert.False(_queue.AllowPublic("brak", PublicPart.All));
         Assert.Equal(1, (await Send()).Number);
     }
 
