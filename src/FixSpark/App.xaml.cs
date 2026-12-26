@@ -21,6 +21,13 @@ public partial class App : Application
     private GitHubClient? _gitHub;
     private WpfDialogs? _dialogs;
     private ReportWindow? _report;
+    private ReportViewModel? _reportContent;
+
+    // Trzyma folder do końca procesu: wysyłka może się kończyć jeszcze po zamknięciu okien.
+    private IDisposable? _folderLock;
+
+    // Uruchomienia, które przyszły, zanim powstało okno; null, gdy okno już jest.
+    private List<StartArguments>? _waiting = [];
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -33,6 +40,15 @@ public partial class App : Application
 
         WheelForwarding.Register();
 
+        var arguments = StartArguments.Parse(e.Args);
+        if (!TakeFolder(arguments))
+        {
+            Shutdown();
+            return;
+        }
+
+        SingleInstance.RememberPlace();
+        _ = StartChannel.ListenAsync(SingleInstance.ChannelName, (next, token) => Dispatcher.InvokeAsync(() => Receive(next), DispatcherPriority.Normal, token).Task, _stop.Token);
         if (!LoadSettings())
         {
             Shutdown();
@@ -49,6 +65,13 @@ public partial class App : Application
         new MainWindow(new IssueListViewModel(
             _settings!, issues, new IssueCache(Folder), _sending, new WpfClipboardFiles(), new WpfClipboardText(), _dialogs, Thumbnails.Picture)).Show();
         _keepSending = _sending.StartAsync(_stop.Token);
+
+        var waiting = _waiting!;
+        _waiting = null;
+        foreach (var start in waiting.Prepend(arguments).Where(start => !start.IsEmpty))
+        {
+            Receive(start);
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -66,19 +89,77 @@ public partial class App : Application
     {
         if (_report is not null)
         {
-            if (_report.WindowState == WindowState.Minimized)
-            {
-                _report.WindowState = WindowState.Normal;
-            }
-
-            _report.Activate();
+            SingleInstance.BringToFront(_report);
             return;
         }
 
-        var report = new ReportViewModel(_settings!, _queue!, _sending!, _gitHub!, new WpfClipboardFiles(), _dialogs!, Thumbnails.Create);
-        _report = new ReportWindow(report);
-        _report.Closed += (_, _) => _report = null;
+        _reportContent = new ReportViewModel(_settings!, _queue!, _sending!, _gitHub!, new WpfClipboardFiles(), _dialogs!, Thumbnails.Create);
+        _report = new ReportWindow(_reportContent);
+        _report.Closed += (_, _) => (_report, _reportContent) = (null, null);
         _report.Show();
+    }
+
+    /// <summary>Następne uruchomienie: pokazuje otwarte okno, a z danymi także zgłoszenie.</summary>
+    private async void Receive(StartArguments start)
+    {
+        if (_waiting is not null)
+        {
+            _waiting.Add(start);
+            return;
+        }
+
+        if (Windows.OfType<Window>().LastOrDefault(window => window.IsVisible) is { } top)
+        {
+            SingleInstance.BringToFront(top);
+        }
+
+        if (start.IsEmpty)
+        {
+            return;
+        }
+
+        var data = await Task.Run(() => start.Read(Path.GetTempPath()));
+        if (_settings!.Current.Programs.Count == 0)
+        {
+            // Lista zgłoszeń właśnie otwiera Ustawienia, a zgłoszenie bez programu nie ma dokąd iść.
+            await _dialogs!.SettingsClosed;
+        }
+
+        do
+        {
+            ShowReport();
+        }
+        while (!await _reportContent!.ReceiveAsync(data));
+    }
+
+    /// <summary>Zajmuje folder z ustawieniami i kolejką.</summary>
+    /// <returns>Fałsz, gdy ten program ma się zakończyć, zwykle dlatego, że przekazał dane już otwartemu.</returns>
+    private bool TakeFolder(StartArguments arguments)
+    {
+        while (true)
+        {
+            try
+            {
+                if (SingleInstance.TryStart(Folder, arguments, out _folderLock))
+                {
+                    return _folderLock is not null;
+                }
+
+                if (!Retry(
+                    "FixSpark już działa, ale nie odpowiada",
+                    "Poczekaj chwilę i spróbuj jeszcze raz. Jeśli to nie pomoże, zakończ FixSpark w Menedżerze zadań (Ctrl+Shift+Esc). Mógł też zostać uruchomiony jako administrator albo w innej sesji Windows.\n\nDrugi FixSpark się nie uruchomi, żeby zgłoszenia nie wyszły dwa razy."))
+                {
+                    return false;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (!Retry("Nie da się użyć folderu FixSparka", ex.Message))
+                {
+                    return false;
+                }
+            }
+        }
     }
 
     /// <summary>Gdy plik ustawień jest zajęty, pyta o ponowną próbę, bo puste ustawienia zastąpiłyby dobre.</summary>
@@ -93,24 +174,27 @@ public partial class App : Application
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                var question = new MessageWindow(
-                    "Nie da się otworzyć ustawień",
-                    $"{ex.Message}\n\nZamknij program, który używa tego pliku, i spróbuj jeszcze raz.",
-                    ["Spróbuj ponownie", "Zamknij FixSpark"])
-                {
-                    WindowStartupLocation = WindowStartupLocation.CenterScreen,
-                };
-
-                // Zamknięcie jedynego okna nie może tu zakończyć programu.
-                ShutdownMode = ShutdownMode.OnExplicitShutdown;
-                question.ShowDialog();
-                ShutdownMode = ShutdownMode.OnLastWindowClose;
-                if (question.Answer != 0)
+                if (!Retry("Nie da się otworzyć ustawień", $"{ex.Message}\n\nZamknij program, który używa tego pliku, i spróbuj jeszcze raz."))
                 {
                     return false;
                 }
             }
         }
+    }
+
+    /// <summary>Pytanie, zanim jest jakiekolwiek okno programu.</summary>
+    private bool Retry(string title, string text)
+    {
+        var question = new MessageWindow(title, text, ["Spróbuj ponownie", "Zamknij"])
+        {
+            WindowStartupLocation = WindowStartupLocation.CenterScreen,
+        };
+
+        // Zamknięcie jedynego okna nie może tu zakończyć programu.
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        question.ShowDialog();
+        ShutdownMode = ShutdownMode.OnLastWindowClose;
+        return question.Answer == 0;
     }
 
     private void OnUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)

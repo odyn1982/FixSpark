@@ -58,6 +58,13 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     // GitHub ostatnio nie odpowiedział, więc wysyłanie na niego nie czeka.
     private bool _isOffline;
 
+    // Dane z innych programów: jedne po drugich, dopiero gdy szkic jest wczytany, a okno niczym nie zajęte.
+    private Task _receiving = Task.CompletedTask;
+    private TaskCompletionSource _stateChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool _isStarted;
+    private bool _isClosing;
+    private bool _isClosed;
+
     // Rośnie, gdy okno jest czyszczone: plik, który kopiował się wcześniej, należy do poprzedniej treści.
     private int _content;
 
@@ -260,6 +267,9 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
         {
             OpenSettings();
         }
+
+        _isStarted = true;
+        _stateChanged.TrySetResult();
     }
 
     /// <summary>
@@ -298,6 +308,17 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
         static string? Text(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
+    /// <summary>
+    /// Przyjmuje dane z innego programu. Czeka, aż okno będzie gotowe, i pyta, zanim zastąpi to, co wpisała osoba.
+    /// </summary>
+    /// <returns>Fałsz, gdy okno zamknięto, zanim przyszła kolej na dane; trzeba otworzyć nowe.</returns>
+    public Task<bool> ReceiveAsync(StartData data)
+    {
+        var receiving = ReceiveAfterAsync(_receiving, data);
+        _receiving = receiving;
+        return receiving;
+    }
+
     /// <summary>Dodaje pliki wybrane albo przeciągnięte do okna.</summary>
     public Task AddFilesAsync(IReadOnlyList<string> paths)
     {
@@ -312,6 +333,24 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     /// <returns>Fałsz, gdy nie udało się dodać ostatniego pliku albo zapisać szkicu, a osoba woli zostać w oknie.</returns>
     public async Task<bool> CloseAsync()
     {
+        _isClosing = true;
+        try
+        {
+            return _isClosing = await PrepareCloseAsync();
+        }
+        catch
+        {
+            _isClosing = false;
+            throw;
+        }
+        finally
+        {
+            _stateChanged.TrySetResult();
+        }
+    }
+
+    private async Task<bool> PrepareCloseAsync()
+    {
         if (!Adding.IsCompleted)
         {
             Message = null;
@@ -325,15 +364,84 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
             || _dialogs.Ask("Szkic nie jest zapisany", problem, "Zamknij mimo to", "Wróć do zgłoszenia") == 0;
     }
 
-    public void Dispose() => _settings.Changed -= OnSettingsChanged;
+    public void Dispose()
+    {
+        _settings.Changed -= OnSettingsChanged;
+        _isClosed = true;
+        _stateChanged.TrySetResult();
+    }
 
     protected override void OnPropertyChanged(PropertyChangedEventArgs e)
     {
         base.OnPropertyChanged(e);
+        if (e.PropertyName == nameof(IsBusy))
+        {
+            _stateChanged.TrySetResult();
+        }
+
         if (DraftProperties.Contains(e.PropertyName ?? ""))
         {
             Touch();
         }
+    }
+
+    private async Task<bool> ReceiveAfterAsync(Task previous, StartData data)
+    {
+        await previous;
+        if (!await UntilReadyAsync())
+        {
+            return false;
+        }
+
+        // Niewczytane dane nie są powodem, żeby pytać o wpisaną treść. Sama nazwa programu, który już jest wybrany, też nie.
+        var prefill = data.Prefill;
+        var replaces = HasContent || !Adding.IsCompleted;
+        var isApplied = prefill is not null && (!replaces || (data.Problem is null && !IsOnlyCurrentProgram(prefill)));
+        if (isApplied)
+        {
+            var agrees = false;
+            while (!Prefill(prefill!, agrees))
+            {
+                if (!agrees && _dialogs.Ask(
+                    "W oknie jest już wpisane zgłoszenie",
+                    "Inny program przekazał dane do nowego zgłoszenia. Możesz zastąpić nimi wpisaną treść razem z plikami albo najpierw dokończyć swoje zgłoszenie i przekazać dane jeszcze raz.",
+                    "Zastąp danymi z programu",
+                    "Zostaw moją treść") != 0)
+                {
+                    return true;
+                }
+
+                // Pytanie mogło czekać długo, więc okno znów mogło coś zacząć.
+                agrees = true;
+                if (!await UntilReadyAsync())
+                {
+                    return false;
+                }
+            }
+        }
+
+        if (data.Problem is { } problem)
+        {
+            Say(isApplied && IsError && Message is { } message ? $"{message}\n{problem}" : problem, isError: true);
+        }
+
+        return true;
+    }
+
+    private bool IsOnlyCurrentProgram(ReportPrefill prefill) =>
+        prefill == new ReportPrefill(prefill.Program, null, null, null, null, null, null)
+        && string.Equals(prefill.Program, Program?.Name, StringComparison.OrdinalIgnoreCase);
+
+    /// <returns>Fałsz, gdy okno się zamknęło.</returns>
+    private async Task<bool> UntilReadyAsync()
+    {
+        while (!_isClosed && (!_isStarted || _isClosing || IsBusy))
+        {
+            _stateChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            await _stateChanged.Task;
+        }
+
+        return !_isClosed;
     }
 
     [RelayCommand]

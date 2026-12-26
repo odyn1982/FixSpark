@@ -6,4 +6,4 @@ Mały program na Windows do zgłaszania błędów i pomysłów do GitHub Issues,
 - Lista zgłoszeń z filtrami, statusami i odpowiedziami.
 - Zapis zgłoszenia do pliku, gdy nie ma internetu.
 
-W budowie.
+Uruchomienie, tokeny, otwieranie z innych programów i budowanie: [CZYTAJ.md](CZYTAJ.md).

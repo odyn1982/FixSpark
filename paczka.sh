@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Robi archiwum dla właściciela: FixSpark.exe, CZYTAJ.md i cały kod w folderze „kod”.
+# Bierze tylko to, co jest zatwierdzone w gicie, a gotowe archiwum rozpakowuje, buduje i testuje.
+# Użycie: ./paczka.sh [folder na archiwum]   (domyślnie „wydanie”)
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")"
+root=$PWD
+target=${1:-wydanie}
+mkdir -p "$target"
+target=$(cd "$target" && pwd)
+
+fail() { echo "PRZERWANE: $1" >&2; exit 1; }
+
+for tool in git dotnet zip unzip sha256sum; do
+  command -v "$tool" > /dev/null || fail "brakuje programu $tool"
+done
+[ -z "$(git status --porcelain)" ] || fail "są niezatwierdzone zmiany, więc nie byłoby ich w archiwum"
+
+version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "nie ma wersji w Directory.Build.props"
+name=FixSpark-$version
+zip=$target/$name.zip
+[ ! -e "$zip" ] || fail "$zip już istnieje"
+
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 MSBUILDDISABLENODEREUSE=1
+
+# Tokeny i klucze. Atrapy w testach zaczynają się od „ghp_test” i „github_pat_test”. Adresów e-mail i nazw firm szuka człowiek.
+scan() {
+  local found
+  found=$(grep -rnIoP 'gh[pousr]_(?!test|TEST)[A-Za-z0-9_]{16,}|github_pat_(?!test|TEST)[A-Za-z0-9_]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----\s*$|\bAKIA[0-9A-Z]{16}\b' "$1" || true)
+  [ -z "$found" ] || fail "w kodzie jest coś, co wygląda na token albo klucz:"$'\n'"$(cut -c1-120 <<< "$found")"
+  found=$(find "$1" \( -type d \( -name bin -o -name obj -o -name .git -o -name .vs \) \) -o -name '*.user' -o -name '*.pdb' -o -name 'ustawienia.json' | head)
+  [ -z "$found" ] || fail "w archiwum są zbędne pliki:"$'\n'"$found"
+}
+
+echo "== Kod i program"
+mkdir -p "$work/paczka/$name/kod" "$work/budowa"
+git archive HEAD | tar -x -C "$work/paczka/$name/kod"
+git archive HEAD | tar -x -C "$work/budowa"
+cp CZYTAJ.md "$work/paczka/$name/"
+scan "$work/paczka/$name"
+
+# Bez plików pdb i ze ścieżkami zastąpionymi, żeby w EXE nie było nazw folderów tego komputera.
+dotnet publish "$work/budowa/src/FixSpark" -c Release -r win-x64 --self-contained true \
+  -p:PublishSingleFile=true -p:DebugType=none -p:PathMap="$work/budowa=/fixspark" -o "$work/exe" -v quiet
+[ "$(find "$work/exe" -type f | wc -l)" = 1 ] && [ -s "$work/exe/FixSpark.exe" ] || fail "publikacja nie dała jednego pliku FixSpark.exe"
+cp "$work/exe/FixSpark.exe" "$work/paczka/$name/"
+(cd "$work/paczka" && zip -q -r -X "$work/$name.zip" "$name")
+
+echo "== Sprawdzenie w pustym folderze"
+mkdir "$work/proba"
+unzip -q "$work/$name.zip" -d "$work/proba"
+[ "$(ls -A "$work/proba/$name" | sort | tr '\n' ' ')" = "CZYTAJ.md FixSpark.exe kod " ] || fail "w archiwum jest coś innego niż program, opis i kod"
+diff -r "$work/proba/$name/kod" "$work/paczka/$name/kod"
+cmp "$work/proba/$name/FixSpark.exe" "$work/exe/FixSpark.exe"
+scan "$work/proba/$name"
+(cd "$work/proba/$name/kod" && dotnet build FixSpark.sln -v quiet && dotnet test FixSpark.sln --no-build)
+
+mv "$work/$name.zip" "$zip"
+echo "== Gotowe: $zip"
+cd "$root"
+sha256sum "$zip"
