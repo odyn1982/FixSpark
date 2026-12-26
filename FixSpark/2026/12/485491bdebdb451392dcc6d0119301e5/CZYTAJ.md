@@ -1,0 +1,190 @@
+# FixSpark
+
+Mały program na Windows. Zgłaszasz w nim błędy i pomysły do wszystkich swoich programów, a zgłoszenia trafiają do Issues na GitHubie. Zgłoszenia możesz potem przeglądać, filtrować i zmieniać ich status.
+
+Działa na Windows 10 (od wersji 1607) i Windows 11. Niczego nie trzeba instalować.
+
+## Uruchomienie
+
+1. Skopiuj `FixSpark.exe` w stałe miejsce, na przykład do `C:\Programy\FixSpark`. Nie uruchamiaj go wprost z archiwum zip.
+2. Uruchom go dwoma kliknięciami.
+3. Windows może ostrzec, że nie zna tego programu, bo plik nie jest podpisany. Jeśli masz go z pewnego źródła, wybierz „Więcej informacji”, a potem „Uruchom mimo to”.
+
+Przy pierwszym uruchomieniu od razu otwiera się okno „Dodaj z GitHuba…”. Potrzebny jest w nim token.
+
+## Pierwszy token krok po kroku
+
+Token to klucz, którym FixSpark łączy się z Twoim kontem na GitHubie. Tworzysz go raz.
+
+1. W oknie „Dodaj z GitHuba…” naciśnij „Utwórz token…”. W przeglądarce otworzy się strona GitHuba. Zaloguj się, jeśli o to poprosi.
+   Gdyby strona się nie otworzyła, na GitHubie wejdź w Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token.
+2. **Token name:** dowolna nazwa, na przykład FixSpark.
+3. **Resource owner:** Twoje konto albo organizacja, do której należą repozytoria. Jeden token obejmuje jednego właściciela.
+4. **Expiration:** jak długo token ma działać. Po tym czasie trzeba utworzyć nowy i wkleić go w Ustawieniach.
+5. **Repository access:** wszystkie repozytoria (All repositories) albo tylko potrzebne (Only select repositories).
+6. **Permissions → Repository permissions:**
+   - Issues – Read and write,
+   - Contents – Read and write, gdy zdjęcia i pliki mają iść do tego samego repozytorium.
+
+   To repozytorium musi mieć choć jeden plik. W zupełnie pustym utwórz go na GitHubie, na przykład README.
+7. Naciśnij „Generate token” i skopiuj token. GitHub pokazuje go tylko raz.
+8. Wklej go w FixSparku. Lista repozytoriów pobierze się sama.
+
+Repozytoria organizacji mogą się pojawić dopiero, gdy jej administrator zatwierdzi token na GitHubie.
+
+**Ważne:** kto ma token z uprawnieniem Contents – Read and write, może zmienić kod w tym repozytorium. Na komputerach innych osób wybierz w Ustawieniach „W osobnym repozytorium”. Token do zgłoszeń ma wtedy tylko Issues, a drugi token tylko Contents i tylko w repozytorium na pliki.
+
+Tokenu nie wysyłaj nikomu i nie wklejaj do zgłoszeń. Gdy ktoś go pozna, usuń go na GitHubie i utwórz nowy.
+
+## Dodawanie programów
+
+1. W oknie „Dodaj z GitHuba…” zaznacz repozytoria albo naciśnij „Zaznacz wszystkie”, a potem „Dodaj (N)”.
+2. W Ustawieniach możesz zmienić nazwę programu, poprawić gotowe obszary (lista „Dotyczy”) i wpisać serwisy, plik programu i plik dziennika. To nie jest obowiązkowe.
+3. Naciśnij „Zapisz”. Wcześniej nic się nie zapisuje.
+
+Repozytorium, którego nie ma na liście, dodasz przyciskiem „Dodaj ręcznie”. Tak jest na przykład z repozytoriami organizacji, w których jesteś współpracownikiem z zewnątrz.
+
+„Sprawdź połączenie” mówi, czy token widzi repozytorium. Czy może też zapisywać, pokaże dopiero pierwsze zgłoszenie.
+
+## Nowe zgłoszenie
+
+1. Naciśnij „+ Nowe zgłoszenie”.
+2. Wybierz program i rodzaj: błąd albo pomysł. Wpisz tytuł i opis.
+3. Zdjęcie wkleisz przez Ctrl+V. Pliki możesz też przeciągnąć albo dodać przyciskiem „Dodaj plik…”. Mieści się 10 plików po 25 MB.
+4. „Pokaż, co wyślę” pokazuje całe zgłoszenie, zanim wyjdzie.
+5. Naciśnij „Wyślij zgłoszenie”.
+
+- Bez internetu zgłoszenie czeka i wychodzi samo, gdy internet wróci, a FixSpark jest włączony.
+- „Zapisz do pliku…” robi archiwum zip i niczego nie wysyła.
+- Niedokończone zgłoszenie zapisuje się samo i wraca po ponownym otwarciu, także z danymi z innego programu.
+- Każde zgłoszenie ma Twoje imię i wersję Windows, a w prywatnym repozytorium także nazwę komputera. Imię zmienisz w Ustawieniach w polu „Twoje imię w zgłoszeniach”. Pod nim możesz wyłączyć „Dodawaj nazwę komputera”.
+- Przy publicznym repozytorium zgłoszenie z Twoim imieniem, zdjęcia, dziennik i dane z innego programu, na przykład ceny i koszty, zobaczy każdy w internecie. FixSpark pyta wtedy o zgodę przed każdą wysyłką. Gdy publiczne jest tylko osobne repozytorium na pliki, każdy zobaczy same pliki. Zgoda dotyczy tylko tego, o co było pytanie: gdy przed wysłaniem publiczne okaże się coś jeszcze, FixSpark zapyta jeszcze raz. Zgłoszenie bez zgody czeka i samo nie wyjdzie.
+- FixSpark ukrywa w tekście rozpoznane hasła, tokeny i klucze, a w dzienniku i danych z innego programu także adresy e-mail i nazwę konta Windows w ścieżkach. Nie rozpozna jednak wszystkiego. Na zdjęciach nie ukrywa niczego. Sprawdź je przed wysłaniem.
+
+## Lista zgłoszeń
+
+Główne okno pokazuje zgłoszenia ze wszystkich programów, także te dodane wprost na GitHubie.
+
+- Filtry są nad listą. W każdym można wybrać kilka wartości. „Wyczyść filtry” pokazuje znowu wszystko.
+- Status, model AI, rodzaj, „Dotyczy”, serwis i etykiety zmieniasz na dole okna albo pod prawym przyciskiem myszy, także dla kilku zaznaczonych zgłoszeń.
+- „Dodaj odpowiedź…” dopisuje komentarz na GitHubie, także ze zdjęciami. Niewysłana odpowiedź nie ma szkicu, więc FixSpark wstrzymuje wtedy zamykanie Windows.
+- Lista odświeża się co 5 minut. Bez internetu widać ostatnio pobraną.
+
+## Polecenie dla AI
+
+Zaznacz zgłoszenie i naciśnij „Kopiuj polecenie dla AI…”. Wybierz model, stopień myślenia i skille, a potem „Kopiuj”. Gotowy tekst wklej w Claude, GPT albo innym modelu. FixSpark sam nie uruchamia modelu i niczego przy tym nie zmienia na GitHubie. Listę modeli i treść poleceń zmienisz w Ustawieniach.
+
+## Gdzie są dane
+
+W folderze `%AppData%\FixSpark` (wklej to w pasek adresu Eksploratora plików):
+
+| | |
+|---|---|
+| `ustawienia.json` | programy, modele i tokeny; tokeny są zaszyfrowane i działają tylko na tym koncie Windows |
+| `kolejka` | zgłoszenia, które czekają na wysłanie |
+| `szkic` | niedokończone zgłoszenie |
+| `zgloszenia` | kopia listy na czas bez internetu |
+
+Po przeniesieniu na inny komputer tokeny trzeba wkleić jeszcze raz.
+
+## Usuwanie programu
+
+1. Zamknij FixSpark. Sprawdź wcześniej, czy żadne zgłoszenie nie czeka na wysłanie.
+2. Usuń plik `FixSpark.exe` i folder `%AppData%\FixSpark`.
+3. Na GitHubie usuń token: Settings → Developer settings → Personal access tokens → Fine-grained tokens.
+
+W rejestrze Windows zostaje jeden wpis `HKEY_CURRENT_USER\Software\FixSpark`. Możesz go usunąć, ale w niczym nie przeszkadza. Zgłoszenia na GitHubie zostają.
+
+## Otwieranie z innego programu
+
+Ta część jest dla programisty. Inny program może otworzyć FixSpark z gotowymi danymi:
+
+```
+FixSpark.exe --program "Mój program" --dane "C:\Users\…\AppData\Local\Temp\zgloszenie.json"
+```
+
+- `--program` to nazwa z listy w FixSparku albo nazwa repozytorium. Wielkość liter, spacje, kropki i znaki „-” i „_” nie mają znaczenia, więc „Moj Program” pasuje do „Moj-Program”.
+- `--dane` to plik `.json` w folderze tymczasowym Windows, do 1 MB. FixSpark usuwa go, gdy dane są już w oknie. Pliku z innego miejsca nie otworzy.
+- Gdy FixSpark już działa, dane trafiają do otwartego okna. Jeśli jest w nim inne zgłoszenie, także z danymi z programu, FixSpark najpierw pyta. Te same dane przekazane drugi raz niczego nie zmieniają.
+- FixSpark niczego nie wysyła sam. Osoba widzi dane w „Pokaż, co wyślę” i może je usunąć.
+
+Wszystkie pola są nieobowiązkowe:
+
+```json
+{
+  "program": "Mój program",
+  "kind": "Bug",
+  "area": "Wyliczenie",
+  "service": "Sklep",
+  "title": "Zła kwota w zamówieniu 12",
+  "context": "Zamówienie: 12\nKwota: 5,00",
+  "programVersion": "2.1.0"
+}
+```
+
+`kind` to `Bug` (błąd) albo `Idea` (pomysł). `context` to dowolny tekst z danymi. Gdy jest i `--program`, i `program`, liczy się `--program`.
+
+Po pierwszym uruchomieniu FixSpark zapisuje swoje położenie w rejestrze, więc można go znaleźć. Przykład w C#:
+
+```csharp
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
+using Microsoft.Win32;
+
+var exe = Registry.GetValue(@"HKEY_CURRENT_USER\Software\FixSpark", "Sciezka", null) as string;
+if (exe is null || !File.Exists(exe))
+{
+    // Poproś osobę o wskazanie pliku FixSpark.exe.
+    return;
+}
+
+var data = Path.Combine(Path.GetTempPath(), $"zgloszenie-{Guid.NewGuid():N}.json");
+File.WriteAllText(data, JsonSerializer.Serialize(new
+{
+    kind = "Bug",
+    title = "Zła kwota w zamówieniu 12",
+    context = "Zamówienie: 12\nKwota: 5,00",
+    programVersion = "2.1.0",
+}));
+
+var start = new ProcessStartInfo(exe) { UseShellExecute = false };
+start.ArgumentList.Add("--program");
+start.ArgumentList.Add("Mój program");
+start.ArgumentList.Add("--dane");
+start.ArgumentList.Add(data);
+try
+{
+    Process.Start(start)?.Dispose();
+}
+catch
+{
+    File.Delete(data); // FixSpark się nie uruchomił, więc nikt inny tego pliku nie usunie.
+    throw;
+}
+```
+
+## Co sprawdzić przy pierwszym użyciu
+
+Program był sprawdzany bez łączenia się z prawdziwym GitHubem. Wyślij jedno próbne zgłoszenie ze zdjęciem i zobacz na GitHubie:
+
+1. czy zgłoszenie jest w dobrym repozytorium, z tytułem i opisem,
+2. czy zdjęcie widać wprost w treści; jeśli nie, powinien być link do niego,
+3. czy są etykiety i rodzaj (Bug albo Feature),
+4. czy po zmianie statusu w FixSparku zmienia się on także na GitHubie.
+
+Próbne zgłoszenie możesz potem zamknąć.
+
+## Budowanie z kodu
+
+Potrzebny jest [.NET SDK 10](https://dotnet.microsoft.com/download).
+
+```
+dotnet test
+dotnet publish src/FixSpark -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o wydanie
+```
+
+Gotowy plik to `wydanie/FixSpark.exe`. Na Linuksie `./paczka.sh` buduje program, robi archiwum zip i je sprawdza.
+
+W archiwum jest też `LICENCJE.txt` z licencjami składników, które są w środku programu: .NET, CommunityToolkit.Mvvm i ProtectedData.
