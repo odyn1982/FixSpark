@@ -1242,6 +1242,7 @@ public sealed class IssueListViewModelTests
         var (first, second) = (list.Rows[0], list.Rows[1]);
         list.Select([first]);
         Assert.False(list.HoldsWindows());
+        Assert.False(list.AsksBeforeClosing);
 
         list.Details!.ReplyText = "Tekst";
         if (isHidden)
@@ -1250,6 +1251,7 @@ public sealed class IssueListViewModelTests
         }
 
         Assert.True(list.HoldsWindows());
+        Assert.True(list.AsksBeforeClosing);
         Assert.Contains(first.Number, list.Message);
         Assert.Contains("nie jest wysłana", list.Message);
         Assert.True(list.IsError);

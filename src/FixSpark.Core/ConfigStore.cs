@@ -87,7 +87,9 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
             Part<List<AiChoice>>(file.AiChoices)?.Where(choice => choice is not null).ToList(),
             file.AddComputer ?? true,
             Math.Clamp(file.DetailsShare ?? AppConfig.DefaultDetailsShare, 0.1, 0.9),
-            file.SaveAiModel ?? true);
+            file.SaveAiModel ?? true,
+            file.MinimizeToTray ?? false,
+            file.CloseToTray ?? false);
     }
 
     /// <summary>Zapisuje ustawienia. Gdy zapis się nie uda, zostaje poprzedni plik.</summary>
@@ -113,6 +115,8 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
             LastAiModel = config.LastAiModel,
             DetailsShare = config.DetailsShare,
             SaveAiModel = config.SaveAiModel,
+            MinimizeToTray = config.MinimizeToTray,
+            CloseToTray = config.CloseToTray,
             AiChoices = config.AiChoices is null ? null : JsonSerializer.SerializeToElement(config.AiChoices, PartJson),
         };
         var text = JsonSerializer.Serialize(file, Json);
@@ -215,6 +219,8 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
         public JsonElement? Filter { get; set; }
         public string? LastAiModel { get; set; }
         public bool? SaveAiModel { get; set; }
+        public bool? MinimizeToTray { get; set; }
+        public bool? CloseToTray { get; set; }
         public JsonElement? AiChoices { get; set; }
         public double? DetailsShare { get; set; }
     }

@@ -211,6 +211,8 @@ public sealed partial class XamlTests
 
     [Theory]
     [InlineData("SettingsWindow", "HasWaitingData")]
+    [InlineData("SettingsWindow", "MinimizeToTray")]
+    [InlineData("SettingsWindow", "CloseToTray")]
     [InlineData("ReportWindow", "PublicNote")]
     [InlineData("MainWindow", "CanStop")]
     public void Window_shows(string name, string property) =>
@@ -405,6 +407,30 @@ public sealed partial class XamlTests
             .Where(path => Path.GetExtension(path) is ".cs" or ".xaml" && !Regex.IsMatch(path, @"[\\/](?:obj|bin)[\\/]")).Append(Folder("../../CZYTAJ.md"));
         Assert.DoesNotContain(files, path => Regex.IsMatch(File.ReadAllText(path), @"polece\w+ (dla AI|przy (_?błędzie|p_?omyśle))|Kopiuj polecenie", RegexOptions.IgnoreCase));
         Assert.Equal(2, Load("MainWindow").Descendants().Count(e => ((string?)e.Attribute("Content") ?? (string?)e.Attribute("Header"))?.Replace("_", "") == "Generuj prompt AI…"));
+    }
+
+    /// <summary>
+    /// Przycisk, który otworzył inne okno, był w tym czasie wyłączony, więc po powrocie kursor nie stoi nigdzie i skróty z Alt nie działają.
+    /// Samo zachowanie sprawdza próba na ekranie.
+    /// </summary>
+    [Fact]
+    public void Main_window_takes_the_keyboard_back()
+    {
+        var code = Regex.Replace(File.ReadAllText(Folder("MainWindow.xaml.cs")), @"//.*|\s+", " ");
+        Assert.Matches(@"Activated \+= [^;]*Keyboard\.FocusedElement is null or MainWindow\W+FocusSelected\(\);", code);
+        Assert.Matches(@"void FocusSelected\(\).*line\.Focus\(\).*IssueList\.Focus\(\);", code);
+    }
+
+    /// <summary>Schowane okno żyje dalej, a „Zakończ” i zamykanie Windows idą zwykłą drogą.</summary>
+    [Fact]
+    public void Main_window_asks_the_tray_before_closing()
+    {
+        var code = File.ReadAllText(Folder("MainWindow.xaml.cs"));
+        var closing = code[code.IndexOf("void OnClosing(", StringComparison.Ordinal)..];
+        Assert.InRange(closing.IndexOf("_tray.HoldsClosing()", StringComparison.Ordinal), closing.IndexOf("if (_canClose)", StringComparison.Ordinal), closing.IndexOf("_list.CloseAsync()", StringComparison.Ordinal));
+        Assert.Contains("_tray.OnMinimized()", code);
+        Assert.Contains("RegisterWindowMessage(\"TaskbarCreated\")", File.ReadAllText(Folder("TrayIcon.cs")));
+        Assert.Contains("_trayIcon?.Dispose()", File.ReadAllText(Folder("App.xaml.cs")));
     }
 
     [Fact]

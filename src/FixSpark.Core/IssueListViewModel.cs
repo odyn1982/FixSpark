@@ -407,6 +407,9 @@ public sealed partial class IssueListViewModel : ObservableObject
         return true;
     }
 
+    /// <summary>Zamykanie zada pytanie o to, co widać w tym oknie, więc schowane trzeba najpierw pokazać.</summary>
+    public bool AsksBeforeClosing => IsChanging || Unsent().Count > 0;
+
     /// <summary>Windows chce się zamknąć. Prawda = nie teraz, bo odpowiedź nie jest wysłana, a szkicu nie ma; okno mówi dlaczego.</summary>
     public bool HoldsWindows()
     {

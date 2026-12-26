@@ -9,6 +9,8 @@ namespace FixSpark.Core;
 /// <param name="AddComputer">Czy zgłoszenie ma nazwę komputera. W publicznym repozytorium nie ma jej nigdy.</param>
 /// <param name="DetailsShare">Jaką część wysokości listy i szczegółów razem zajmują w głównym oknie szczegóły.</param>
 /// <param name="SaveAiModel">Czy model wybrany w oknie „Prompt AI” zapisuje się przy zgłoszeniu.</param>
+/// <param name="MinimizeToTray">Zminimalizowane okno znika z paska zadań i zostaje tylko ikona przy zegarze.</param>
+/// <param name="CloseToTray">Przycisk ✕ chowa okno zamiast kończyć program.</param>
 public sealed record AppConfig(
     string Person,
     IReadOnlyList<ProgramProfile> Programs,
@@ -21,7 +23,9 @@ public sealed record AppConfig(
     IReadOnlyList<AiChoice>? AiChoices = null,
     bool AddComputer = true,
     double DetailsShare = AppConfig.DefaultDetailsShare,
-    bool SaveAiModel = true)
+    bool SaveAiModel = true,
+    bool MinimizeToTray = false,
+    bool CloseToTray = false)
 {
     public const double DefaultDetailsShare = 0.4;
 

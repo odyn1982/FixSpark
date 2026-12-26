@@ -30,6 +30,28 @@ public sealed class SettingsViewModelTests
         Assert.Same(desk.Settings.Current.Programs[0], desk.Settings.Current.Programs.Single());
     }
 
+    [Fact]
+    public async Task Tray_options_are_a_change_and_are_saved()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var settings = desk.NewSettings();
+        Assert.False(settings.MinimizeToTray || settings.CloseToTray);
+
+        settings.CloseToTray = true;
+        Assert.True(settings.HasChanges);
+        await settings.SaveCommand.ExecuteAsync(null);
+
+        Assert.True(desk.Store.Load().CloseToTray);
+        Assert.False(desk.Store.Load().MinimizeToTray);
+        settings = desk.NewSettings();
+        Assert.True(settings.CloseToTray);
+        (settings.CloseToTray, settings.MinimizeToTray) = (false, true);
+        await settings.SaveCommand.ExecuteAsync(null);
+        Assert.True(desk.Store.Load().MinimizeToTray);
+        Assert.False(desk.Store.Load().CloseToTray);
+    }
+
     [Theory]
     [InlineData("", "ktos/repo", "nazwę")]
     [InlineData("Drugi", "repo", "właściciel/nazwa")]

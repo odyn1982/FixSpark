@@ -1,5 +1,8 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Threading;
 using FixSpark.Core;
@@ -24,6 +27,8 @@ public partial class App : Application
     private WpfDialogs? _dialogs;
     private ReportWindow? _report;
     private ReportViewModel? _reportContent;
+    private TrayIcon? _trayIcon;
+    private Tray? _tray;
 
     private DataPlace _place = new(null, null);
 
@@ -71,6 +76,10 @@ public partial class App : Application
         _sender = new ReportSender(_http, _queue, () => _settings!.Current, gitHub: _gitHub);
         _sending = new SendingViewModel(_queue, _sender, _dialogs, action => Dispatcher.BeginInvoke(action));
 
+        _trayIcon = new TrayIcon(TrayMenu());
+        _trayIcon.Clicked += RestoreList;
+        _tray = new Tray(_settings!, _trayIcon);
+
         ShowList();
         _keepSending = _sending.StartAsync(_stop.Token);
 
@@ -85,6 +94,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _stop.Cancel();
+        _trayIcon?.Dispose();
 
         // Przerwana wysyłka zapisuje jeszcze, czy zgłoszenie mogło już powstać.
         SpinWait.SpinUntil(() => _sender?.CurrentId is null && _keepSending.IsCompleted, TimeSpan.FromSeconds(2));
@@ -101,7 +111,86 @@ public partial class App : Application
             Notice = _place.Notice,
         };
         _place = _place with { Notice = null };
-        new MainWindow(list).Show();
+        var window = new MainWindow(list, _tray!);
+        _tray!.Window = window;
+        window.Closed += (_, _) => _tray.Window = null;
+        window.Show();
+    }
+
+    /// <summary>Pokazuje okno główne: schowane, zminimalizowane albo od nowa, gdy zostało zamknięte przy otwartym zgłoszeniu.</summary>
+    private void RestoreList()
+    {
+        if (_tray!.Window is null)
+        {
+            ShowList();
+        }
+        else
+        {
+            _tray.Restore();
+        }
+    }
+
+    private ContextMenu TrayMenu()
+    {
+        var menu = new ContextMenu();
+        Add("_Pokaż FixSpark", RestoreList);
+        Add("_Nowe zgłoszenie", ShowReport);
+        menu.Items.Add(new Separator());
+        Add("_Zakończ", Quit);
+        return menu;
+
+        void Add(string name, Action action)
+        {
+            var item = new MenuItem { Header = name };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+    }
+
+    /// <summary>„Zakończ”: zamyka okna od najnowszego. Każde pyta o niewysłane i niezapisane jak zwykle, a „zostań” przerywa całość.</summary>
+    private async void Quit()
+    {
+        if (_tray!.IsQuitting)
+        {
+            return;
+        }
+
+        _tray.IsQuitting = true;
+        try
+        {
+            foreach (var window in Windows.OfType<Window>().Reverse().ToList())
+            {
+                if (window is MainWindow { IsHidden: true, AsksBeforeClosing: true })
+                {
+                    _tray.Restore();
+                }
+
+                // Nad tym oknem jest pytanie systemu, np. wybór pliku.
+                var isBlocked = window.IsVisible && !IsWindowEnabled(new WindowInteropHelper(window).Handle);
+                if (!isBlocked)
+                {
+                    window.Close();
+                }
+
+                while (window is MainWindow { IsClosing: true } or ReportWindow { IsClosing: true } && IsOpen(window))
+                {
+                    await Task.Delay(50);
+                }
+
+                await Dispatcher.Yield(DispatcherPriority.Background);
+                if (IsOpen(window))
+                {
+                    SingleInstance.BringToFront(window);
+                    return;
+                }
+            }
+        }
+        finally
+        {
+            _tray.IsQuitting = false;
+        }
+
+        bool IsOpen(Window window) => Windows.OfType<Window>().Contains(window);
     }
 
     /// <summary>Otwiera okno zgłoszenia albo pokazuje już otwarte, bo szkic jest jeden.</summary>
@@ -132,6 +221,11 @@ public partial class App : Application
         {
             _waiting.Add(start);
             return;
+        }
+
+        if (_tray!.Window is { IsHidden: true })
+        {
+            _tray.Restore();
         }
 
         // Lista mogła zostać zamknięta, gdy okno zgłoszenia było jeszcze otwarte.
@@ -297,4 +391,8 @@ public partial class App : Application
             Shutdown();
         }
     }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowEnabled(nint window);
 }

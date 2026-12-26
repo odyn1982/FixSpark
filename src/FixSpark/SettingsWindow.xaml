@@ -227,6 +227,21 @@
           <TextBox x:Name="IdeaPromptBox" Grid.Row="4" Margin="0,0,0,2" Style="{StaticResource LinesBox}" Text="{Binding IdeaPrompt, UpdateSourceTrigger=PropertyChanged}" />
         </Grid>
       </TabItem>
+
+      <TabItem Header="Ogó_lne">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel MaxWidth="640" Margin="20,16" HorizontalAlignment="Left">
+            <TextBlock Style="{StaticResource FieldName}" Text="Ikona przy zegarze" />
+            <CheckBox Margin="0,8,0,0" IsChecked="{Binding MinimizeToTray}">
+              <TextBlock Text="Minimalizuj do zasobnika" TextWrapping="Wrap" />
+            </CheckBox>
+            <CheckBox Margin="0,8,0,0" IsChecked="{Binding CloseToTray}">
+              <TextBlock Text="Zamykaj do zasobnika (✕ nie kończy programu)" TextWrapping="Wrap" />
+            </CheckBox>
+            <TextBlock Margin="0,8,0,0" Style="{StaticResource Hint}" Text="Schowany FixSpark dalej odświeża listę i wysyła zgłoszenia. Kliknięcie ikony przywraca okno, a „Zakończ” jest pod prawym przyciskiem." />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
     </TabControl>
   </DockPanel>
 </Window>

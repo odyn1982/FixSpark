@@ -10,16 +10,18 @@ using FixSpark.Core;
 namespace FixSpark;
 
 /// <summary>Okno główne z listą zgłoszeń. Tu jest tylko to, co dotyczy klawiatury, zaznaczania i zamykania.</summary>
-public partial class MainWindow : Window
+public partial class MainWindow : Window, ITrayWindow
 {
     private readonly IssueListViewModel _list;
+    private readonly Tray _tray;
     private readonly CancellationTokenSource _stop = new();
     private bool _isClosing;
     private bool _canClose;
     private bool _hadFocus;
 
-    public MainWindow(IssueListViewModel list)
+    public MainWindow(IssueListViewModel list, Tray tray)
     {
+        _tray = tray;
         InitializeComponent();
         this.FitToScreen();
         DataContext = _list = list;
@@ -37,6 +39,28 @@ public partial class MainWindow : Window
                 FocusSelected();
             }
         }, DispatcherPriority.Background);
+        StateChanged += (_, _) =>
+        {
+            if (WindowState == WindowState.Minimized)
+            {
+                _tray.OnMinimized();
+            }
+        };
+    }
+
+    public bool IsHidden => !IsVisible;
+
+    /// <summary>Trwa zamykanie; po nim okno jest zamknięte albo osoba wybrała, że ma zostać.</summary>
+    public bool IsClosing => _isClosing || _canClose;
+
+    public bool AsksBeforeClosing => _list.AsksBeforeClosing;
+
+    public void Minimize() => WindowState = WindowState.Minimized;
+
+    public void Restore()
+    {
+        Show();
+        SingleInstance.BringToFront(this);
     }
 
     protected override async void OnClosing(CancelEventArgs e)
@@ -49,7 +73,7 @@ public partial class MainWindow : Window
 
         // Najpierw pytanie o niewysłaną odpowiedź i zapis filtrów, potem zamknięcie.
         e.Cancel = true;
-        if (_isClosing)
+        if (_isClosing || _tray.HoldsClosing())
         {
             return;
         }
@@ -92,6 +116,7 @@ public partial class MainWindow : Window
         if (_list.HoldsWindows())
         {
             e.Cancel = true;
+            _tray.Restore(); // Powód jest w tym oknie.
             return;
         }
 

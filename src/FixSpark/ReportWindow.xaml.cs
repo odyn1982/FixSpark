@@ -29,6 +29,9 @@ public partial class ReportWindow : Window
         Closed += OnClosed;
     }
 
+    /// <summary>Trwa zamykanie; po nim okno jest zamknięte albo osoba wybrała, że ma zostać.</summary>
+    public bool IsClosing => _isClosing || _canClose;
+
     protected override async void OnClosing(CancelEventArgs e)
     {
         base.OnClosing(e);

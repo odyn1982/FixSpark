@@ -311,6 +311,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         var config = settings.Current;
         Person = config.Person;
         AddComputer = config.AddComputer;
+        MinimizeToTray = config.MinimizeToTray;
+        CloseToTray = config.CloseToTray;
         Programs = [.. config.Programs.Select(program => new ProgramEditor(program, settings))];
         Selected = Programs.FirstOrDefault(program => program.Id == config.LastProgramId) ?? Programs.FirstOrDefault();
         Models = [.. config.AiModels.Select(model => new ModelEditor(model))];
@@ -334,6 +336,12 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     public partial bool AddComputer { get; set; }
+
+    [ObservableProperty]
+    public partial bool MinimizeToTray { get; set; }
+
+    [ObservableProperty]
+    public partial bool CloseToTray { get; set; }
 
     public ObservableCollection<ProgramEditor> Programs { get; }
 
@@ -367,7 +375,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     public partial bool HasWaitingData { get; internal set; }
 
-    /// <summary>Zakładka: 0 programy, 1 modele AI, 2 prompty.</summary>
+    /// <summary>Zakładka: 0 programy, 1 modele AI, 2 prompty, 3 ogólne.</summary>
     [ObservableProperty]
     public partial int Tab { get; set; }
 
@@ -542,6 +550,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         var programs = Programs.Where(program => !program.IsBlank).Select(program => program.Build()).ToList();
         var models = Models.Select(model => model.Build()).ToList();
+        var (toTray, closeToTray) = (MinimizeToTray, CloseToTray);
         var (person, addComputer, bug, idea) = (Person.Trim(), AddComputer, Prompt(BugPrompt, DefaultPrompts.Bug), Prompt(IdeaPrompt, DefaultPrompts.Idea));
         try
         {
@@ -553,6 +562,8 @@ public sealed partial class SettingsViewModel : ObservableObject
                 AiModels = models,
                 BugPrompt = bug,
                 IdeaPrompt = idea,
+                MinimizeToTray = toTray,
+                CloseToTray = closeToTray,
             });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException)
@@ -636,6 +647,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         Person,
         AddComputer,
+        MinimizeToTray,
+        CloseToTray,
         Programs = Programs.Select(program => program.Build()),
         Models = Models.Select(model => model.Build()),
         Bug = BugPrompt.ReplaceLineEndings("\n"),
