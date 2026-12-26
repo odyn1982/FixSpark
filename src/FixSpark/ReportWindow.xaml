@@ -203,6 +203,10 @@
 
           <WrapPanel Margin="0,14,0,0">
             <CheckBox Margin="0,4,16,4" VerticalAlignment="Center" Content="Dołącz ostatnie wpisy d_ziennika" IsChecked="{Binding AttachLog}" Visibility="{Binding HasLog, Converter={StaticResource Shown}}" />
+            <StackPanel Margin="0,4,16,4" Orientation="Horizontal" Visibility="{Binding LogNote, Converter={StaticResource Shown}}">
+              <TextBlock VerticalAlignment="Center" Style="{StaticResource Hint}" Text="{Binding LogNote}" ToolTip="Wyjdzie dziennik odczytany o tej godzinie, bez późniejszych wpisów." />
+              <Button Margin="4,0,0,0" VerticalAlignment="Center" Style="{StaticResource LinkButton}" Content="Odśwież" AutomationProperties.Name="Odśwież dziennik" ToolTip="Weź najnowsze wpisy dziennika" Command="{Binding RefreshLogCommand}" />
+            </StackPanel>
             <Button Content="Po_każ, co wyślę" Command="{Binding PreviewCommand}" />
           </WrapPanel>
         </StackPanel>

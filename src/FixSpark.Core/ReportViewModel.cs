@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -44,7 +45,6 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     private readonly Func<AttachmentSource, object?> _thumbnail;
     private readonly TimeProvider _time;
     private readonly SemaphoreSlim _drafts = new(1);
-    private readonly Dictionary<ProgramProfile, RepositoryCheck> _checks = new(ReferenceEqualityComparer.Instance);
 
     private string _id = NewId();
     private string _prefilledTitle = "";
@@ -55,8 +55,11 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     // Null = osoba nie decydowała, więc obowiązuje domyślne.
     private bool? _logWanted;
 
-    // Dziennik z podglądu. Wychodzi dokładnie ten, który osoba widziała.
-    private string? _shownLog;
+    // GitHub ostatnio nie odpowiedział, więc wysyłanie na niego nie czeka.
+    private bool _isOffline;
+
+    // Rośnie, gdy okno jest czyszczone: plik, który kopiował się wcześniej, należy do poprzedniej treści.
+    private int _content;
 
     // Szkic na dysku należy do tego okna, więc wolno go usunąć.
     private bool _hasDraft;
@@ -153,7 +156,13 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     public bool HasLog => !string.IsNullOrWhiteSpace(Program?.LogFile);
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LogNote))]
     public partial bool AttachLog { get; set; }
+
+    /// <summary>Z której godziny jest dziennik, który osoba widziała i który wyjdzie; null przed podglądem.</summary>
+    public string? LogNote => AttachLog && ShownLog is { } log
+        ? string.Create(CultureInfo.InvariantCulture, $"Dziennik z {log.ReadAt:HH:mm}")
+        : null;
 
     /// <summary>Dane z innego programu; null, gdy ich nie ma.</summary>
     [ObservableProperty]
@@ -202,7 +211,13 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
 
     internal Task Remembering { get; private set; } = Task.CompletedTask;
 
+    /// <summary>Dodawanie załączników, jedno po drugim. Nigdy nie kończy się wyjątkiem.</summary>
     private Task Adding { get; set; } = Task.CompletedTask;
+
+    // Dziennik z podglądu. Wychodzi dokładnie ten, który osoba widziała, także pusty.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LogNote))]
+    private partial LogSnapshot? ShownLog { get; set; }
 
     /// <summary>Wczytuje listę programów i szkic. Przy pierwszym uruchomieniu otwiera ustawienia.</summary>
     public async Task StartAsync()
@@ -254,7 +269,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     /// <param name="replace">Zastąp także to, co wpisała osoba.</param>
     public bool Prefill(ReportPrefill prefill, bool replace = false)
     {
-        if (IsBusy || (HasContent && !replace))
+        if (IsBusy || ((HasContent || !Adding.IsCompleted) && !replace))
         {
             return false;
         }
@@ -284,19 +299,28 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>Dodaje pliki wybrane albo przeciągnięte do okna.</summary>
-    public async Task AddFilesAsync(IReadOnlyList<string> paths)
+    public Task AddFilesAsync(IReadOnlyList<string> paths)
     {
-        var folders = await Task.Run(() => paths.Where(Directory.Exists).ToList());
-        await AddAsync(
-            [.. paths.Except(folders).Select(ClipboardFiles.FromPath)],
-            [.. folders.Select(path => $"„{Path.GetFileName(path)}” to folder. Dodaj pliki, które są w środku.")]);
+        return AddAsync(() => [.. paths.Select(Find)]);
+
+        static AddedFile Find(string path) => Directory.Exists(path)
+            ? new(null, $"„{Path.GetFileName(path)}” to folder. Dodaj pliki, które są w środku.")
+            : new(ClipboardFiles.FromPath(path), null);
     }
 
     /// <summary>Zapisuje szkic przed zamknięciem okna.</summary>
-    /// <returns>Fałsz, gdy szkicu nie da się zapisać, a osoba woli zostać w oknie.</returns>
+    /// <returns>Fałsz, gdy nie udało się dodać ostatniego pliku albo zapisać szkicu, a osoba woli zostać w oknie.</returns>
     public async Task<bool> CloseAsync()
     {
-        await Adding;
+        if (!Adding.IsCompleted)
+        {
+            Message = null;
+            if (!await WaitForFilesAsync())
+            {
+                return false;
+            }
+        }
+
         return await SaveDraftAsync() is not { } problem
             || _dialogs.Ask("Szkic nie jest zapisany", problem, "Zamknij mimo to", "Wróć do zgłoszenia") == 0;
     }
@@ -332,7 +356,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
             return;
         }
 
-        await AddAsync(files, []);
+        await AddAsync(() => [.. files.Select(file => new AddedFile(file, null))]);
     }
 
     [RelayCommand]
@@ -356,15 +380,26 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private Task PreviewAsync() => WorkAsync(async () =>
     {
-        _shownLog = null;
+        ShownLog = null;
+        ShownLog = LogPath is { } path ? await ReadLogAsync(path) : null;
         if (await BuildAsync() is not { } report)
         {
             return;
         }
 
-        _shownLog = report.Log;
         var (config, program, files, isPublic) = (_settings.Current, Program, Sources(), IsPublic);
         _dialogs.ShowPreview(await Task.Run(() => ReportPreview.Create(config, program, report, files, isPublic)));
+    });
+
+    /// <summary>Bierze nowszy dziennik zamiast tego z podglądu.</summary>
+    [RelayCommand]
+    private Task RefreshLogAsync() => WorkAsync(async () =>
+    {
+        if (LogPath is { } path && await ReadLogAsync(path) is { } log)
+        {
+            ShownLog = log;
+            Say("Dziennik jest odczytany od nowa. Zobaczysz go w „Pokaż, co wyślę”.");
+        }
     });
 
     [RelayCommand]
@@ -389,11 +424,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
             return;
         }
 
-        if (!Checking.IsCompleted)
-        {
-            await Task.WhenAny(Checking, Task.Delay(CheckWait, _time));
-        }
-
+        await CheckBeforeSendAsync();
         if (await BuildAsync() is not { } report)
         {
             return;
@@ -427,6 +458,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
         }
 
         LastSend = Sending.SendAsync(report);
+        Checking = CheckAsync(Program!);
 
         void ClearDraft()
         {
@@ -485,17 +517,17 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
         }
     }
 
-    partial void OnProgramChanged(ProgramProfile? value)
+    partial void OnProgramChanged(ProgramProfile? oldValue, ProgramProfile? newValue)
     {
         if (_refreshing)
         {
             return;
         }
 
-        ApplyProgram();
-        if (value is not null && value.Id != _settings.Current.LastProgramId)
+        ApplyProgram(oldValue);
+        if (newValue is not null && newValue.Id != _settings.Current.LastProgramId)
         {
-            Remembering = RememberAsync(value.Id);
+            Remembering = RememberAsync(newValue.Id);
         }
 
         async Task RememberAsync(string id)
@@ -542,7 +574,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     private void ShowSettings(string? programId)
     {
         var config = _settings.Current;
-        var model = Chosen(AiModel);
+        var (previous, model) = (Program, Chosen(AiModel));
         _refreshing = true;
         try
         {
@@ -558,27 +590,40 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
         _shownModels = config.AiModels;
         AiModels = Choices(config.AiModels.Select(item => item.Name), null);
         AiModel = model is not null && AiModels.Contains(model) ? model : None;
-        ApplyProgram();
+        ApplyProgram(previous);
     }
 
-    private void ApplyProgram()
+    /// <param name="previous">Program sprzed zmiany; ten sam po zapisaniu ustawień.</param>
+    private void ApplyProgram(ProgramProfile? previous)
     {
-        // Dziennik i zgoda na niego dotyczą poprzedniego programu; odmowa zostaje.
-        _shownLog = null;
-        if (_logWanted == true)
+        var isSame = previous is not null && previous.Id == Program?.Id;
+        if (!isSame || previous!.LogFile != Program!.LogFile)
+        {
+            ShownLog = null;
+        }
+
+        // Zgoda na dziennik dotyczy poprzedniego programu; odmowa zostaje.
+        if (!isSame && _logWanted == true)
         {
             _logWanted = null;
+        }
+
+        if (!isSame || Repositories(previous!) != Repositories(Program!))
+        {
+            IsPublic = false;
         }
 
         var (area, service) = (Chosen(Area), Chosen(Service));
         SetChoices(
             area is not null && Program?.Areas.Contains(area) == true ? area : null,
             service is not null && Program?.Services.Contains(service) == true ? service : null);
-        IsPublic = false;
         Missing = null;
         OnPropertyChanged(nameof(HasLog));
         ApplyLog();
         Checking = Program is null ? Task.CompletedTask : CheckAsync(Program);
+
+        static (string, bool, string?) Repositories(ProgramProfile program) =>
+            (program.IssuesRepository, program.SeparateFiles, program.FilesRepository);
     }
 
     /// <summary>Wartość spoza listy programu, np. z innego programu, dochodzi na jej koniec.</summary>
@@ -600,30 +645,25 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     /// <summary>Sprawdza w tle, czy repozytorium jest publiczne i czego brakuje do wysłania.</summary>
     private async Task CheckAsync(ProgramProfile program)
     {
-        if (!_checks.TryGetValue(program, out var check))
+        RepositoryCheck check;
+        try
         {
-            try
-            {
-                check = await Task.Run(() => _gitHub.CheckAsync(program, CancellationToken.None));
-            }
-            catch (Exception ex) when (ex is GitHubException or OperationCanceledException)
-            {
-                return; // Bez internetu nie wiadomo. Wysyłka sprawdzi to jeszcze raz.
-            }
-
-            if (check.Missing.Count == 0)
-            {
-                _checks[program] = check;
-            }
+            check = await Task.Run(() => _gitHub.CheckAsync(program, CancellationToken.None));
+        }
+        catch (Exception ex) when (ex is GitHubException or OperationCanceledException)
+        {
+            _isOffline = true;
+            return; // Bez internetu nie wiadomo. Wysyłka sprawdzi to jeszcze raz.
         }
 
+        _isOffline = false;
         if (!ReferenceEquals(program, Program))
         {
             return;
         }
 
         Missing = check.Missing.Count == 0 ? null : $"Do wysłania brakuje: {string.Join("; ", check.Missing)}.";
-        if (check.IsPublic)
+        if (check.IsPublic && !IsPublic)
         {
             // Zaznaczone, zanim było wiadomo, że zobaczy to każdy.
             if (_logWanted == true)
@@ -633,6 +673,26 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
 
             IsPublic = true;
             ApplyLog();
+        }
+        else if (!check.IsPublic && check.Missing.Count == 0 && IsPublic)
+        {
+            // Dziennik, którego osoba nie widzi zaznaczonego, nie może dojść sam.
+            _logWanted ??= AttachLog;
+            IsPublic = false;
+        }
+    }
+
+    /// <summary>Repozytorium mogło stać się publiczne przy otwartym oknie. Bez internetu to nie wstrzymuje wysyłania.</summary>
+    private async Task CheckBeforeSendAsync()
+    {
+        if (Checking.IsCompleted)
+        {
+            Checking = CheckAsync(Program!);
+        }
+
+        if (!_isOffline && await Task.WhenAny(Checking, Task.Delay(CheckWait, _time)) != Checking)
+        {
+            _isOffline = true;
         }
     }
 
@@ -684,10 +744,12 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     /// <summary>Puste okno na następne zgłoszenie. Program i rodzaj zostają.</summary>
     private void Clear()
     {
+        _content++;
+        Adding = Task.CompletedTask;
         _id = NewId();
         _version = null;
         _logWanted = null;
-        _shownLog = null;
+        ShownLog = null;
         _prefilledTitle = "";
         Title = Description = Links = "";
         Context = null;
@@ -715,8 +777,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
         Message = null;
         try
         {
-            await Adding;
-            if (Message is null || !IsError)
+            if (await WaitForFilesAsync())
             {
                 await work();
             }
@@ -729,6 +790,17 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
         {
             IsBusy = false;
         }
+    }
+
+    /// <returns>Fałsz, gdy pliku nie udało się dodać; powód jest w oknie. Przed wywołaniem wyczyść <see cref="Message"/>.</returns>
+    private async Task<bool> WaitForFilesAsync()
+    {
+        while (!Adding.IsCompleted)
+        {
+            await Adding;
+        }
+
+        return Message is null || !IsError;
     }
 
     private bool IsComplete()
@@ -750,23 +822,38 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     /// <returns>Null, gdy nie da się odczytać dziennika; powód jest w oknie.</returns>
     private async Task<Report?> BuildAsync()
     {
-        var (path, file) = (AttachLog ? Program?.LogFile?.Trim() : null, Program?.ProgramFile);
+        var file = Program?.ProgramFile;
         var version = await Task.Run(() => SystemInfo.FileVersion(file));
         string? log = null;
-        if (path is not null)
+        if (LogPath is { } path)
         {
-            try
+            if ((ShownLog ?? await ReadLogAsync(path)) is not { } snapshot)
             {
-                log = _shownLog ?? await Task.Run(() => LogTail.Read(path));
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-            {
-                Say($"Nie da się odczytać dziennika „{path}”. Odznacz „Dołącz ostatnie wpisy dziennika” albo popraw plik w Ustawieniach.", isError: true);
                 return null;
             }
+
+            log = snapshot.Text;
         }
 
         return Report(version, string.IsNullOrWhiteSpace(log) ? null : log);
+    }
+
+    /// <summary>Dziennik do dołączenia; null, gdy osoba go nie chce albo program go nie ma.</summary>
+    private string? LogPath => AttachLog ? Program?.LogFile?.Trim() : null;
+
+    /// <returns>Null, gdy nie da się odczytać dziennika; powód jest w oknie.</returns>
+    private async Task<LogSnapshot?> ReadLogAsync(string path)
+    {
+        try
+        {
+            var readAt = _time.GetLocalNow();
+            return new LogSnapshot(await Task.Run(() => LogTail.Read(path)), readAt);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            Say($"Nie da się odczytać dziennika „{path}”. Odznacz „Dołącz ostatnie wpisy dziennika” albo popraw plik w Ustawieniach.", isError: true);
+            return null;
+        }
     }
 
     private Report Report(string? version, string? log) => new(
@@ -796,16 +883,33 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     /// Dodaje załączniki po kolei. Zawartość trafia do pamięci od razu, bo programy do zrzutów i poczta
     /// kasują swoje pliki tymczasowe.
     /// </summary>
-    private Task AddAsync(IReadOnlyList<AttachmentSource> files, IReadOnlyList<string> refused)
+    /// <param name="find">Wywoływane w tle, bo na dysku sieciowym samo sprawdzenie ścieżki może trwać.</param>
+    private Task AddAsync(Func<IReadOnlyList<AddedFile>> find)
     {
-        return Adding = AddAfterAsync(Adding);
+        // Od razu, przed pierwszym czekaniem: wysłanie i zamknięcie okna czekają na to zadanie.
+        return Adding = AddAfterAsync(Adding, _content);
 
-        async Task AddAfterAsync(Task previous)
+        async Task AddAfterAsync(Task previous, int content)
         {
             await previous;
-            var reasons = refused.ToList();
-            foreach (var file in files)
+            IReadOnlyList<AddedFile> files;
+            try
             {
+                files = await Task.Run(find);
+            }
+            catch (Exception ex)
+            {
+                files = [new(null, $"Nie udało się dodać plików: {ex.Message}")];
+            }
+
+            var reasons = files.Select(file => file.Refusal).OfType<string>().ToList();
+            foreach (var file in files.Select(file => file.Source).OfType<AttachmentSource>())
+            {
+                if (content != _content)
+                {
+                    return;
+                }
+
                 if (Attachments.Count >= ReportText.MaxAttachments)
                 {
                     reasons.Add(ReportText.TooMany);
@@ -815,18 +919,28 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
                 var source = file.FileName.Length > 0 ? file : file with { FileName = NextImageName() };
                 try
                 {
-                    var content = await Task.Run(() => ReadAsync(source));
-                    source = source with { Open = () => new MemoryStream(content, writable: false) };
-                    Attachments.Add(new AttachmentItem(source, content.Length, await ThumbnailAsync(source)));
+                    var bytes = await Task.Run(() => ReadAsync(source));
+                    source = source with { Open = () => new MemoryStream(bytes, writable: false) };
+                    var item = new AttachmentItem(source, bytes.Length, await ThumbnailAsync(source));
+                    if (content == _content)
+                    {
+                        Attachments.Add(item);
+                    }
                 }
                 catch (AttachmentLimitException ex)
                 {
                     reasons.Add(ex.Message);
                 }
-                catch (AttachmentUnreadableException)
+                catch (Exception)
                 {
+                    // Każdy błąd, także brak pamięci: jeden zły plik nie może zablokować wysyłania i zamykania okna.
                     reasons.Add($"Nie można odczytać pliku „{source.FileName}”.");
                 }
+            }
+
+            if (content != _content)
+            {
+                return;
             }
 
             if (reasons.Count > 0)
@@ -859,8 +973,18 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
         }
     }
 
-    private Task<object?> ThumbnailAsync(AttachmentSource source) =>
-        source.IsImage ? Task.Run(() => _thumbnail(source)) : Task.FromResult<object?>(null);
+    /// <returns>Null także po każdym błędzie: załącznik jest dobry, tylko bez miniatury.</returns>
+    private async Task<object?> ThumbnailAsync(AttachmentSource source)
+    {
+        try
+        {
+            return source.IsImage ? await Task.Run(() => _thumbnail(source)) : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
 
     /// <summary>Coś się zmieniło: szkic zapisze się w ciągu sekundy.</summary>
     private void Touch()
@@ -898,7 +1022,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
 
             var change = _change;
             var (hasContent, files) = (HasContent, Sources());
-            var report = Report(_version?.Version, AttachLog ? "" : null);
+            var report = Report(null, AttachLog ? "" : null);
             var missing = await Task.Run(() =>
             {
                 if (hasContent)
@@ -926,4 +1050,9 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
             _drafts.Release();
         }
     }
+
+    /// <summary>Znaleziony plik albo powód, dla którego nie da się go dodać.</summary>
+    private sealed record AddedFile(AttachmentSource? Source, string? Refusal);
+
+    private sealed record LogSnapshot(string Text, DateTimeOffset ReadAt);
 }

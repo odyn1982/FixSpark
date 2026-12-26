@@ -638,7 +638,7 @@ public sealed class ReportViewModelTests
         Assert.Empty(desk.GitHub.Files);
     }
 
-    /// <summary>Repozytorium stało się publiczne już po otwarciu okna: nic nie wychodzi bez zgody.</summary>
+    /// <summary>Repozytorium stało się publiczne tuż po „Wyślij”: nic nie wychodzi bez zgody.</summary>
     [Fact]
     public async Task Repository_made_public_later_asks_at_the_waiting_report()
     {
@@ -646,7 +646,15 @@ public sealed class ReportViewModelTests
         await desk.Ui;
         var report = await desk.TypedAsync();
         Assert.False(report.IsPublic);
-        desk.GitHub.Repositories["ktos/repo"] = FakeGitHub.Repository(1, isPrivate: false);
+        desk.GitHub.Before = _ =>
+        {
+            if (desk.Queue.Waiting().Count > 0)
+            {
+                desk.GitHub.Repositories["ktos/repo"] = FakeGitHub.Repository(1, isPrivate: false);
+            }
+
+            return null;
+        };
 
         await report.SendCommand.ExecuteAsync(null);
         await report.LastSend;
@@ -717,5 +725,313 @@ public sealed class ReportViewModelTests
         Assert.Contains("Nieznany", desk.Report.Message);
         await desk.Report.PreviewCommand.ExecuteAsync(null);
         Assert.DoesNotContain("3.0", desk.Dialogs.Preview!.Body);
+    }
+
+    /// <summary>Pliki z wolnego dysku sieciowego: okno musi na nie poczekać, zanim wyśle albo się zamknie.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Files_dropped_just_before_send_or_close_are_not_lost(bool isSent)
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+        var path = desk.Folder.File("dane.txt");
+        File.WriteAllText(path, "x");
+        using var gate = new ManualResetEventSlim();
+
+        var adding = report.AddFilesAsync(new SlowPaths(path, gate));
+        var finishing = isSent ? report.SendCommand.ExecuteAsync(null) : report.CloseAsync();
+        await Task.WhenAny(finishing, Task.Delay(300));
+        gate.Set();
+        await adding;
+        await finishing;
+        await report.LastSend;
+
+        if (isSent)
+        {
+            Assert.Contains(desk.GitHub.Files.Keys, file => file.EndsWith("/dane.txt", StringComparison.Ordinal));
+            Assert.Empty(report.Attachments);
+        }
+        else
+        {
+            Assert.Equal("dane.txt", Assert.Single(desk.Queue.LoadDraft()!.Files).FileName);
+        }
+    }
+
+    [Fact]
+    public async Task Window_stays_open_when_a_file_added_just_before_closing_cannot_be_read()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+
+        var adding = report.AddFilesAsync([desk.Folder.File("brak.txt")]);
+        Assert.False(await report.CloseAsync());
+        await adding;
+
+        Assert.Contains("brak.txt", report.Message);
+        Assert.True(await report.CloseAsync());
+    }
+
+    [Fact]
+    public async Task Broken_image_or_thumbnail_does_not_block_the_window()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var report = new ReportViewModel(
+            desk.Settings, desk.Queue, desk.Sending, new GitHubClient(desk.Http, desk.Time), desk.Clipboard, desk.Dialogs,
+            _ => throw new OutOfMemoryException(), desk.Time);
+        await report.StartAsync();
+        (report.Title, report.Description) = ("tytuł", "opis");
+        desk.Clipboard.Content = [Pasted(), new("zly.png", true, () => throw new OutOfMemoryException())];
+
+        await report.PasteCommand.ExecuteAsync(null);
+
+        Assert.Null(Assert.Single(report.Attachments).Thumbnail);
+        Assert.Contains("zly.png", report.Message);
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+        Assert.Single(desk.GitHub.Issues);
+        Assert.True(await report.CloseAsync());
+    }
+
+    [Fact]
+    public async Task Version_from_another_program_does_not_go_into_the_draft()
+    {
+        using var desk = new Desk(Desk.Program(), Desk.Program("p2", "Drugi"));
+        await desk.Ui;
+        await desk.Report.StartAsync();
+        desk.Report.Prefill(new("Mój program", null, null, null, null, null, "9.8.7"));
+        desk.Report.Program = desk.Report.Programs[1];
+        desk.Report.Title = "tytuł";
+        await desk.Report.CloseAsync();
+
+        var next = desk.NewReport(new ReportQueue(desk.Folder.Path));
+        await next.StartAsync();
+        await next.PreviewCommand.ExecuteAsync(null);
+
+        Assert.Equal("p2", next.Program?.Id);
+        Assert.DoesNotContain("9.8.7", desk.Dialogs.Preview!.Body);
+    }
+
+    [Fact]
+    public async Task Repository_made_public_while_the_window_is_open_asks_before_the_queue()
+    {
+        using var desk = new Desk();
+        await desk.Ui;
+        await desk.Settings.UpdateAsync(config => config with { Programs = [Desk.Program(log: desk.LogFile("tajny wpis"))] });
+        var report = await desk.TypedAsync();
+        Assert.True(report.AttachLog);
+        desk.GitHub.Repositories["ktos/repo"] = FakeGitHub.Repository(1, isPrivate: false);
+
+        await report.SendCommand.ExecuteAsync(null);
+
+        Assert.True(report.IsPublic);
+        Assert.False(report.AttachLog);
+        Assert.Contains("każdy w internecie", Assert.Single(desk.Dialogs.Questions));
+        Assert.Empty(desk.Queue.Waiting());
+
+        // Znowu prywatne: dziennik, którego osoba nie widzi zaznaczonego, nie dochodzi sam.
+        desk.GitHub.Repositories["ktos/repo"] = FakeGitHub.Repository(1);
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+        Assert.False(report.IsPublic);
+        Assert.Single(desk.GitHub.Issues);
+        Assert.Empty(desk.GitHub.Files);
+    }
+
+    /// <summary>Zaznaczone świadomie przy publicznym repozytorium zostaje mimo ponownego sprawdzenia.</summary>
+    [Fact]
+    public async Task Log_ticked_for_a_public_repository_stays_ticked()
+    {
+        using var desk = new Desk();
+        await desk.Ui;
+        desk.GitHub.Repositories["ktos/repo"] = FakeGitHub.Repository(1, isPrivate: false);
+        await desk.Settings.UpdateAsync(config => config with { Programs = [Desk.Program(log: desk.LogFile("wpis"))] });
+        var report = await desk.TypedAsync();
+        report.AttachLog = true;
+
+        await desk.Settings.UpdateAsync(config => config with { Programs = [config.Programs[0] with { AiRules = "nowe" }] });
+        await report.Checking;
+        Assert.True(report.AttachLog);
+        Assert.True(report.IsPublic);
+
+        desk.Dialogs.Answers.Enqueue("Wyślij publicznie");
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+        Assert.Contains("wpis", desk.GitHub.Files.Values);
+    }
+
+    [Fact]
+    public async Task Repository_is_checked_again_after_each_report()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+        desk.GitHub.After = request =>
+        {
+            if (request is { Method: "POST" })
+            {
+                desk.GitHub.Repositories["ktos/repo"] = FakeGitHub.Repository(1, isPrivate: false);
+            }
+        };
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+        await report.Checking;
+
+        // Tylko sprawdzanie pyta o tę gałąź: przy otwarciu, przy wysyłaniu i po zgłoszeniu.
+        Assert.Equal(3, desk.GitHub.Requests.Count(request => request.Path.Contains("/git/ref/heads/main")));
+        (report.Title, report.Description) = ("drugie", "opis");
+        await report.SendCommand.ExecuteAsync(null);
+        Assert.True(report.IsPublic);
+        Assert.Empty(desk.Queue.Waiting());
+    }
+
+    [Fact]
+    public async Task Offline_send_does_not_wait_for_the_check()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        desk.GitHub.Before = _ => throw new HttpRequestException("x");
+        var report = await desk.TypedAsync();
+        using var gate = new ManualResetEventSlim();
+        desk.GitHub.Before = _ =>
+        {
+            gate.Wait(TimeSpan.FromSeconds(30));
+            throw new HttpRequestException("x");
+        };
+
+        await report.SendCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Single(desk.Queue.Waiting());
+        gate.Set();
+        await report.LastSend;
+    }
+
+    [Fact]
+    public async Task Log_that_was_empty_in_the_preview_is_not_sent_later()
+    {
+        using var desk = new Desk();
+        await desk.Ui;
+        var log = desk.LogFile("");
+        await desk.Settings.UpdateAsync(config => config with { Programs = [Desk.Program(log: log)] });
+        var report = await desk.TypedAsync();
+        await report.PreviewCommand.ExecuteAsync(null);
+        Assert.Empty(desk.Dialogs.Preview!.Texts);
+        File.WriteAllText(log, "wpis po podglądzie");
+
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+
+        Assert.Single(desk.GitHub.Issues);
+        Assert.Empty(desk.GitHub.Files);
+    }
+
+    [Fact]
+    public async Task Log_from_the_preview_shows_its_time_and_can_be_read_again()
+    {
+        using var desk = new Desk();
+        await desk.Ui;
+        var log = desk.LogFile("pierwszy");
+        await desk.Settings.UpdateAsync(config => config with { Programs = [Desk.Program(log: log)] });
+        var report = await desk.TypedAsync();
+        Assert.Null(report.LogNote);
+        desk.Time.Now = new(2026, 12, 26, 17, 5, 0, TimeSpan.Zero);
+        await report.PreviewCommand.ExecuteAsync(null);
+        Assert.Equal("Dziennik z 17:05", report.LogNote);
+        report.AttachLog = false;
+        Assert.Null(report.LogNote);
+        report.AttachLog = true;
+
+        File.WriteAllText(log, "drugi");
+        desk.Time.Now = new(2026, 12, 26, 17, 9, 0, TimeSpan.Zero);
+        await report.RefreshLogCommand.ExecuteAsync(null);
+        Assert.Equal("Dziennik z 17:09", report.LogNote);
+
+        // Nieudane odczytanie zostawia to, co było.
+        File.Move(log, log + ".stary");
+        await report.RefreshLogCommand.ExecuteAsync(null);
+        Assert.True(report.IsError);
+        Assert.Equal("Dziennik z 17:09", report.LogNote);
+
+        File.WriteAllText(log, "trzeci");
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+        Assert.Equal("drugi", Assert.Single(desk.GitHub.Files).Value);
+        Assert.Null(report.LogNote);
+    }
+
+    [Fact]
+    public async Task Draft_deleted_while_a_file_is_copied_does_not_come_back()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var report = await desk.TypedAsync();
+        using var gate = new ManualResetEventSlim();
+        desk.Clipboard.Content = [new("a.png", true, () =>
+        {
+            gate.Wait(TimeSpan.FromSeconds(30));
+            return new MemoryStream(Png);
+        })];
+        var pasting = report.PasteCommand.ExecuteAsync(null);
+        Assert.False(report.Prefill(new(null, null, null, null, "Oferta", null, null)));
+
+        desk.Dialogs.Answers.Enqueue("Usuń szkic");
+        report.CancelCommand.Execute(null);
+        var closing = report.CloseAsync();
+        await Task.WhenAny(closing, Task.Delay(300));
+        gate.Set();
+        await pasting;
+        Assert.True(await closing);
+        await report.DraftSaving;
+
+        Assert.Empty(report.Attachments);
+        Assert.Null(desk.Queue.LoadDraft());
+    }
+
+    [Fact]
+    public async Task Saving_settings_keeps_the_choice_about_the_log()
+    {
+        using var desk = new Desk();
+        await desk.Ui;
+        await desk.Settings.UpdateAsync(config => config with { Programs = [Desk.Program(log: desk.LogFile("x"))] });
+        var report = await desk.TypedAsync();
+        report.IsIdea = true;
+        report.AttachLog = true;
+
+        await desk.Settings.UpdateAsync(config => config with { Programs = [config.Programs[0] with { Areas = ["Nowy"] }] });
+        await report.Checking;
+        Assert.True(report.AttachLog);
+
+        // Inne repozytorium, i to publiczne: zgoda nie dotyczyła internetu.
+        desk.GitHub.Repositories["ktos/publiczne"] = FakeGitHub.Repository(3, isPrivate: false);
+        desk.GitHub.Branches.Add("ktos/publiczne:main");
+        await desk.Settings.UpdateAsync(config => config with { Programs = [config.Programs[0] with { IssuesRepository = "ktos/publiczne" }] });
+        await report.Checking;
+        Assert.True(report.IsPublic);
+        Assert.False(report.AttachLog);
+    }
+
+    /// <summary>Lista ścieżek, której sprawdzenie trwa, aż test na to pozwoli.</summary>
+    private sealed class SlowPaths(string path, ManualResetEventSlim gate) : IReadOnlyList<string>
+    {
+        private int _reads;
+
+        public int Count => 1;
+
+        public string this[int index] => path;
+
+        public IEnumerator<string> GetEnumerator()
+        {
+            if (Interlocked.Increment(ref _reads) == 1)
+            {
+                gate.Wait(TimeSpan.FromSeconds(30));
+            }
+
+            yield return path;
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 }

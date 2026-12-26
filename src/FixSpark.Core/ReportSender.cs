@@ -66,18 +66,20 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
     /// </summary>
     /// <exception cref="OperationCanceledException">Wysyłka została przerwana; zgłoszenie czeka.</exception>
     public async Task<ReportResult> SendAsync(string id, CancellationToken cancellationToken) =>
-        await SendQueuedAsync(id, cancellationToken).ConfigureAwait(false)
+        await SendQueuedAsync(id, null, cancellationToken).ConfigureAwait(false)
         ?? _created.GetValueOrDefault(id)
         ?? new ReportResult(id, null, null, "Tego zgłoszenia nie ma w kolejce albo jego plik jest uszkodzony.");
 
     /// <summary>Wysyła po kolei wszystkie czekające zgłoszenia. Błąd jednego nie zatrzymuje następnych.</summary>
+    /// <param name="finished">Dostaje każdy wynik od razu, zanim ruszy następne wysyłanie; wyjątek stąd jest pomijany.</param>
     /// <returns>Wyniki zgłoszeń, które wysłało to wywołanie.</returns>
-    public async Task<IReadOnlyList<ReportResult>> SendWaitingAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ReportResult>> SendWaitingAsync(
+        CancellationToken cancellationToken, Action<ReportResult>? finished = null)
     {
         var results = new List<ReportResult>();
         foreach (var queued in queue.Waiting())
         {
-            if (await SendQueuedAsync(queued.Report.Id, cancellationToken).ConfigureAwait(false) is { } result)
+            if (await SendQueuedAsync(queued.Report.Id, finished, cancellationToken).ConfigureAwait(false) is { } result)
             {
                 results.Add(result);
             }
@@ -91,13 +93,13 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
     /// Całość działa w tle, nigdy w wątku, który wywołał tę metodę.
     /// </summary>
     /// <param name="finished">
-    /// Dostaje wyniki każdej próby, w której coś czekało. Wywoływane w tle, więc okno musi samo przejść do swojego wątku.
-    /// Wyjątek stąd jest pomijany i nie zatrzymuje następnych prób.
+    /// Dostaje każdy wynik od razu, zanim ruszy następne wysyłanie, więc wyniki przychodzą w kolejności prób.
+    /// Wywoływane w tle, więc okno musi samo przejść do swojego wątku. Wyjątek stąd jest pomijany.
     /// </param>
-    public Task KeepSendingAsync(Action<IReadOnlyList<ReportResult>> finished, CancellationToken cancellationToken) =>
+    public Task KeepSendingAsync(Action<ReportResult> finished, CancellationToken cancellationToken) =>
         Task.Run(() => RepeatAsync(finished, cancellationToken), CancellationToken.None);
 
-    private async Task RepeatAsync(Action<IReadOnlyList<ReportResult>> finished, CancellationToken cancellationToken)
+    private async Task RepeatAsync(Action<ReportResult> finished, CancellationToken cancellationToken)
     {
         try
         {
@@ -105,15 +107,11 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
             {
                 try
                 {
-                    var results = await SendWaitingAsync(cancellationToken).ConfigureAwait(false);
-                    if (results.Count > 0)
-                    {
-                        finished(results);
-                    }
+                    await SendWaitingAsync(cancellationToken, finished).ConfigureAwait(false);
                 }
                 catch (Exception) when (!cancellationToken.IsCancellationRequested)
                 {
-                    // Np. folder kolejki jest chwilowo niedostępny albo zawiódł odbiorca wyników; następna próba za 5 minut.
+                    // Np. folder kolejki jest chwilowo niedostępny; następna próba za 5 minut.
                 }
 
                 await Task.Delay(RetryEvery, _time, cancellationToken).ConfigureAwait(false);
@@ -126,9 +124,28 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
     }
 
     /// <returns>Null, gdy zgłoszenia nie ma już w kolejce.</returns>
-    private async Task<ReportResult?> SendQueuedAsync(string id, CancellationToken cancellationToken)
+    private async Task<ReportResult?> SendQueuedAsync(string id, Action<ReportResult>? finished, CancellationToken cancellationToken)
     {
         await _sending.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var result = await SendCurrentAsync(id, cancellationToken).ConfigureAwait(false);
+            if (result is not null)
+            {
+                Tell(() => finished?.Invoke(result));
+            }
+
+            return result;
+        }
+        finally
+        {
+            SetCurrent(null);
+            _sending.Release();
+        }
+    }
+
+    private async Task<ReportResult?> SendCurrentAsync(string id, CancellationToken cancellationToken)
+    {
         try
         {
             if (queue.Waiting().FirstOrDefault(waiting => waiting.Report.Id == id) is not { } queued)
@@ -168,11 +185,6 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
                 UncertainAttempt = (ex as SendException)?.UncertainAttempt,
             };
         }
-        finally
-        {
-            SetCurrent(null);
-            _sending.Release();
-        }
     }
 
     private void SetCurrent(string? id)
@@ -183,9 +195,14 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
         }
 
         CurrentId = id;
+        Tell(() => CurrentChanged?.Invoke());
+    }
+
+    private static void Tell(Action tell)
+    {
         try
         {
-            CurrentChanged?.Invoke();
+            tell();
         }
         catch (Exception)
         {

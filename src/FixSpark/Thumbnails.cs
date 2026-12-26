@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Windows.Media.Imaging;
 using FixSpark.Core;
 
@@ -23,8 +22,7 @@ public static class Thumbnails
             image.Freeze();
             return image;
         }
-        catch (Exception ex) when (ex is IOException or NotSupportedException or FormatException or ArgumentException
-            or OverflowException or InvalidOperationException or UnauthorizedAccessException or ExternalException)
+        catch (Exception)
         {
             return null;
         }

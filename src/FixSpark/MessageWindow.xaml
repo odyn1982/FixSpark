@@ -16,6 +16,7 @@
       <StackPanel Margin="20,18,20,18">
         <TextBlock x:Name="Heading" Style="{StaticResource Heading}" />
         <TextBlock x:Name="Body" Margin="0,8,0,0" TextWrapping="Wrap" />
+        <TextBox x:Name="AddressBox" Margin="0,10,0,0" IsReadOnly="True" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.Name="Adres do skopiowania" />
       </StackPanel>
     </ScrollViewer>
   </DockPanel>

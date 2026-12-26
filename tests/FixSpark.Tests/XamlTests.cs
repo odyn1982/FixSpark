@@ -227,6 +227,33 @@ public sealed partial class XamlTests
         Assert.DoesNotContain(root.Descendants(Ui + "TextBox"), e => ((string?)e.Attribute("Text"))!.Contains("Token"));
     }
 
+    /// <summary>Kółko nad zamkniętą listą zmieniłoby program, więc zgłoszenie poszłoby do innego repozytorium.</summary>
+    [Fact]
+    public void Wheel_over_a_closed_list_scrolls_the_window()
+    {
+        var style = Assert.Single(Load("Theme").Elements(Ui + "Style"), e => (string?)e.Attribute("TargetType") == "ComboBox");
+        Assert.Null(style.Attribute(X + "Key"));
+        Assert.Contains(
+            style.Elements(Ui + "Setter"),
+            e => (string?)e.Attribute("Property") == "local:WheelForwarding.SkipsClosedList" && (string?)e.Attribute("Value") == "True");
+        Assert.All(WindowNames().SelectMany(name => Load(name).Descendants(Ui + "ComboBox")), box => Assert.Null(box.Attribute("Style")));
+        Assert.Contains("PreviewMouseWheel +=", File.ReadAllText(Folder("WheelForwarding.cs")));
+    }
+
+    [Fact]
+    public void Address_that_did_not_open_can_be_copied()
+    {
+        var box = Assert.Single(Load("MessageWindow").Descendants(Ui + "TextBox"));
+        Assert.Equal("True", (string?)box.Attribute("IsReadOnly"));
+    }
+
+    [Fact]
+    public void Removing_a_token_also_clears_the_password_box()
+    {
+        var button = Assert.Single(Load("SettingsWindow").Descendants(Ui + "Button"), e => (string?)e.Attribute("Content") == "Usuń token");
+        Assert.Equal("OnTokenRemoved", (string?)button.Attribute("Click"));
+    }
+
     private static IEnumerable<string> WindowNames() =>
         Directory.GetFiles(Folder(), "*Window.xaml").Select(path => Path.GetFileNameWithoutExtension(path)!).Order(StringComparer.Ordinal);
 

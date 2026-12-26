@@ -90,7 +90,8 @@ internal sealed class Desk : IDisposable
 
     public TempFolder Folder { get; } = new();
 
-    public ManualTime Time { get; } = new();
+    /// <summary>Okno zawsze doczeka się sprawdzenia repozytorium, bo limit 5 sekund nie mija.</summary>
+    public ManualTime Time { get; } = new() { Endless = { TimeSpan.FromSeconds(5) } };
 
     public FakeGitHub GitHub { get; } = new();
 
@@ -132,6 +133,16 @@ internal sealed class Desk : IDisposable
         Report.Title = "Zła kwota";
         Report.Description = "Kwota jest zła.";
         return Report;
+    }
+
+    /// <summary>Czeka na coś, co dzieje się w tle.</summary>
+    public static async Task UntilAsync(Func<bool> isTrue)
+    {
+        for (var i = 0; !isTrue(); i++)
+        {
+            Assert.True(i < 1000, "Nie doczekano się");
+            await Task.Delay(10);
+        }
     }
 
     public string LogFile(string text)

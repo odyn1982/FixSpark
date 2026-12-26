@@ -188,9 +188,7 @@
       <Setter.Value>
         <ControlTemplate TargetType="Button">
           <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
-            <TextBlock x:Name="Text" TextDecorations="Underline">
-              <ContentPresenter RecognizesAccessKey="True" />
-            </TextBlock>
+            <TextBlock Text="{TemplateBinding Content}" TextDecorations="Underline" />
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsEnabled" Value="False">
@@ -302,6 +300,7 @@
     </Setter>
   </Style>
   <Style TargetType="ComboBox">
+    <Setter Property="local:WheelForwarding.SkipsClosedList" Value="True" />
     <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
     <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
     <Setter Property="BorderBrush" Value="{StaticResource InputLineBrush}" />

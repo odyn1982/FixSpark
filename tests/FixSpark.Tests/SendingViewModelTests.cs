@@ -129,4 +129,104 @@ public sealed class SendingViewModelTests
         Assert.Empty(desk.Sending.Items);
         Assert.Empty(desk.Queue.Waiting());
     }
+
+    /// <summary>Wyniki z tła przychodzą od razu, a nie po całej partii, w której zdążyły się zestarzeć.</summary>
+    [Fact]
+    public async Task Report_sent_again_during_a_batch_stays_sent()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        desk.Time.Endless.Add(TimeSpan.FromMinutes(5));
+        foreach (var (id, minute) in new[] { ("a1", 0), ("a2", 1), ("a3", 2) })
+        {
+            await desk.Queue.AddAsync(Sample.Report(id) with { Title = id, CreatedAt = desk.Time.Now.AddMinutes(minute) }, [], default);
+        }
+
+        using var secondStarted = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var isFirst = true;
+        desk.GitHub.Before = _ =>
+        {
+            if (isFirst)
+            {
+                isFirst = false;
+                return FakeGitHub.Reply(503, "x");
+            }
+
+            if (desk.Sender.CurrentId == "a2" && !secondStarted.IsSet)
+            {
+                secondStarted.Set();
+                release.Wait(TimeSpan.FromSeconds(30));
+            }
+
+            return null;
+        };
+        using var stop = new CancellationTokenSource();
+        var running = desk.Sending.StartAsync(stop.Token);
+        await Desk.UntilAsync(() => secondStarted.IsSet);
+        var item = desk.Sending.Items.Single(item => item.Id == "a1");
+        await Desk.UntilAsync(() => item.IsProblem);
+
+        var retrying = desk.Sending.RetryCommand.ExecuteAsync(item);
+        release.Set();
+        await retrying;
+        await Desk.UntilAsync(() => desk.Sending.Items.All(item => item.IsDone));
+
+        Assert.Contains("#", item.Status);
+        Assert.False(item.CanRetry);
+        Assert.Equal(3, desk.GitHub.Issues.Count);
+        stop.Cancel();
+        await running;
+    }
+
+    /// <summary>Wynik z tła dotarł do okna dopiero po kliknięciu „Spróbuj teraz”.</summary>
+    [Fact]
+    public async Task Late_background_result_does_not_change_a_newer_attempt()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        desk.Time.Endless.Add(TimeSpan.FromMinutes(5));
+        var late = new List<Action>();
+        var sending = new SendingViewModel(desk.Queue, desk.Sender, desk.Dialogs, action =>
+        {
+            lock (late)
+            {
+                late.Add(action);
+            }
+        });
+        await desk.Queue.AddAsync(Sample.Report(), [], default);
+        desk.GitHub.Before = _ => FakeGitHub.Reply(503, "x");
+        using var stop = new CancellationTokenSource();
+        var running = sending.StartAsync(stop.Token);
+        await Desk.UntilAsync(() => Late().Count == 3);
+        var background = Late();
+        using var release = new ManualResetEventSlim();
+        desk.GitHub.Before = _ =>
+        {
+            release.Wait(TimeSpan.FromSeconds(30));
+            return null;
+        };
+
+        var item = Assert.Single(sending.Items);
+        var again = sending.SendAsync(item.Report);
+        background.ForEach(action => action());
+        Assert.True(item.IsWorking);
+        Assert.False(item.IsProblem);
+
+        release.Set();
+        await again;
+        background.ForEach(action => action());
+        Assert.True(item.IsDone);
+        Assert.Contains("#1", item.Status);
+        stop.Cancel();
+        await running;
+
+        List<Action> Late()
+        {
+            lock (late)
+            {
+                return [.. late];
+            }
+        }
+    }
 }

@@ -258,4 +258,50 @@ public sealed class SettingsViewModelTests
         settings.CancelCommand.Execute(null);
         Assert.Equal(2, closed);
     }
+
+    [Theory]
+    [InlineData(nameof(ProgramEditor.AiRules))]
+    [InlineData(nameof(ProgramEditor.LogFile))]
+    [InlineData(nameof(ProgramEditor.ProgramFile))]
+    [InlineData(nameof(ProgramEditor.FilesRepository))]
+    [InlineData(nameof(ProgramEditor.FilesToken))]
+    [InlineData(nameof(ProgramEditor.Areas))]
+    public async Task New_program_with_anything_filled_in_is_not_skipped(string field)
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var settings = desk.NewSettings();
+        settings.AddCommand.Execute(null);
+        var added = settings.Selected!;
+        if (field == nameof(ProgramEditor.FilesToken))
+        {
+            added.FilesToken.Enter(Sample.Token);
+        }
+        else
+        {
+            typeof(ProgramEditor).GetProperty(field)!.SetValue(added, "coś");
+        }
+
+        var isClosed = false;
+        settings.CloseRequested += () => isClosed = true;
+        await settings.SaveCommand.ExecuteAsync(null);
+
+        Assert.False(isClosed);
+        Assert.Contains("nazwę", settings.Error);
+        Assert.Same(added, settings.Selected);
+    }
+
+    [Fact]
+    public async Task Existing_program_with_everything_cleared_does_not_vanish()
+    {
+        using var desk = new Desk(Desk.Program() with { IssuesToken = null, Areas = [], Services = [] });
+        await desk.Ui;
+        var settings = desk.NewSettings();
+        settings.Selected!.Name = settings.Selected.IssuesRepository = "";
+
+        await settings.SaveCommand.ExecuteAsync(null);
+
+        Assert.Contains("nazwę", settings.Error);
+        Assert.Equal("Mój program", Assert.Single(desk.Store.Load().Programs).Name);
+    }
 }

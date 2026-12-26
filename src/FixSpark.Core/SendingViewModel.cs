@@ -52,8 +52,13 @@ public sealed partial class SendingItem(Report report) : ObservableObject
 
     internal void Finish(ReportResult result)
     {
-        Result = result;
         IsRequested = false;
+        if (IsDone)
+        {
+            return;
+        }
+
+        Result = result;
         Load(result.Error);
         NeedsAgreement = result.NeedsConsent || result.NeedsResendConsent;
         IsDone = result.Number is not null;
@@ -126,7 +131,7 @@ public sealed partial class SendingViewModel(ReportQueue queue, ReportSender sen
         Refresh();
 
         // Koniec nie wraca do wątku okna, bo ten może już czekać na zamknięcie programu.
-        await sender.KeepSendingAsync(results => _onUi(() => Finish(results)), cancellationToken).ConfigureAwait(false);
+        await sender.KeepSendingAsync(result => _onUi(() => FinishInBackground(result)), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Wysyła zgłoszenie, które jest już w kolejce. Wynik pokazuje pozycja na liście.</summary>
@@ -285,11 +290,12 @@ public sealed partial class SendingViewModel(ReportQueue queue, ReportSender sen
             "Nie wysyłaj") == 0;
     }
 
-    private void Finish(IReadOnlyList<ReportResult> results)
+    /// <summary>Gdy osoba zleciła już następną próbę, liczy się tylko jej wynik.</summary>
+    private void FinishInBackground(ReportResult result)
     {
-        foreach (var result in results)
+        if (Items.FirstOrDefault(item => item.Id == result.Id) is { IsRequested: false } item)
         {
-            Items.FirstOrDefault(item => item.Id == result.Id)?.Finish(result);
+            item.Finish(result);
         }
 
         Refresh();

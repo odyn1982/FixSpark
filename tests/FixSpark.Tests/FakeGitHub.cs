@@ -195,6 +195,9 @@ internal sealed class ManualTime : TimeProvider
 
     public List<TimeSpan> Waits { get; } = [];
 
+    /// <summary>Czekanie tej długości nigdy się nie kończy; każde inne kończy się od razu.</summary>
+    public HashSet<TimeSpan> Endless { get; } = [];
+
     public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
 
     public override DateTimeOffset GetUtcNow() => Now;
@@ -202,6 +205,11 @@ internal sealed class ManualTime : TimeProvider
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         Waits.Add(dueTime);
+        if (Endless.Contains(dueTime))
+        {
+            return new Done();
+        }
+
         Now += dueTime;
         ThreadPool.QueueUserWorkItem(_ => callback(state));
         return new Done();

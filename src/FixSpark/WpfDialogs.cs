@@ -58,7 +58,7 @@ public sealed class WpfDialogs(Func<SettingsViewModel> settings) : IDialogs
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
         {
-            Ask("Nie udało się otworzyć strony", $"Skopiuj adres i otwórz go w przeglądarce:\n{url}", "Zamknij");
+            Owned(new MessageWindow("Nie udało się otworzyć strony", "Skopiuj adres (Ctrl+C) i otwórz go w przeglądarce:", ["Zamknij"], url)).ShowDialog();
         }
     }
 

@@ -61,10 +61,13 @@ public sealed partial class TokenEditor : ObservableObject
 /// <summary>Jeden program w trakcie zmian w ustawieniach.</summary>
 public sealed partial class ProgramEditor : ObservableObject
 {
+    private readonly bool _isNew;
     private int _version;
 
+    /// <param name="settings">Null, gdy programu nie ma jeszcze w ustawieniach.</param>
     internal ProgramEditor(ProgramProfile program, AppSettings? settings)
     {
+        _isNew = settings is null;
         Id = program.Id;
         IssuesToken = new TokenEditor(program.IssuesToken, settings?.HasUnreadableToken(Id, files: false) == true);
         FilesToken = new TokenEditor(program.FilesToken, settings?.HasUnreadableToken(Id, files: true) == true);
@@ -160,10 +163,10 @@ public sealed partial class ProgramEditor : ObservableObject
         Text(LogFile),
         Text(AiRules));
 
-    /// <summary>Dodany i niczym nie wypełniony; przy zapisie jest pomijany.</summary>
+    /// <summary>Dodany teraz i niczym nie wypełniony; przy zapisie jest pomijany.</summary>
     internal bool IsBlank =>
-        string.IsNullOrWhiteSpace(Name) && string.IsNullOrWhiteSpace(IssuesRepository) && !IssuesToken.HasToken
-        && string.IsNullOrWhiteSpace(Areas) && string.IsNullOrWhiteSpace(Services);
+        _isNew && !IssuesToken.HasToken && !FilesToken.HasToken
+        && new[] { Name, IssuesRepository, Areas, Services, FilesRepository, ProgramFile, LogFile, AiRules }.All(string.IsNullOrWhiteSpace);
 
     /// <summary>Pierwszy błąd do poprawienia albo null.</summary>
     internal string? FindMistake()

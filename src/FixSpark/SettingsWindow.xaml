@@ -19,7 +19,7 @@
     <DataTemplate x:Key="TokenTemplate" DataType="{x:Type core:TokenEditor}">
       <StackPanel>
         <DockPanel>
-          <Button DockPanel.Dock="Right" Margin="8,0,0,0" Content="Usuń token" Command="{Binding ClearCommand}" />
+          <Button DockPanel.Dock="Right" Margin="8,0,0,0" Content="Usuń token" Click="OnTokenRemoved" Command="{Binding ClearCommand}" />
           <PasswordBox AutomationProperties.Name="Token GitHub" PasswordChanged="OnTokenChanged" DataContextChanged="OnTokenOwnerChanged" />
         </DockPanel>
         <TextBlock Margin="0,4,0,0" Style="{StaticResource Hint}" Text="{Binding Status}" />

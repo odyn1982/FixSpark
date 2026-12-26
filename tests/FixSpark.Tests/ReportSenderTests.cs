@@ -721,22 +721,22 @@ public sealed class ReportSenderTests : IDisposable
         var offline = true;
         _gitHub.Before = _ => offline ? throw new HttpRequestException("x") : null;
         using var stop = new CancellationTokenSource();
-        var rounds = new List<IReadOnlyList<ReportResult>>();
+        var results = new List<ReportResult>();
 
         await _sender.KeepSendingAsync(
-            results =>
+            result =>
             {
-                rounds.Add(results);
+                results.Add(result);
                 offline = false;
-                if (rounds.Count == 2)
+                if (results.Count == 2)
                 {
                     stop.Cancel();
                 }
             },
             stop.Token);
 
-        Assert.NotNull(rounds[0].Single().Error);
-        Assert.Equal(1, rounds[1].Single().Number);
+        Assert.NotNull(results[0].Error);
+        Assert.Equal(1, results[1].Number);
         Assert.Equal([TimeSpan.FromMinutes(5)], _time.Waits);
     }
 

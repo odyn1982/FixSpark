@@ -15,6 +15,7 @@ public partial class ReportWindow : Window
     private bool _isClosing;
     private bool _canClose;
     private IInputElement? _focused;
+    private bool _hadContent;
 
     public ReportWindow(ReportViewModel report)
     {
@@ -44,8 +45,15 @@ public partial class ReportWindow : Window
         }
 
         _isClosing = true;
-        _canClose = await _report.CloseAsync();
-        _isClosing = false;
+        try
+        {
+            _canClose = await _report.CloseAsync();
+        }
+        finally
+        {
+            _isClosing = false;
+        }
+
         if (_canClose)
         {
             // Nie z wnętrza tego samego zamykania, bo WPF na to nie pozwala.
@@ -68,18 +76,25 @@ public partial class ReportWindow : Window
     }
 
     /// <summary>Windows się zamyka i nie będzie czekać; szkic jest na dysku najdalej sekundę po ostatnim znaku.</summary>
-    private void OnSessionEnding(object sender, SessionEndingCancelEventArgs e) => _canClose = true;
+    private void OnSessionEnding(object sender, SessionEndingCancelEventArgs e)
+    {
+        // Zamykanie może jeszcze odwołać coś innego. Prawdziwe zamknie okno, zanim przyjdzie kolej na to polecenie.
+        _canClose = true;
+        Dispatcher.BeginInvoke(() => _canClose = false, DispatcherPriority.ContextIdle);
+    }
 
     private void OnReportChanged(object? sender, PropertyChangedEventArgs e)
     {
         // Pola wyłączone na czas zapisu tracą kursor; bez tego klawiatura zostałaby nigdzie.
         if (e.PropertyName == nameof(ReportViewModel.IsBusy) && _report.IsBusy)
         {
-            _focused = Keyboard.FocusedElement;
+            (_focused, _hadContent) = (Keyboard.FocusedElement, _report.HasContent);
         }
         else if (e.PropertyName == nameof(ReportViewModel.IsReady) && _report.IsReady)
         {
-            var target = _report.HasContent && _focused is UIElement { IsVisible: true } element ? element : TitleBox;
+            // Po wysłaniu okno jest puste i czeka na następny tytuł.
+            var isEmptied = _hadContent && !_report.HasContent;
+            var target = !isEmptied && _focused is UIElement { IsVisible: true } element ? element : TitleBox;
             Dispatcher.BeginInvoke(() => target.Focus(), DispatcherPriority.Input);
         }
     }
