@@ -41,7 +41,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
 
     private static readonly HashSet<string> DraftProperties =
     [
-        nameof(Program), nameof(Kind), nameof(Area), nameof(Service), nameof(AiModel), nameof(Title), nameof(Description),
+        nameof(Program), nameof(Kind), nameof(Area), nameof(Service), nameof(Title), nameof(Description),
         nameof(Links), nameof(AttachLog), nameof(Context),
     ];
 
@@ -155,12 +155,6 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial string? Service { get; set; } = None;
 
-    [ObservableProperty]
-    public partial IReadOnlyList<string> AiModels { get; private set; } = [];
-
-    [ObservableProperty]
-    public partial string? AiModel { get; set; } = None;
-
     public bool HasAreas => Areas.Count > 1;
 
     public bool HasServices => Services.Count > 1;
@@ -246,7 +240,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     /// <summary>Dane z innego programu mogą wejść bez pytania. Wybór na listach nie jest wart szkicu, ale pytania tak.</summary>
     private bool IsUntouched =>
         !HasContent && _files.Adding.IsCompleted && Kind == _emptyKind
-        && Chosen(Area) is null && Chosen(Service) is null && Chosen(AiModel) is null;
+        && Chosen(Area) is null && Chosen(Service) is null;
 
     internal Task DraftSaving { get; private set; } = Task.CompletedTask;
 
@@ -776,19 +770,17 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
 
     private void OnSettingsChanged()
     {
-        if (!ReferenceEquals(Programs, _settings.Current.Programs) || !ReferenceEquals(_shownModels, _settings.Current.AiModels))
+        if (!ReferenceEquals(Programs, _settings.Current.Programs))
         {
             ShowSettings(Program?.Id);
         }
     }
 
-    private IReadOnlyList<AiModel>? _shownModels;
-
-    /// <summary>Pokazuje programy i modele z ustawień; wybór i wpisana treść zostają.</summary>
+    /// <summary>Pokazuje programy z ustawień; wybór i wpisana treść zostają.</summary>
     private void ShowSettings(string? programId)
     {
         var config = _settings.Current;
-        var (previous, model) = (Program, Chosen(AiModel));
+        var previous = Program;
         var wanted = previous is null ? _lost : (previous.Id, previous.Name);
         _refreshing = true;
         try
@@ -803,9 +795,6 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
             _refreshing = false;
         }
 
-        _shownModels = config.AiModels;
-        AiModels = Choices(config.AiModels.Select(item => item.Name), null);
-        AiModel = model is not null && AiModels.Contains(model) ? model : None;
         ApplyProgram(previous);
         if (wanted is { } lost && Program is null)
         {
@@ -974,7 +963,6 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
 
         Kind = report.Kind;
         SetChoices(Chosen(report.Area is "" ? null : report.Area), report.Service);
-        AiModel = report.AiModel is { } model && AiModels.Contains(model) ? model : None;
         Title = report.Title;
         Description = report.Description;
         Links = string.Join('\n', report.Links);
@@ -1015,7 +1003,6 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
         Notices.Remove(DraftNotice);
         Title = Description = Links = "";
         Context = null;
-        AiModel = None;
         SetChoices(null, null);
         _files.Clear();
         ApplyLog();
@@ -1131,7 +1118,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
         Kind,
         Chosen(Area) ?? "",
         Chosen(Service),
-        Chosen(AiModel),
+        null, // Model ustawia programista na liście zgłoszeń.
         Title.Trim(),
         Description,
         Links.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries),

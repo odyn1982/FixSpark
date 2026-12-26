@@ -72,7 +72,13 @@ Główne okno pokazuje zgłoszenia ze wszystkich programów, także te dodane wp
 
 ## Prompt AI
 
-Zaznacz zgłoszenie i naciśnij „Generuj prompt AI…”. Wybierz model, stopień myślenia i skille, a potem „Kopiuj”. Gotowy tekst wklej w Claude, GPT albo innym modelu. FixSpark sam nie uruchamia modelu i niczego przy tym nie zmienia na GitHubie. Listę modeli i treść promptów zmienisz w Ustawieniach.
+Zaznacz zgłoszenie i naciśnij „Generuj prompt AI…”. Wybierz model, stopień myślenia i skille, a potem „Otwórz chat”. FixSpark skopiuje prompt i otworzy stronę wybranego modelu, a Ty wklejasz go tam (Ctrl+V). „Kopiuj” tylko kopiuje.
+
+- Link do chatu wpisujesz przy modelu w Ustawieniach.
+- „Zapisz ten model przy zgłoszeniu” ustawia wybrany model na GitHubie. Można to odznaczyć.
+- FixSpark sam nie uruchamia modelu.
+
+Listę modeli i treść promptów zmienisz w Ustawieniach.
 
 ## Gdzie są dane
 

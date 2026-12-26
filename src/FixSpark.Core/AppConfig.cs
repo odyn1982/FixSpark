@@ -8,6 +8,7 @@ namespace FixSpark.Core;
 /// <param name="AiChoices">Ostatnie wybory w tym oknie, osobno dla modelu i rodzaju zgłoszenia.</param>
 /// <param name="AddComputer">Czy zgłoszenie ma nazwę komputera. W publicznym repozytorium nie ma jej nigdy.</param>
 /// <param name="DetailsShare">Jaką część wysokości listy i szczegółów razem zajmują w głównym oknie szczegóły.</param>
+/// <param name="SaveAiModel">Czy model wybrany w oknie „Prompt AI” zapisuje się przy zgłoszeniu.</param>
 public sealed record AppConfig(
     string Person,
     IReadOnlyList<ProgramProfile> Programs,
@@ -19,7 +20,8 @@ public sealed record AppConfig(
     string? LastAiModel = null,
     IReadOnlyList<AiChoice>? AiChoices = null,
     bool AddComputer = true,
-    double DetailsShare = AppConfig.DefaultDetailsShare)
+    double DetailsShare = AppConfig.DefaultDetailsShare,
+    bool SaveAiModel = true)
 {
     public const double DefaultDetailsShare = 0.4;
 

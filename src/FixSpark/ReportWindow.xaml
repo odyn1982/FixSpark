@@ -165,10 +165,6 @@
               <Label Content="_Serwis" Target="{Binding ElementName=ServiceBox}" />
               <ComboBox x:Name="ServiceBox" ItemsSource="{Binding Services}" SelectedItem="{Binding Service}" />
             </StackPanel>
-            <StackPanel Margin="10,0">
-              <Label Content="_Model AI" Target="{Binding ElementName=ModelBox}" />
-              <ComboBox x:Name="ModelBox" ItemsSource="{Binding AiModels}" SelectedItem="{Binding AiModel}" />
-            </StackPanel>
           </UniformGrid>
           <Label Content="_Tytuł" Target="{Binding ElementName=TitleBox}" />
           <TextBox x:Name="TitleBox" Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" />

@@ -86,7 +86,8 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
             file.LastAiModel,
             Part<List<AiChoice>>(file.AiChoices)?.Where(choice => choice is not null).ToList(),
             file.AddComputer ?? true,
-            Math.Clamp(file.DetailsShare ?? AppConfig.DefaultDetailsShare, 0.1, 0.9));
+            Math.Clamp(file.DetailsShare ?? AppConfig.DefaultDetailsShare, 0.1, 0.9),
+            file.SaveAiModel ?? true);
     }
 
     /// <summary>Zapisuje ustawienia. Gdy zapis się nie uda, zostaje poprzedni plik.</summary>
@@ -111,6 +112,7 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
             Filter = config.Filter is null ? null : JsonSerializer.SerializeToElement(config.Filter, PartJson),
             LastAiModel = config.LastAiModel,
             DetailsShare = config.DetailsShare,
+            SaveAiModel = config.SaveAiModel,
             AiChoices = config.AiChoices is null ? null : JsonSerializer.SerializeToElement(config.AiChoices, PartJson),
         };
         var text = JsonSerializer.Serialize(file, Json);
@@ -212,6 +214,7 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
         public string? LastProgramId { get; set; }
         public JsonElement? Filter { get; set; }
         public string? LastAiModel { get; set; }
+        public bool? SaveAiModel { get; set; }
         public JsonElement? AiChoices { get; set; }
         public double? DetailsShare { get; set; }
     }

@@ -389,6 +389,14 @@ public sealed partial class XamlTests
         Assert.DoesNotContain(Load(name).Descendants(), e => (string?)e.Attribute("Text") == "{Binding PublicWarning}");
     }
 
+    /// <summary>Osoba zgłaszająca nie wie, jaki model wybrać; ustawia go programista na liście zgłoszeń.</summary>
+    [Fact]
+    public void New_report_does_not_ask_for_the_model()
+    {
+        Assert.DoesNotContain("Model AI", File.ReadAllText(Folder("ReportWindow.xaml")));
+        Assert.DoesNotContain("AiModel", File.ReadAllText(Folder("ReportWindow.xaml")));
+    }
+
     /// <summary>Ta sama rzecz ma wszędzie jedną nazwę: „prompt AI”.</summary>
     [Fact]
     public void Ai_prompt_has_one_name()

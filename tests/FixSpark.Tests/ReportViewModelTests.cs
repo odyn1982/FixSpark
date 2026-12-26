@@ -324,7 +324,6 @@ public sealed class ReportViewModelTests
         await desk.Settings.UpdateAsync(config => config with { Programs = [Desk.Program(log: log), Desk.Program("p2", "Drugi")] });
         var report = await desk.TypedAsync();
         report.Area = "API";
-        report.AiModel = "Claude";
         report.Description = "@ktos: " + new string('x', 30_000);
         report.Links = "https://example.com/a\nhttps://example.com/b";
         report.Prefill(new(null, null, null, null, null, null, null));
@@ -609,26 +608,22 @@ public sealed class ReportViewModelTests
         Assert.Equal(3, desk.Dialogs.Questions.Count);
     }
 
+    /// <summary>Model wybiera programista, a nie osoba zgłaszająca. Szkic z wersji 1.0 może go jednak mieć.</summary>
     [Fact]
-    public async Task Ai_model_is_optional_and_comes_from_settings()
+    public async Task Model_from_an_old_draft_is_ignored()
     {
         using var desk = new Desk(Desk.Program());
         await desk.Ui;
-        var report = await desk.TypedAsync();
-        Assert.Equal([ReportViewModel.None, "Claude", "GPT"], report.AiModels);
-        Assert.Equal(ReportViewModel.None, report.AiModel);
-        await desk.Settings.UpdateAsync(config => config with { AiModels = [config.AiModels[0] with { Name = "Inny" }] });
-        Assert.Equal([ReportViewModel.None, "Inny"], report.AiModels);
+        desk.Queue.SaveDraft(Sample.Report(), []); // Ma model „Claude”.
+        var next = desk.NewReport();
+        await next.StartAsync();
+        Assert.Equal("Zła kwota", next.Title);
+        await next.PreviewCommand.ExecuteAsync(null);
+        Assert.DoesNotContain("model:", desk.Dialogs.Preview!.Labels);
+        await next.SendCommand.ExecuteAsync(null);
+        await next.LastSend;
 
-        await report.SendCommand.ExecuteAsync(null);
-        await report.LastSend;
         Assert.DoesNotContain("model:", desk.GitHub.Sent("POST", "/issues").Single().Body);
-
-        report.AiModel = "Inny";
-        (report.Title, report.Description) = ("a", "b");
-        await report.SendCommand.ExecuteAsync(null);
-        await report.LastSend;
-        Assert.Contains("model: Inny", desk.GitHub.Sent("POST", "/issues").Last().Body);
     }
 
     [Fact]

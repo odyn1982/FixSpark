@@ -104,6 +104,62 @@ public sealed class OpenChatTests
         Assert.Equal(["", "https://example.com/chat"], desk.Store.Load().AiModels.Select(model => model.ChatLink));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Another_model_is_saved_with_the_issue_when_the_prompt_is_taken(bool chat)
+    {
+        using var desk = new Desk(Desk.Program());
+        var prompt = await PromptAsync(desk, "model: Claude");
+        Assert.True(prompt.SaveModel);
+        prompt.Model = "GPT";
+
+        await (chat ? prompt.OpenChatCommand : prompt.CopyCommand).ExecuteAsync(null);
+
+        Assert.Equal(["model: GPT"], FakeGitHub.LabelsOf(desk.GitHub.Issues[0]));
+        Assert.Contains("#1", prompt.Message);
+        Assert.Contains("GPT", prompt.Message);
+        Assert.False(prompt.IsError);
+
+        // Ten sam model drugi raz nie wysyła niczego.
+        var writes = desk.GitHub.Writes.Count();
+        await prompt.CopyCommand.ExecuteAsync(null);
+        Assert.Equal(writes, desk.GitHub.Writes.Count());
+    }
+
+    [Fact]
+    public async Task Model_is_not_saved_when_unticked_and_the_choice_is_remembered()
+    {
+        using var desk = new Desk(Desk.Program());
+        var prompt = await PromptAsync(desk, "model: Claude");
+        (prompt.Model, prompt.SaveModel) = ("GPT", false);
+
+        await prompt.CopyCommand.ExecuteAsync(null);
+
+        Assert.Empty(desk.GitHub.Writes);
+        Assert.False(desk.Store.Load().SaveAiModel);
+        Assert.False((await PromptAsync(desk, "model: Claude")).SaveModel);
+        Assert.True(AppConfig.Default.SaveAiModel);
+    }
+
+    [Fact]
+    public async Task Failed_saving_of_the_model_blocks_nothing_and_is_named()
+    {
+        using var desk = new Desk(Desk.Program());
+        var prompt = await PromptAsync(desk, "model: Claude");
+        prompt.Model = "GPT";
+        desk.GitHub.Before = request => request.Method == "GET" ? null : FakeGitHub.Reply(403, "Resource not accessible");
+
+        await prompt.OpenChatCommand.ExecuteAsync(null);
+
+        Assert.Single(desk.Dialogs.Opened);
+        Assert.Equal(prompt.Preview, desk.Clipboard.Text);
+        Assert.True(prompt.IsError);
+        Assert.StartsWith("Skopiowane.", prompt.Message);
+        Assert.Contains("Nie udało się zapisać modelu", prompt.Message);
+        Assert.Contains("#1", prompt.Message);
+    }
+
     private static async Task<AiPromptViewModel> PromptAsync(Desk desk, string label)
     {
         await desk.Ui;

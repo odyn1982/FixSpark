@@ -83,7 +83,6 @@ public sealed class ReceivedDataTests
     [InlineData("rodzaj")]
     [InlineData("obszar")]
     [InlineData("serwis")]
-    [InlineData("model")]
     public async Task Choices_on_the_lists_are_not_replaced_without_asking(string choice)
     {
         using var desk = await OpenAsync(Desk.Program() with { Areas = ["Wyliczenie", "Inny"], Services = ["Sklep"] });
@@ -97,11 +96,8 @@ public sealed class ReceivedDataTests
             case "obszar":
                 report.Area = "Inny";
                 break;
-            case "serwis":
-                report.Service = "Sklep";
-                break;
             default:
-                report.AiModel = report.AiModels[1];
+                report.Service = "Sklep";
                 break;
         }
 

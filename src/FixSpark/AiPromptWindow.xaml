@@ -37,7 +37,7 @@
             <Button Margin="0,3,8,3" Content="_Kopiuj" Command="{Binding CopyCommand}" />
             <Button Margin="0,3" Content="_Zamknij" IsCancel="True" />
           </WrapPanel>
-          <TextBlock VerticalAlignment="Center" Style="{StaticResource Hint}" Text="Model i stopień myślenia ustaw też w Claude albo GPT. Kopiowanie niczego nie zmienia na GitHubie." />
+          <TextBlock VerticalAlignment="Center" Style="{StaticResource Hint}" Text="Model i stopień myślenia ustaw też w Claude albo GPT." />
         </DockPanel>
       </StackPanel>
     </Border>
@@ -68,6 +68,7 @@
               <ComboBox x:Name="ThinkingBox" IsEditable="True" ItemsSource="{Binding ThinkingLevels}" Text="{Binding Thinking, UpdateSourceTrigger=PropertyChanged}" />
             </StackPanel>
           </Grid>
+          <CheckBox Margin="0,10,0,0" Content="Zap_isz ten model przy zgłoszeniu" ToolTip="„Otwórz chat” i „Kopiuj” ustawią ten model na GitHubie, gdy jest tam inny" IsChecked="{Binding SaveModel}" />
           <TextBlock Style="{StaticResource FieldName}" Text="Skille" />
           <ItemsControl ItemsSource="{Binding Skills}" Focusable="False" AutomationProperties.Name="Skille">
             <ItemsControl.ItemsPanel>

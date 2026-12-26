@@ -18,7 +18,7 @@ public sealed partial class SkillChoice(string name, bool isChecked, Action chan
     partial void OnIsCheckedChanged(bool value) => changed();
 }
 
-/// <summary>Okno „Prompt AI”. Kopiuje tekst do schowka i niczego nie zmienia na GitHubie.</summary>
+/// <summary>Okno „Prompt AI”. Kopiuje tekst do schowka; na GitHubie zmienia najwyżej model przy zgłoszeniu.</summary>
 public sealed partial class AiPromptViewModel : ObservableObject
 {
     private const string BrainstormSkill = "brainstorming";
@@ -32,15 +32,21 @@ public sealed partial class AiPromptViewModel : ObservableObject
     private readonly string? _note;
     private readonly TimeProvider _time;
     private readonly AiPromptIssues _prepared;
+    private readonly Func<string, Task<string?>>? _saveModel;
+    private Task _savingModel = Task.CompletedTask;
     private CancellationTokenSource? _typing;
     private bool _isFilling = true;
     private string? _copied;
 
     /// <param name="issues">Z <see cref="AiPrompt.Prepare"/>; przy wielu zgłoszeniach warto je przygotować w tle.</param>
     /// <param name="note">Czego nie udało się dołączyć; null, gdy jest wszystko.</param>
+    /// <param name="saveModel">Zapisuje model przy tych zgłoszeniach; daje komunikat, a null, gdy nie było czego zmieniać. Nieudany zapis = <see cref="IssueChangeException"/>.</param>
     public AiPromptViewModel(
-        AppSettings settings, AiPromptIssues issues, IClipboardText clipboard, IDialogs dialogs, string? note = null, TimeProvider? time = null)
+        AppSettings settings, AiPromptIssues issues, IClipboardText clipboard, IDialogs dialogs, string? note = null, TimeProvider? time = null,
+        Func<string, Task<string?>>? saveModel = null)
     {
+        _saveModel = saveModel;
+        SaveModel = settings.Current.SaveAiModel;
         (_settings, _prepared, _clipboard, _dialogs, _note) = (settings, issues, clipboard, dialogs, note);
         _time = time ?? TimeProvider.System;
         IsIdea = AiPrompt.IsIdea(Issues.Select(issue => issue.Issue));
@@ -73,6 +79,10 @@ public sealed partial class AiPromptViewModel : ObservableObject
     public string ChatTip => Model == ReportViewModel.None ? "Wybierz model, żeby otworzyć jego chat."
         : ModelSettings?.ChatAddress is { } address ? $"Kopiuje prompt i otwiera {new Uri(address).Host}"
         : $"Model „{Model}” nie ma linku do chatu. Wpisz go w Ustawieniach, w zakładce „Modele AI”.";
+
+    /// <summary>„Otwórz chat” i „Kopiuj” zapisują model przy zgłoszeniu, gdy jest tam inny.</summary>
+    [ObservableProperty]
+    public partial bool SaveModel { get; set; }
 
     /// <summary>Podpowiedzi; można też wpisać własny.</summary>
     public IReadOnlyList<string> ThinkingLevels { get; } = AppConfig.ThinkingLevels;
@@ -315,12 +325,35 @@ public sealed partial class AiPromptViewModel : ObservableObject
             await _settings.UpdateAsync(config => config with
             {
                 LastAiModel = last,
+                SaveAiModel = SaveModel,
                 AiChoices = [.. (config.AiChoices ?? []).Where(other => !IsSameChoice(other)), choice],
             });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Message += $" Nie udało się zapamiętać wyboru: {ex.Message}";
+        }
+
+        if (SaveModel && Model != ReportViewModel.None && _saveModel is not null)
+        {
+            // Drugie naciśnięcie w czasie zapisu czeka, bo inaczej oba zapisywałyby to samo.
+            await (_savingModel = SaveAsync(_savingModel, Model));
+        }
+    }
+
+    private async Task SaveAsync(Task previous, string model)
+    {
+        await previous;
+        var said = Message;
+        try
+        {
+            Message = $"{said} Zapisuję model przy zgłoszeniu…";
+            var result = await _saveModel!(model);
+            Message = result is null ? said : $"{said} {result}";
+        }
+        catch (IssueChangeException ex)
+        {
+            (IsError, Message) = (true, $"{said} Nie udało się zapisać modelu. {ex.Message}");
         }
     }
 }

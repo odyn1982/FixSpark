@@ -1215,7 +1215,8 @@ public sealed partial class IssueListViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanChange))]
     private async Task PromptAsync()
     {
-        var issues = SelectedRows.Select(row => row.Issue).ToList();
+        var rows = SelectedRows;
+        var issues = rows.Select(row => row.Issue).ToList();
         if (issues.Exists(issue => issue.ProgramId != issues[0].ProgramId || !IssueItem.IsSame(issue.Repository, issues[0].Repository)))
         {
             Say("Prompt AI może dotyczyć tylko jednego programu naraz. Zaznacz zgłoszenia jednego programu.", isError: true);
@@ -1232,7 +1233,7 @@ public sealed partial class IssueListViewModel : ObservableObject
         (_preparing, IsPreparing) = (stop, true);
         try
         {
-            prompt = await PreparePromptAsync(program, issues, stop.Token);
+            prompt = await PreparePromptAsync(program, rows, issues, stop.Token);
         }
         catch (OperationCanceledException)
         {
@@ -1254,7 +1255,7 @@ public sealed partial class IssueListViewModel : ObservableObject
         _dialogs.ShowAiPrompt(prompt);
     }
 
-    private async Task<AiPromptViewModel> PreparePromptAsync(ProgramProfile program, List<IssueItem> issues, CancellationToken cancellationToken)
+    private async Task<AiPromptViewModel> PreparePromptAsync(ProgramProfile program, IReadOnlyList<IssueRow> rows, List<IssueItem> issues, CancellationToken cancellationToken)
     {
         var ready = new List<(IssueItem, IReadOnlyList<string>)>();
         var (count, next) = (issues.Count(issue => issue.Comments > 0), 0);
@@ -1299,7 +1300,43 @@ public sealed partial class IssueListViewModel : ObservableObject
         cancellationToken.ThrowIfCancellationRequested();
         var note = missing.Count == 0 ? null
             : $"W prompcie nie ma odpowiedzi do {string.Join(", ", missing.Select(number => $"#{number}"))}, bo nie udało się ich pobrać. {reason}";
-        return new AiPromptViewModel(_settings, prepared, _clipboardText, _dialogs, note, _time);
+        return new AiPromptViewModel(_settings, prepared, _clipboardText, _dialogs, note, _time, model => SaveModelAsync(rows, model));
+    }
+
+    /// <summary>Model wybrany w oknie „Prompt AI”.</summary>
+    /// <exception cref="IssueChangeException">Choć jedno się nie udało; pozostałe są zapisane.</exception>
+    private async Task<string?> SaveModelAsync(IReadOnlyList<IssueRow> rows, string model)
+    {
+        var (done, failures, isGone) = (new List<IssueRow>(), new List<string>(), false);
+        foreach (var row in rows.Where(row => !IssueItem.IsSame(row.Issue.AiModel ?? "", model)).ToList())
+        {
+            var issue = row.Issue;
+            try
+            {
+                SetChanged(row, await Task.Run(() => _issues.SetLabelAsync(issue, ReportText.ModelPrefix, model, CancellationToken.None)));
+                done.Add(row);
+            }
+            catch (IssueChangeException ex)
+            {
+                isGone |= ex.IsGone;
+                failures.Add($"{row.Number}: {ex.Message}");
+                if (ex.Current is { } current)
+                {
+                    SetChanged(row, current);
+                }
+            }
+        }
+
+        ShowData();
+        SaveChanged(rows);
+        if (isGone)
+        {
+            _ = RefreshAsync(whole: true);
+        }
+
+        return failures.Count > 0 ? throw new IssueChangeException(string.Join('\n', failures), null)
+            : done.Count == 0 ? null
+            : $"Model „{model}” jest zapisany przy {string.Join(", ", done.Take(MaxNumbers).Select(row => row.Number))}.";
     }
 
     // ---- Zmiany na GitHubie ----
