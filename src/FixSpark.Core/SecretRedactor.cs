@@ -14,13 +14,14 @@ public static partial class SecretRedactor
 
     private const string PasswordNames = "password|passwd|pwd";
 
-    // Także z dopiskiem: „tokenValue”, „passwordHash”.
+    // Także z dopiskiem: „tokenValue”, „passwordHash”. Początek nazwy („client_secret”) nie ma znaczenia, więc wzorce zaczynają się
+    // od szukanego słowa; to kilka razy szybsze niż sprawdzanie każdego słowa tekstu.
     private const string Names =
-        @"(?:[\w-]*(?:token|secret|" + PasswordNames + "|passphrase|credentials?|hasło|haslo|authorization|(?:api|app|access|account|secret|private)[ _-]?key)" +
-        "(?:[_-]?(?:value|hash|key|text|string|salt))?|klucz[ _-]?(?:do )?api)";
+        "(?:(?:token|secret|" + PasswordNames + "|passphrase|credentials?|hasło|haslo|authorization|(?:api|app|access|account|secret|private)[ _-]?key)" +
+        "(?:[_-]?(?:value|hash|key|text|string|salt))?|(?<![^\\W_])klucz[ _-]?(?:do )?api)";
 
     // Te słowa bywają zwykłe („klucz do szafy”, „pass: 12”), więc liczą się tylko z „=” albo w cudzysłowie, jak w JSON.
-    private const string UsualNames = @"(?:(?:[\w-]*[_-])?(?:klucz|pass|sig)|[\w-]*signature)";
+    private const string UsualNames = @"(?:(?<![^\W_])(?:klucz|pass|sig)|signature)";
 
     // Cudzysłów po nazwie pola w JSON, także zakodowany w adresie.
     private const string JsonQuote = @"(?<json>\\*[""']|%(?:25)*22)";
@@ -35,8 +36,7 @@ public static partial class SecretRedactor
         text = AuthorizationLine().Replace(text, "${name}" + Hidden);
         text = CookieLine().Replace(text, "${name}" + Hidden);
         text = ConnectionStringPassword().Replace(text, match => HideConnectionPassword(text, match));
-        text = NamedValue().Replace(text, "${name}${quote}" + Hidden + "${quote}");
-        text = NextLineValue().Replace(text, "${name}${quote}" + Hidden + "${quote}");
+        text = NamedValue().Replace(text, "${name}${line}${quote}" + Hidden + "${quote}");
         text = OptionValue().Replace(text, "${name}${quote}" + Hidden + "${quote}");
         text = KeyOrPin().Replace(text, "${name}" + Hidden);
         text = Element().Replace(text, "${name}" + Hidden);
@@ -95,12 +95,14 @@ public static partial class SecretRedactor
 
     // nazwa=wartość, nazwa: wartość, "nazwa":"wartość" i "nazwa":[…], także wewnątrz tekstu z odwrotnymi ukośnikami.
     // Słowo schematu przed wartością („token: Bearer …”) znika razem z nią.
+    // Wartość w następnym wierszu musi być tam sama: kilka słów albo dwukropek na końcu to dalszy ciąg tekstu.
     // Bez cudzysłowu wartość w JSON kończy się przecinkiem lub nawiasem, a poza nim odstępem, „&” albo „;”.
     [GeneratedRegex(
-        @"(?<![\w-])(?<name>(?:" + Names + JsonQuote + "?" + Separator +
+        "(?<name>(?:" + Names + JsonQuote + "?" + Separator +
         "|" + UsualNames + @"[ \t]*(?:=>?|%(?:25)*3D)" +
-        "|(?:" + UsualNames + "|(?:set-)?cookies?|bearer)" + JsonQuote + Separator + @")(?(json)\s*|[ \t]*))" +
-        @"(?:(?<quote>\\+"")[^""\\]*(?:\\+"")?" +
+        "|(?:" + UsualNames + @"|(?<![\w-])(?:set-)?cookies?|(?<!\w)bearer)" + JsonQuote + Separator + @")(?(json)\s*|[ \t]*))" +
+        @"(?:(?<line>\r?\n[ \t]*)(?<quote>[""']?)(?>[^\s""']{4,})\k<quote>(?<!:)(?=[ \t]*(?:[\r\n]|\z))" +
+        @"|(?<quote>\\+"")[^""\\]*(?:\\+"")?" +
         @"|(?<quote>"")(?>(?:\\.|""""|[^""\\\r\n])*)""?" +
         @"|(?<quote>')(?>(?:''|[^'\r\n])*)'?" +
         @"|\[(?>(?:\\+""[^""\\]*(?:\\+""|\z)|""(?:\\.|[^""\\])*(?:""|\z)|[^\]""])*)\]?" +
@@ -109,15 +111,9 @@ public static partial class SecretRedactor
         Options)]
     private static partial Regex NamedValue();
 
-    // Sama wartość w następnym wierszu. Wiersz z kilkoma słowami albo z dwukropkiem na końcu to dalszy ciąg tekstu.
-    [GeneratedRegex(
-        @"(?<![\w-])(?<name>" + Names + Separator + @"[ \t]*\r?\n[ \t]*)(?<quote>[""']?)(?>[^\s""']{4,})\k<quote>(?<!:)(?=[ \t]*(?:[\r\n]|\z))",
-        Options)]
-    private static partial Regex NextLineValue();
-
     // Opcja w wierszu poleceń: „--password wartość”, „-Token "wartość"”.
     [GeneratedRegex(
-        @"(?<![\w-])(?<name>(?=--?\w)(?:" + Names + @"|[\w-]*-pass)[ \t]+)(?:(?<quote>"")[^""\r\n]*""?|(?<quote>')[^'\r\n]*'?|(?![-""'=:])\S+)",
+        @"(?<![\w-])(?<name>-[\w-]*(?:" + Names + @"|-pass)[ \t]+)(?:(?<quote>"")[^""\r\n]*""?|(?<quote>')[^'\r\n]*'?|(?![-""'=:])\S+)",
         Options)]
     private static partial Regex OptionValue();
 
@@ -129,7 +125,7 @@ public static partial class SecretRedactor
 
     // <Password>wartość</Password>
     [GeneratedRegex(
-        @"(?<name><(?:[\w.-]+:)?" + Names + @"(?:\s[^<>]*)?>)(?:<!\[CDATA\[(?>(?:(?!\]\]>)[\s\S])*)(?:\]\]>)?|[^<]+)",
+        @"(?<name><[\w.:-]*" + Names + @"(?:\s[^<>]*)?>)(?:<!\[CDATA\[(?>(?:(?!\]\]>)[\s\S])*)(?:\]\]>)?|[^<]+)",
         Options)]
     private static partial Regex Element();
 
