@@ -8,8 +8,8 @@ internal static class DiskError
     public static string Text(Exception ex) => ex switch
     {
         BackupException or InvalidDataException => ex.Message, // Nasze teksty.
-        DirectoryNotFoundException or DriveNotFoundException => "Nie ma takiego folderu albo dysk jest odłączony.",
-        FileNotFoundException => "Nie ma takiego pliku.",
+        // Przy odłączonym dysku błąd potrafi mówić o pliku, a nie o folderze.
+        DirectoryNotFoundException or DriveNotFoundException or FileNotFoundException => "Nie ma takiego folderu albo pliku. Może dysk jest odłączony?",
         PathTooLongException => "Ta ścieżka jest za długa.",
         UnauthorizedAccessException => "Brak prawa dostępu.",
         ArgumentException or NotSupportedException => "Ta ścieżka jest nieprawidłowa.",

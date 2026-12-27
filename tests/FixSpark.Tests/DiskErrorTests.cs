@@ -8,9 +8,9 @@ public sealed class DiskErrorTests
     [Fact]
     public void Known_errors_are_explained_in_Polish()
     {
-        Assert.Equal("Nie ma takiego folderu albo dysk jest odłączony.", DiskError.Text(new DirectoryNotFoundException("Could not find a part of the path.")));
-        Assert.Equal("Nie ma takiego folderu albo dysk jest odłączony.", DiskError.Text(new DriveNotFoundException("Could not find the drive.")));
-        Assert.Equal("Nie ma takiego pliku.", DiskError.Text(new FileNotFoundException("Could not find file.")));
+        Assert.Equal("Nie ma takiego folderu albo pliku. Może dysk jest odłączony?", DiskError.Text(new DirectoryNotFoundException("Could not find a part of the path.")));
+        Assert.Equal("Nie ma takiego folderu albo pliku. Może dysk jest odłączony?", DiskError.Text(new DriveNotFoundException("Could not find the drive.")));
+        Assert.Equal("Nie ma takiego folderu albo pliku. Może dysk jest odłączony?", DiskError.Text(new FileNotFoundException("Could not find file.")));
         Assert.Equal("Brak prawa dostępu.", DiskError.Text(new UnauthorizedAccessException("Access to the path is denied.")));
         Assert.Equal("Ta ścieżka jest za długa.", DiskError.Text(new PathTooLongException("The path is too long.")));
         Assert.Equal("Ta ścieżka jest nieprawidłowa.", DiskError.Text(new ArgumentException("Illegal characters in path.")));
