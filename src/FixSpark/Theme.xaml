@@ -5,21 +5,21 @@
   <local:ShownConverter x:Key="Shown" />
   <local:ShownConverter x:Key="ShownWhenEmpty" WhenEmpty="True" />
 
-  <!-- Motyw „Błękitne niebo”. Kontrast pilnuje XamlTests. -->
-  <SolidColorBrush x:Key="PageBrush" Color="#F1F8FD" />
+  <!-- Motyw „Jasna szarość”. Kontrast pilnuje XamlTests. -->
+  <SolidColorBrush x:Key="PageBrush" Color="#F5F5F6" />
   <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
-  <SolidColorBrush x:Key="LineBrush" Color="#C4DDED" />
-  <SolidColorBrush x:Key="RowLineBrush" Color="#EAF2F7" />
-  <SolidColorBrush x:Key="InputLineBrush" Color="#6889A3" />
-  <SolidColorBrush x:Key="ButtonLineBrush" Color="#8FB9D6" />
-  <SolidColorBrush x:Key="TextBrush" Color="#14304A" />
-  <SolidColorBrush x:Key="MutedBrush" Color="#4C6479" />
-  <SolidColorBrush x:Key="AccentBrush" Color="#1A73B5" />
-  <SolidColorBrush x:Key="AccentDarkBrush" Color="#0F5488" />
-  <SolidColorBrush x:Key="AccentSoftBrush" Color="#D6ECFA" />
+  <SolidColorBrush x:Key="LineBrush" Color="#D9DBDE" />
+  <SolidColorBrush x:Key="RowLineBrush" Color="#EEEFF0" />
+  <SolidColorBrush x:Key="InputLineBrush" Color="#787E85" />
+  <SolidColorBrush x:Key="ButtonLineBrush" Color="#BCC0C5" />
+  <SolidColorBrush x:Key="TextBrush" Color="#1F2328" />
+  <SolidColorBrush x:Key="MutedBrush" Color="#5A6068" />
+  <SolidColorBrush x:Key="AccentBrush" Color="#2F6DA8" />
+  <SolidColorBrush x:Key="AccentDarkBrush" Color="#2B3036" />
+  <SolidColorBrush x:Key="AccentSoftBrush" Color="#E3E8ED" />
   <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFF" />
-  <SolidColorBrush x:Key="DisabledBrush" Color="#DCE7EF" />
-  <SolidColorBrush x:Key="DisabledTextBrush" Color="#4F6373" />
+  <SolidColorBrush x:Key="DisabledBrush" Color="#E1E3E5" />
+  <SolidColorBrush x:Key="DisabledTextBrush" Color="#5A6068" />
   <SolidColorBrush x:Key="DangerBrush" Color="#A61B1B" />
   <SolidColorBrush x:Key="DangerSoftBrush" Color="#FDECEC" />
   <SolidColorBrush x:Key="WarningBrush" Color="#7A4300" />
@@ -27,20 +27,17 @@
   <SolidColorBrush x:Key="GoodBrush" Color="#1B6438" />
   <SolidColorBrush x:Key="GoodSoftBrush" Color="#E6F5EC" />
   <!-- Nagłówek tabeli i dolne paski okien. -->
-  <SolidColorBrush x:Key="BarBrush" Color="#E6F4FC" />
-  <SolidColorBrush x:Key="NewBrush" Color="#D6ECFA" />
-  <SolidColorBrush x:Key="NewTextBrush" Color="#0F5488" />
-  <SolidColorBrush x:Key="InProgressBrush" Color="#FFF0D6" />
-  <SolidColorBrush x:Key="InProgressTextBrush" Color="#7A4300" />
-  <SolidColorBrush x:Key="ToVerifyBrush" Color="#DFF3E6" />
-  <SolidColorBrush x:Key="ToVerifyTextBrush" Color="#1B6438" />
-  <SolidColorBrush x:Key="ClosedBrush" Color="#E4E9ED" />
-  <SolidColorBrush x:Key="ClosedTextBrush" Color="#4C5A66" />
-  <LinearGradientBrush x:Key="SkyBrush" StartPoint="0,0" EndPoint="1,0">
-    <GradientStop Offset="0" Color="#BFE3FA" />
-    <GradientStop Offset="1" Color="#DDF1FD" />
-  </LinearGradientBrush>
-  <SolidColorBrush x:Key="SkyLineBrush" Color="#A5D3F0" />
+  <SolidColorBrush x:Key="BarBrush" Color="#EDEEEF" />
+  <SolidColorBrush x:Key="NewBrush" Color="#E4E7EA" />
+  <SolidColorBrush x:Key="NewTextBrush" Color="#363C43" />
+  <SolidColorBrush x:Key="InProgressBrush" Color="#FBEFD9" />
+  <SolidColorBrush x:Key="InProgressTextBrush" Color="#734200" />
+  <SolidColorBrush x:Key="ToVerifyBrush" Color="#E3F1E6" />
+  <SolidColorBrush x:Key="ToVerifyTextBrush" Color="#1F5E36" />
+  <SolidColorBrush x:Key="ClosedBrush" Color="#F0F1F2" />
+  <SolidColorBrush x:Key="ClosedTextBrush" Color="#5A6068" />
+  <SolidColorBrush x:Key="TopBarBrush" Color="#EDEEEF" />
+  <SolidColorBrush x:Key="TopBarLineBrush" Color="#D5D7DA" />
 
   <Geometry x:Key="CloseIcon">M1,1 L9,9 M9,1 L1,9</Geometry>
   <Geometry x:Key="ArrowIcon">M0,0 L4,4 L8,0</Geometry>
@@ -129,8 +126,8 @@
   </Style>
   <!-- Górny pasek okna. -->
   <Style x:Key="TopBar" TargetType="Border">
-    <Setter Property="Background" Value="{StaticResource SkyBrush}" />
-    <Setter Property="BorderBrush" Value="{StaticResource SkyLineBrush}" />
+    <Setter Property="Background" Value="{StaticResource TopBarBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource TopBarLineBrush}" />
     <Setter Property="BorderThickness" Value="0,0,0,1" />
   </Style>
   <Style x:Key="Footer" TargetType="Border">

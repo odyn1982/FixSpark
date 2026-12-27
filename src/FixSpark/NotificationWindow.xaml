@@ -46,9 +46,9 @@
         <DropShadowEffect BlurRadius="12" Direction="270" Opacity="0.3" ShadowDepth="2" />
       </Border.Effect>
     </Border>
-    <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource SkyLineBrush}" BorderThickness="1" CornerRadius="8">
+    <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource TopBarLineBrush}" BorderThickness="1" CornerRadius="8">
       <StackPanel>
-        <Border Padding="14,7,8,7" Background="{StaticResource SkyBrush}" CornerRadius="7,7,0,0">
+        <Border Padding="14,7,8,7" Background="{StaticResource TopBarBrush}" CornerRadius="7,7,0,0">
           <DockPanel>
             <Image Width="22" Height="22" Margin="0,0,9,0" Source="Assets/fixspark-96.png" RenderOptions.BitmapScalingMode="HighQuality" />
             <Button DockPanel.Dock="Right" Style="{StaticResource PlainCloseButton}" AutomationProperties.Name="Zamknij powiadomienie" ToolTip="Zamknij" Command="{Binding CloseCommand}" />

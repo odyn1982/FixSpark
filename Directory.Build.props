@@ -8,7 +8,7 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <Product>FixSpark</Product>
     <Company>FixSpark</Company>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <NeutralLanguage>pl</NeutralLanguage>
     <SatelliteResourceLanguages>pl;en</SatelliteResourceLanguages>
   </PropertyGroup>
