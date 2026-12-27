@@ -428,7 +428,7 @@ public sealed class ProgramUpdateTests : IDisposable
     {
         var update = Prepared();
         File.Delete(Exe + ".nowy");
-        Assert.Throws<UpdateException>(update.Swap);
+        Assert.Contains("Nie ma takiego folderu albo pliku", Assert.Throws<UpdateException>(update.Swap).Message);
         Assert.Equal("1.1.0", File.ReadAllText(Exe));
         Assert.Equal([Exe], Directory.GetFiles(_folder.Path));
     }

@@ -123,7 +123,7 @@ public sealed partial class ReleaseSource(HttpClient http, TimeProvider? time = 
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw new UpdateException($"Nie da się zapisać nowej wersji na dysku: {ex.Message}", ex);
+            throw new UpdateException($"Nie da się zapisać nowej wersji na dysku: {DiskError.Text(ex)}", ex);
         }
     }
 
@@ -202,7 +202,7 @@ public sealed partial class ReleaseSource(HttpClient http, TimeProvider? time = 
             }
             catch (IOException ex)
             {
-                throw new UpdateException($"Nie da się zapisać nowej wersji na dysku: {ex.Message}", ex);
+                throw new UpdateException($"Nie da się zapisać nowej wersji na dysku: {DiskError.Text(ex)}", ex);
             }
         }
     }

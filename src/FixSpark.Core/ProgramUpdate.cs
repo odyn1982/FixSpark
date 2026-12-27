@@ -85,7 +85,7 @@ public sealed class ProgramUpdate(
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             SafeFile.TryDelete(New);
-            throw new UpdateException($"Nie da się zapisać nowej wersji obok programu: {ex.Message}", ex);
+            throw new UpdateException($"Nie da się zapisać nowej wersji obok programu: {DiskError.Text(ex)}", ex);
         }
     }
 
@@ -121,11 +121,11 @@ public sealed class ProgramUpdate(
                 }
                 catch (Exception second) when (second is IOException or UnauthorizedAccessException)
                 {
-                    throw new UpdateException($"{ex.Message}\n\n{ByHand}", second);
+                    throw new UpdateException($"{DiskError.Text(ex)}\n\n{ByHand}", second);
                 }
             }
 
-            throw new UpdateException($"Nie udało się podmienić pliku „{Name}”: {ex.Message}", ex);
+            throw new UpdateException($"Nie udało się podmienić pliku „{Name}”: {DiskError.Text(ex)}", ex);
         }
     }
 
@@ -168,7 +168,7 @@ public sealed class ProgramUpdate(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return $"Nowa wersja się nie uruchomiła, a poprzedniej nie udało się przywrócić: {ex.Message}\n\n{ByHand}";
+            return $"Nowa wersja się nie uruchomiła, a poprzedniej nie udało się przywrócić: {DiskError.Text(ex)}\n\n{ByHand}";
         }
 
         SafeFile.TryDelete(Bad);
