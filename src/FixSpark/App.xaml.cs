@@ -253,7 +253,7 @@ public partial class App : Application
 
     private ContextMenu TrayMenu()
     {
-        var menu = new ContextMenu { FontFamily = new("Segoe UI"), FontSize = 14 };
+        var menu = new ContextMenu();
         TextOptions.SetTextFormattingMode(menu, TextFormattingMode.Display);
         Add("_Pokaż FixSpark", RestoreList);
         Add("_Nowe zgłoszenie", ShowReport);

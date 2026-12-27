@@ -28,11 +28,7 @@
       <Setter Property="FontFamily" Value="Segoe UI" />
       <Setter Property="FontSize" Value="14" />
     </Style>
-    <Style TargetType="ContextMenu">
-      <Setter Property="FontFamily" Value="Segoe UI" />
-      <Setter Property="FontSize" Value="14" />
-    </Style>
-    <Style x:Key="BarItem" TargetType="MenuItem">
+    <Style x:Key="BarItem" TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
       <Setter Property="Padding" Value="7,5" />
       <Setter Property="Foreground" Value="{StaticResource AccentDarkBrush}" />
       <Style.Triggers>
@@ -41,7 +37,7 @@
         </Trigger>
       </Style.Triggers>
     </Style>
-    <Style x:Key="FilterChoiceItem" TargetType="MenuItem" d:DataContext="{d:DesignInstance core:FilterChoice}">
+    <Style x:Key="FilterChoiceItem" TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}" d:DataContext="{d:DesignInstance core:FilterChoice}">
       <Setter Property="Header" Value="{Binding MenuText}" />
       <Setter Property="IsCheckable" Value="True" />
       <Setter Property="IsChecked" Value="{Binding IsChecked}" />
@@ -60,7 +56,7 @@
         </DataTrigger>
       </Style.Triggers>
     </Style>
-    <Style x:Key="ActionChoice" TargetType="MenuItem" d:DataContext="{d:DesignInstance core:MenuChoice}">
+    <Style x:Key="ActionChoice" TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}" d:DataContext="{d:DesignInstance core:MenuChoice}">
       <Setter Property="Header" Value="{Binding MenuText}" />
       <Setter Property="IsChecked" Value="{Binding IsChecked, Mode=OneWay}" />
       <Setter Property="Command" Value="{Binding Command}" />
@@ -96,8 +92,10 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ListViewItem">
-            <Border x:Name="Frame" Background="Transparent" BorderBrush="Transparent" BorderThickness="3,0,0,0" Padding="0,5">
-              <GridViewRowPresenter VerticalAlignment="Center" />
+            <Border BorderBrush="{StaticResource RowLineBrush}" BorderThickness="0,0,0,1">
+              <Border x:Name="Frame" Background="Transparent" BorderBrush="Transparent" BorderThickness="3,0,0,0" Padding="0,5">
+                <GridViewRowPresenter VerticalAlignment="Center" />
+              </Border>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
@@ -129,13 +127,13 @@
   </Window.Resources>
 
   <DockPanel>
-    <Border DockPanel.Dock="Top" Background="{StaticResource HeaderBrush}" Padding="16,7">
+    <Border DockPanel.Dock="Top" Style="{StaticResource TopBar}" Padding="16,7">
       <DockPanel>
         <Button DockPanel.Dock="Right" VerticalAlignment="Center" Content="_Ustawienia" Command="{Binding ShowSettingsCommand}" />
         <Image Width="32" Height="32" Source="Assets/fixspark-96.png" RenderOptions.BitmapScalingMode="HighQuality" />
-        <Button Margin="14,0,8,0" VerticalAlignment="Center" Content="+ _Nowe zgłoszenie" FontWeight="SemiBold" ToolTip="Ctrl+N" Command="{Binding NewReportCommand}" />
+        <Button Margin="14,0,8,0" VerticalAlignment="Center" Style="{StaticResource PrimaryButton}" Content="+ _Nowe zgłoszenie" ToolTip="Ctrl+N" Command="{Binding NewReportCommand}" />
         <Button VerticalAlignment="Center" Content="_Odśwież" ToolTip="F5: wczytaj listę z GitHuba. Usunięte tam zgłoszenia znikną" Command="{Binding RefreshCommand}" />
-        <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource OnAccentBrush}" Text="Wczytuję…" Visibility="{Binding IsLoading, Converter={StaticResource Shown}}" />
+        <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="Wczytuję…" Visibility="{Binding IsLoading, Converter={StaticResource Shown}}" />
       </DockPanel>
     </Border>
 
@@ -320,7 +318,7 @@
       </StackPanel>
 
       <Grid Grid.Row="1">
-        <local:IssueListView x:Name="IssueList" ItemsSource="{Binding Rows}" SelectionMode="Extended" SelectionChanged="OnSelectionChanged" SizeChanged="OnListSizeChanged" AutomationProperties.Name="Zgłoszenia" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource InputLineBrush}" ItemContainerStyle="{StaticResource IssueLine}" ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+        <local:IssueListView x:Name="IssueList" ItemsSource="{Binding Rows}" SelectionMode="Extended" SelectionChanged="OnSelectionChanged" SizeChanged="OnListSizeChanged" AutomationProperties.Name="Zgłoszenia" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" FocusVisualStyle="{StaticResource FocusFrame}" ItemContainerStyle="{StaticResource IssueLine}" ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
           <local:IssueListView.InputBindings>
             <KeyBinding Key="Return" Command="{Binding OpenCommand}" />
           </local:IssueListView.InputBindings>
@@ -375,11 +373,11 @@
                     </DataTemplate>
                   </GridViewColumn.CellTemplate>
                 </GridViewColumn>
-                <GridViewColumn Width="122">
+                <GridViewColumn Width="136">
                   <GridViewColumnHeader HorizontalContentAlignment="Left" Content="{Binding Headers.Status}" Command="{Binding SortByCommand}" CommandParameter="Status" />
                   <GridViewColumn.CellTemplate>
                     <DataTemplate DataType="{x:Type core:IssueRow}">
-                      <TextBlock Text="{Binding Status}" />
+                      <ContentPresenter Content="{Binding Status}" ContentTemplate="{StaticResource StatusPill}" />
                     </DataTemplate>
                   </GridViewColumn.CellTemplate>
                 </GridViewColumn>
@@ -426,7 +424,7 @@
           <ScrollViewer x:Name="DetailsScroll" Focusable="False" VerticalScrollBarVisibility="Auto" Visibility="{Binding Details, Converter={StaticResource Shown}}">
             <StackPanel Margin="16,10,16,12" DataContext="{Binding Details}">
               <DockPanel>
-                <Button DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Top" Style="{StaticResource LinkButton}" Content="Edytuj" AutomationProperties.Name="Edytuj zgłoszenie" ToolTip="Zmień tytuł, opis i pozostałe pola (F2)" Command="{Binding DataContext.EditCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
+                <Button DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Top" Content="Edytuj…" AutomationProperties.Name="Edytuj zgłoszenie" ToolTip="Zmień tytuł, opis i pozostałe pola (F2)" Command="{Binding DataContext.EditCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
                 <TextBlock Style="{StaticResource Heading}" Text="{Binding Heading}" />
               </DockPanel>
               <TextBlock Margin="0,2,0,10" Style="{StaticResource Hint}" Text="{Binding About}" />

@@ -5,30 +5,37 @@
   <local:ShownConverter x:Key="Shown" />
   <local:ShownConverter x:Key="ShownWhenEmpty" WhenEmpty="True" />
 
-  <!-- Kolory z ikony: granat i fiolet tła, błękit i pomarańcz iskry. -->
-  <SolidColorBrush x:Key="PageBrush" Color="#F6F5FB" />
+  <!-- Motyw „Błękitne niebo”. Kontrast pilnuje XamlTests. -->
+  <SolidColorBrush x:Key="PageBrush" Color="#F1F8FD" />
   <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
-  <SolidColorBrush x:Key="LineBrush" Color="#DAD6EA" />
-  <SolidColorBrush x:Key="InputLineBrush" Color="#8982AB" />
-  <SolidColorBrush x:Key="TextBrush" Color="#1F1A3D" />
-  <SolidColorBrush x:Key="MutedBrush" Color="#5A5478" />
-  <SolidColorBrush x:Key="AccentBrush" Color="#4A3DAF" />
-  <SolidColorBrush x:Key="AccentDarkBrush" Color="#352A86" />
-  <SolidColorBrush x:Key="AccentSoftBrush" Color="#E9E6F8" />
+  <SolidColorBrush x:Key="LineBrush" Color="#C4DDED" />
+  <SolidColorBrush x:Key="RowLineBrush" Color="#EAF2F7" />
+  <SolidColorBrush x:Key="InputLineBrush" Color="#6889A3" />
+  <SolidColorBrush x:Key="ButtonLineBrush" Color="#8FB9D6" />
+  <SolidColorBrush x:Key="TextBrush" Color="#14304A" />
+  <SolidColorBrush x:Key="MutedBrush" Color="#4C6479" />
+  <SolidColorBrush x:Key="AccentBrush" Color="#1A73B5" />
+  <SolidColorBrush x:Key="AccentDarkBrush" Color="#0F5488" />
+  <SolidColorBrush x:Key="AccentSoftBrush" Color="#D6ECFA" />
   <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFF" />
-  <SolidColorBrush x:Key="DisabledBrush" Color="#E4E1EE" />
-  <SolidColorBrush x:Key="DisabledTextBrush" Color="#5F5A78" />
+  <SolidColorBrush x:Key="DisabledBrush" Color="#DCE7EF" />
+  <SolidColorBrush x:Key="DisabledTextBrush" Color="#4F6373" />
   <SolidColorBrush x:Key="DangerBrush" Color="#A61B1B" />
   <SolidColorBrush x:Key="DangerSoftBrush" Color="#FDECEC" />
   <SolidColorBrush x:Key="WarningBrush" Color="#7A4300" />
   <SolidColorBrush x:Key="WarningSoftBrush" Color="#FFF3E0" />
   <SolidColorBrush x:Key="GoodBrush" Color="#1B6438" />
   <SolidColorBrush x:Key="GoodSoftBrush" Color="#E6F5EC" />
-  <LinearGradientBrush x:Key="HeaderBrush" StartPoint="0,0" EndPoint="1,0">
-    <GradientStop Offset="0" Color="#4A3DAF" />
-    <GradientStop Offset="0.6" Color="#2F2872" />
-    <GradientStop Offset="1" Color="#4B2470" />
-  </LinearGradientBrush>
+  <!-- Nagłówek tabeli i dolne paski okien. -->
+  <SolidColorBrush x:Key="BarBrush" Color="#E6F4FC" />
+  <SolidColorBrush x:Key="NewBrush" Color="#D6ECFA" />
+  <SolidColorBrush x:Key="NewTextBrush" Color="#0F5488" />
+  <SolidColorBrush x:Key="InProgressBrush" Color="#FFF0D6" />
+  <SolidColorBrush x:Key="InProgressTextBrush" Color="#7A4300" />
+  <SolidColorBrush x:Key="ToVerifyBrush" Color="#DFF3E6" />
+  <SolidColorBrush x:Key="ToVerifyTextBrush" Color="#1B6438" />
+  <SolidColorBrush x:Key="ClosedBrush" Color="#E4E9ED" />
+  <SolidColorBrush x:Key="ClosedTextBrush" Color="#4C5A66" />
   <LinearGradientBrush x:Key="SkyBrush" StartPoint="0,0" EndPoint="1,0">
     <GradientStop Offset="0" Color="#BFE3FA" />
     <GradientStop Offset="1" Color="#DDF1FD" />
@@ -120,8 +127,14 @@
   <Style x:Key="WarningText" TargetType="TextBlock" BasedOn="{StaticResource InfoText}">
     <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
   </Style>
+  <!-- Górny pasek okna. -->
+  <Style x:Key="TopBar" TargetType="Border">
+    <Setter Property="Background" Value="{StaticResource SkyBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource SkyLineBrush}" />
+    <Setter Property="BorderThickness" Value="0,0,0,1" />
+  </Style>
   <Style x:Key="Footer" TargetType="Border">
-    <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+    <Setter Property="Background" Value="{StaticResource BarBrush}" />
     <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
     <Setter Property="BorderThickness" Value="0,1,0,0" />
     <Setter Property="Padding" Value="20,8" />
@@ -138,7 +151,7 @@
   <Style TargetType="Button">
     <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
     <Setter Property="Foreground" Value="{StaticResource AccentDarkBrush}" />
-    <Setter Property="BorderBrush" Value="{StaticResource InputLineBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ButtonLineBrush}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="Padding" Value="14,6" />
     <Setter Property="MinHeight" Value="34" />
@@ -191,7 +204,7 @@
     </Setter>
   </Style>
   <Style x:Key="LinkButton" TargetType="Button">
-    <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource AccentDarkBrush}" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="Padding" Value="4,2" />
@@ -266,9 +279,34 @@
     </DataTemplate.Triggers>
   </DataTemplate>
 
+  <!-- Pigułka ze statusem; zamknięte są szare. -->
+  <DataTemplate x:Key="StatusPill">
+    <Border x:Name="Pill" Padding="9,2" HorizontalAlignment="Left" VerticalAlignment="Center" Background="{StaticResource NewBrush}" CornerRadius="10">
+      <TextBlock x:Name="Status" Foreground="{StaticResource NewTextBrush}" FontSize="12.5" Text="{Binding}" />
+    </Border>
+    <DataTemplate.Triggers>
+      <DataTrigger Binding="{Binding}" Value="W trakcie">
+        <Setter TargetName="Pill" Property="Background" Value="{StaticResource InProgressBrush}" />
+        <Setter TargetName="Status" Property="Foreground" Value="{StaticResource InProgressTextBrush}" />
+      </DataTrigger>
+      <DataTrigger Binding="{Binding}" Value="Do sprawdzenia">
+        <Setter TargetName="Pill" Property="Background" Value="{StaticResource ToVerifyBrush}" />
+        <Setter TargetName="Status" Property="Foreground" Value="{StaticResource ToVerifyTextBrush}" />
+      </DataTrigger>
+      <DataTrigger Binding="{Binding}" Value="Zrobione">
+        <Setter TargetName="Pill" Property="Background" Value="{StaticResource ClosedBrush}" />
+        <Setter TargetName="Status" Property="Foreground" Value="{StaticResource ClosedTextBrush}" />
+      </DataTrigger>
+      <DataTrigger Binding="{Binding}" Value="Odrzucone">
+        <Setter TargetName="Pill" Property="Background" Value="{StaticResource ClosedBrush}" />
+        <Setter TargetName="Status" Property="Foreground" Value="{StaticResource ClosedTextBrush}" />
+      </DataTrigger>
+    </DataTemplate.Triggers>
+  </DataTemplate>
+
   <!-- Pola -->
   <ControlTemplate x:Key="InputTemplate" TargetType="Control">
-    <Border x:Name="Frame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="4">
+    <Border x:Name="Frame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4">
       <ScrollViewer x:Name="PART_ContentHost" Focusable="False" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
     </Border>
     <ControlTemplate.Triggers>
@@ -283,6 +321,7 @@
     </ControlTemplate.Triggers>
   </ControlTemplate>
   <Style TargetType="TextBox">
+    <Setter Property="BorderThickness" Value="1" />
     <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
     <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
     <Setter Property="BorderBrush" Value="{StaticResource InputLineBrush}" />
@@ -302,6 +341,7 @@
     <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
   </Style>
   <Style TargetType="PasswordBox">
+    <Setter Property="BorderThickness" Value="1" />
     <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
     <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
     <Setter Property="BorderBrush" Value="{StaticResource InputLineBrush}" />
@@ -460,6 +500,134 @@
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
               <Setter TargetName="Grip" Property="Background" Value="{StaticResource AccentBrush}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Nagłówek tabeli -->
+  <Style TargetType="GridViewColumnHeader">
+    <Setter Property="Background" Value="{StaticResource BarBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource AccentDarkBrush}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Padding" Value="7,7,4,7" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="GridViewColumnHeader">
+          <Grid>
+            <Border x:Name="Frame" Background="{TemplateBinding Background}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
+            </Border>
+            <Thumb x:Name="PART_HeaderGripper" Width="9" HorizontalAlignment="Right" Cursor="SizeWE">
+              <Thumb.Template>
+                <ControlTemplate TargetType="Thumb">
+                  <Border Background="Transparent">
+                    <Border Width="1" Margin="0,7" HorizontalAlignment="Right" Background="{StaticResource LineBrush}" />
+                  </Border>
+                </ControlTemplate>
+              </Thumb.Template>
+            </Thumb>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Role" Value="Padding">
+              <Setter TargetName="PART_HeaderGripper" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsMouseOver" Value="True" />
+                <Condition Property="Role" Value="Normal" />
+              </MultiTrigger.Conditions>
+              <Setter TargetName="Frame" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+            </MultiTrigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Menu: paski, listy pod nimi, prawy przycisk i ikona przy zegarze -->
+  <Style TargetType="ContextMenu">
+    <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+    <Setter Property="FontFamily" Value="Segoe UI" />
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ContextMenu">
+          <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource InputLineBrush}" BorderThickness="1" Padding="3">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+              <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
+            </ScrollViewer>
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Separator">
+          <Border Margin="8,3" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style TargetType="MenuItem">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+    <Setter Property="Padding" Value="6,5" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="MenuItem">
+          <Border x:Name="Frame" Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <Border x:Name="CheckSpace" Width="22">
+                <Path x:Name="Check" HorizontalAlignment="Left" VerticalAlignment="Center" Data="M1,5 L5,9 L12,1" Stroke="{TemplateBinding Foreground}" StrokeThickness="2" Visibility="Hidden" />
+              </Border>
+              <ContentPresenter Grid.Column="1" VerticalAlignment="Center" ContentSource="Header" RecognizesAccessKey="True" />
+              <TextBlock x:Name="Gesture" Grid.Column="2" Margin="28,0,6,0" VerticalAlignment="Center" Text="{TemplateBinding InputGestureText}" />
+              <Path x:Name="Arrow" Grid.Column="3" Margin="8,0,4,0" VerticalAlignment="Center" Data="M0,0 L4,4 L0,8" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.6" />
+              <Popup x:Name="PART_Popup" AllowsTransparency="True" Focusable="False" HorizontalOffset="6" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}" Placement="Right" PlacementTarget="{Binding ElementName=Frame}">
+                <Border MaxHeight="420" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource InputLineBrush}" BorderThickness="1" Padding="3" TextElement.Foreground="{StaticResource TextBrush}">
+                  <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
+                  </ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Role" Value="TopLevelHeader">
+              <Setter TargetName="CheckSpace" Property="Visibility" Value="Collapsed" />
+              <Setter TargetName="Gesture" Property="Visibility" Value="Collapsed" />
+              <Setter TargetName="Arrow" Property="Visibility" Value="Collapsed" />
+              <Setter TargetName="PART_Popup" Property="Placement" Value="Bottom" />
+              <Setter TargetName="PART_Popup" Property="HorizontalOffset" Value="0" />
+            </Trigger>
+            <Trigger Property="Role" Value="TopLevelItem">
+              <Setter TargetName="CheckSpace" Property="Visibility" Value="Collapsed" />
+              <Setter TargetName="Gesture" Property="Visibility" Value="Collapsed" />
+              <Setter TargetName="Arrow" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="Role" Value="SubmenuItem">
+              <Setter TargetName="Arrow" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Check" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsHighlighted" Value="True">
+              <Setter TargetName="Frame" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Foreground" Value="{StaticResource DisabledTextBrush}" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

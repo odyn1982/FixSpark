@@ -286,11 +286,88 @@ public sealed partial class XamlTests
     [InlineData("WarningBrush", "PageBrush")]
     [InlineData("GoodBrush", "SurfaceBrush")]
     [InlineData("GoodBrush", "PageBrush")]
-    public void Text_is_readable_on_its_background(string text, string background)
+    [InlineData("TextBrush", "BarBrush")]
+    [InlineData("MutedBrush", "BarBrush")]
+    [InlineData("AccentDarkBrush", "BarBrush")]
+    [InlineData("DisabledTextBrush", "BarBrush")]
+    [InlineData("DangerBrush", "BarBrush")]
+    [InlineData("GoodBrush", "BarBrush")]
+    [InlineData("WarningBrush", "BarBrush")]
+    [InlineData("AccentDarkBrush", "SurfaceBrush")]
+    [InlineData("AccentDarkBrush", "PageBrush")]
+    [InlineData("MutedBrush", "AccentSoftBrush")]
+    [InlineData("TextBrush", "SkyBrush")]
+    [InlineData("AccentDarkBrush", "SkyBrush")]
+    [InlineData("NewTextBrush", "NewBrush")]
+    [InlineData("InProgressTextBrush", "InProgressBrush")]
+    [InlineData("ToVerifyTextBrush", "ToVerifyBrush")]
+    [InlineData("ClosedTextBrush", "ClosedBrush")]
+    public void Text_is_readable_on_its_background(string text, string background) => AssertContrast(text, background, 4.5);
+
+    [Theory]
+    [InlineData("SurfaceBrush")]
+    [InlineData("PageBrush")]
+    [InlineData("BarBrush")]
+    [InlineData("AccentSoftBrush")]
+    public void Field_borders_are_visible(string background) => AssertContrast("InputLineBrush", background, 3);
+
+    /// <summary>Kolory makiety, którą wybrał właściciel.</summary>
+    [Theory]
+    [InlineData("PageBrush", "#F1F8FD")]
+    [InlineData("LineBrush", "#C4DDED")]
+    [InlineData("TextBrush", "#14304A")]
+    [InlineData("MutedBrush", "#4C6479")]
+    [InlineData("AccentBrush", "#1A73B5")]
+    [InlineData("AccentDarkBrush", "#0F5488")]
+    [InlineData("AccentSoftBrush", "#D6ECFA")]
+    [InlineData("ButtonLineBrush", "#8FB9D6")]
+    [InlineData("BarBrush", "#E6F4FC")]
+    [InlineData("RowLineBrush", "#EAF2F7")]
+    [InlineData("NewBrush", "#D6ECFA")]
+    [InlineData("InProgressBrush", "#FFF0D6")]
+    [InlineData("ToVerifyBrush", "#DFF3E6")]
+    public void Theme_is_the_chosen_one(string name, string colour) => Assert.Equal([colour], Colours(name));
+
+    [Fact]
+    public void All_colours_are_in_the_theme()
     {
-        var colours = Load("Theme").Elements(Ui + "SolidColorBrush").ToDictionary(e => (string)e.Attribute(X + "Key")!, e => (string)e.Attribute("Color")!);
-        var (a, b) = (Luminance(colours[text]), Luminance(colours[background]));
-        Assert.True((Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05) >= 4.5, $"{text} na {background} jest za mało widoczny");
+        Assert.All(
+            Directory.GetFiles(Folder(""), "*.xaml").Where(path => Path.GetFileName(path) != "Theme.xaml"),
+            path => Assert.DoesNotMatch("\"#[0-9A-Fa-f]{6,8}\"", File.ReadAllText(path)));
+    }
+
+    /// <summary>Każdy status ma swoją pigułkę, a słowo zostaje, więc kolor nie jest jedyną wskazówką.</summary>
+    [Fact]
+    public void Statuses_are_pills()
+    {
+        var pill = Load("Theme").Elements(Ui + "DataTemplate").Single(e => (string?)e.Attribute(X + "Key") == "StatusPill");
+        Assert.Equal(
+            IssueStatuses.All.Where(status => status != IssueStatus.New).Select(IssueStatuses.Name).Order(),
+            pill.Descendants(Ui + "DataTrigger").Select(e => (string)e.Attribute("Value")!).Order());
+        Assert.Contains(pill.Descendants(Ui + "TextBlock"), e => (string?)e.Attribute("Text") == "{Binding}");
+        Assert.Contains(Load("MainWindow").Descendants(Ui + "ContentPresenter"), e =>
+            (string?)e.Attribute("Content") == "{Binding Status}" && (string?)e.Attribute("ContentTemplate") == "{StaticResource StatusPill}");
+    }
+
+    /// <summary>Okno edycji i promptu wyłącza na chwilę przycisk, który je otworzył. Bez tego po powrocie nie działa F2, F5 ani Ctrl+N.</summary>
+    [Fact]
+    public void Shortcuts_work_again_after_another_window_closes()
+    {
+        var code = Regex.Replace(File.ReadAllText(Folder("MainWindow.xaml.cs")), @"//.*|\s+", " ");
+        Assert.Matches(@"Activated \+= .{0,60}BeginInvoke\(.{0,20}if \(IsActive && Keyboard\.FocusedElement is null or MainWindow\) \{ FocusSelected\(\); \} \}, DispatcherPriority\.Background\)", code);
+    }
+
+    private static string[] Colours(string name)
+    {
+        var brush = Load("Theme").Elements().Single(e => (string?)e.Attribute(X + "Key") == name);
+        return [.. brush.DescendantsAndSelf().Select(e => (string?)e.Attribute("Color")).OfType<string>()];
+    }
+
+    private static void AssertContrast(string text, string background, double least)
+    {
+        var a = Luminance(Assert.Single(Colours(text)));
+        Assert.All(Colours(background).Select(Luminance), b =>
+            Assert.True((Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05) >= least, $"{text} na {background} jest za mało widoczny"));
 
         static double Luminance(string colour)
         {
