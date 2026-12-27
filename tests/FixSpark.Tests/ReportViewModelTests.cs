@@ -1160,6 +1160,8 @@ public sealed class ReportViewModelTests
         await desk.Ui;
         var report = await desk.TypedAsync();
         report.Program = report.Programs[1];
+        await report.Remembering; // Szkic jest zapisany, więc zmiana ustawień od razu zaczyna następny zapis.
+        await report.DraftSaving;
 
         await desk.Settings.UpdateAsync(config => config with { Programs = [config.Programs[0]] });
 

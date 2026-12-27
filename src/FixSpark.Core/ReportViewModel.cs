@@ -783,6 +783,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
         var previous = Program;
         var wanted = previous is null ? _lost : (previous.Id, previous.Name);
         _refreshing = true;
+        _lost = wanted; // Szkic zapisany w czasie podmiany też wie, czyje to zgłoszenie.
         try
         {
             // Lista w oknie po podmianie pozycji sama czyści wybór, dlatego wraca on na końcu.
