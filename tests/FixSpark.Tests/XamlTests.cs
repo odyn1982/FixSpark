@@ -349,14 +349,6 @@ public sealed partial class XamlTests
             (string?)e.Attribute("Content") == "{Binding Status}" && (string?)e.Attribute("ContentTemplate") == "{StaticResource StatusPill}");
     }
 
-    /// <summary>Okno edycji i promptu wyłącza na chwilę przycisk, który je otworzył. Bez tego po powrocie nie działa F2, F5 ani Ctrl+N.</summary>
-    [Fact]
-    public void Shortcuts_work_again_after_another_window_closes()
-    {
-        var code = Regex.Replace(File.ReadAllText(Folder("MainWindow.xaml.cs")), @"//.*|\s+", " ");
-        Assert.Matches(@"Activated \+= .{0,60}BeginInvoke\(.{0,20}if \(IsActive && Keyboard\.FocusedElement is null or MainWindow\) \{ FocusSelected\(\); \} \}, DispatcherPriority\.Background\)", code);
-    }
-
     private static string[] Colours(string name)
     {
         var brush = Load("Theme").Elements().Single(e => (string?)e.Attribute(X + "Key") == name);

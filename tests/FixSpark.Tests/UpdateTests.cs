@@ -433,6 +433,23 @@ public sealed class ProgramUpdateTests : IDisposable
         Assert.Equal([Exe], Directory.GetFiles(_folder.Path));
     }
 
+    /// <summary>Np. antywirus zabiera nowy plik, gdy stary jest już odłożony.</summary>
+    [Fact]
+    public void Failed_second_rename_puts_the_old_program_back()
+    {
+        Prepared();
+        var update = new ProgramUpdate(Exe, Data, step: name =>
+        {
+            if (name == "odłożony stary")
+            {
+                File.Delete(Exe + ".nowy");
+            }
+        });
+        Assert.Throws<UpdateException>(update.Swap);
+        Assert.Equal("1.1.0", File.ReadAllText(Exe));
+        Assert.Equal([Exe], Directory.GetFiles(_folder.Path));
+    }
+
     [Theory]
     [InlineData("awaria przy starcie")]
     [InlineData("nie da się uruchomić")]
