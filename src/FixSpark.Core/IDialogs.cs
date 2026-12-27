@@ -7,6 +7,9 @@ public interface IDialogs
     /// <returns>Numer przycisku od zera albo -1, gdy osoba zamknęła pytanie. Ostatni przycisk to zawsze rezygnacja.</returns>
     int Ask(string title, string text, params string[] buttons);
 
+    /// <summary>Okno i pole tekstowe, w którym osoba teraz jest; null, gdy pracuje w innym programie.</summary>
+    object? Place { get; }
+
     /// <summary>Wybór plików do zgłoszenia; pusta lista = rezygnacja.</summary>
     IReadOnlyList<string> PickFiles();
 

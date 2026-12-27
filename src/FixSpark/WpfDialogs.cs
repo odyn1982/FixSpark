@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using FixSpark.Core;
 using Microsoft.Win32;
 
@@ -24,6 +26,8 @@ public sealed class WpfDialogs(Func<SettingsViewModel> settings, Action showRepo
         window.ShowDialog();
         return window.Answer;
     }
+
+    public object? Place => (App.OpenWindows.FirstOrDefault(window => window.IsActive), Keyboard.FocusedElement as TextBoxBase);
 
     public IReadOnlyList<string> PickFiles()
     {

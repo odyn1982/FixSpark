@@ -72,6 +72,7 @@ public sealed partial class AiPromptViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ChatTip))]
+    [NotifyPropertyChangedFor(nameof(ChatProblem))]
     [NotifyCanExecuteChangedFor(nameof(OpenChatCommand))]
     public partial string Model { get; set; }
 
@@ -79,6 +80,11 @@ public sealed partial class AiPromptViewModel : ObservableObject
     public string ChatTip => Model == ReportViewModel.None ? "Wybierz model, żeby otworzyć jego chat."
         : ModelSettings?.ChatAddress is { } address ? $"Kopiuje prompt i otwiera {new Uri(address).Host}"
         : $"Model „{Model}” nie ma linku do chatu. Wpisz go w Ustawieniach, w zakładce „Modele AI”.";
+
+    /// <summary>Dlaczego nie można nacisnąć „Otwórz chat”; null, gdy można.</summary>
+    public string? ChatProblem => CanOpenChat() ? null : ChatTip;
+
+    public string SaveModelText => Issues.Count == 1 ? "Zap_isz ten model przy zgłoszeniu" : $"Zap_isz ten model przy tych zgłoszeniach ({Issues.Count})";
 
     /// <summary>„Otwórz chat” i „Kopiuj” zapisują model przy zgłoszeniu, gdy jest tam inny.</summary>
     [ObservableProperty]
@@ -120,6 +126,12 @@ public sealed partial class AiPromptViewModel : ObservableObject
 
     [ObservableProperty]
     public partial bool IsError { get; private set; }
+
+    /// <summary>Zapis po „Kopiuj” i „Otwórz chat”; może trwać dłużej niż okno.</summary>
+    internal Task Saving { get; private set; } = Task.CompletedTask;
+
+    /// <summary>Ostatni zapis modelu się nie udał: powód do pokazania na liście, gdy tego okna już nie ma.</summary>
+    internal string? SaveProblem { get; private set; }
 
     private IReadOnlyList<(IssueItem Issue, IReadOnlyList<string> Comments)> Issues => _prepared.Issues;
 
@@ -283,13 +295,13 @@ public sealed partial class AiPromptViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private Task CopyAsync() => CopyAsync(null);
+    private Task CopyAsync() => Saving = Task.WhenAll(Saving, CopyAsync(null));
 
     private bool CanOpenChat() => ModelSettings?.ChatAddress is not null;
 
     /// <summary>Promptu nie ma w adresie, bo trafiłby do historii przeglądarki; osoba wkleja go sama.</summary>
     [RelayCommand(CanExecute = nameof(CanOpenChat))]
-    private Task OpenChatAsync() => CopyAsync(ModelSettings?.ChatAddress);
+    private Task OpenChatAsync() => Saving = Task.WhenAll(Saving, CopyAsync(ModelSettings?.ChatAddress));
 
     /// <param name="chat">Strona do otwarcia po skopiowaniu; null = tylko skopiuj.</param>
     private async Task CopyAsync(string? chat)
@@ -347,13 +359,14 @@ public sealed partial class AiPromptViewModel : ObservableObject
         var said = Message;
         try
         {
-            Message = $"{said} Zapisuję model przy zgłoszeniu…";
+            (Message, SaveProblem) = ($"{said} Zapisuję model przy zgłoszeniu…", null);
             var result = await _saveModel!(model);
             Message = result is null ? said : $"{said} {result}";
         }
         catch (IssueChangeException ex)
         {
-            (IsError, Message) = (true, $"{said} Nie udało się zapisać modelu. {ex.Message}");
+            SaveProblem = $"Nie udało się zapisać modelu. {ex.Message}";
+            (IsError, Message) = (true, $"{said} {SaveProblem}");
         }
     }
 }

@@ -7,6 +7,19 @@ namespace FixSpark.Tests;
 public sealed class IssueListViewModelTests
 {
     [Fact]
+    public async Task Closing_the_notice_is_remembered()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var hidden = 0;
+        var list = desk.NewList(noticeHidden: () => hidden++);
+        list.Notice = "Stare dane";
+        list.HideNoticeCommand.Execute(null);
+        Assert.Null(list.Notice);
+        Assert.Equal(1, hidden);
+    }
+
+    [Fact]
     public async Task Filters_combine_and_survive_a_restart()
     {
         using var desk = new Desk(Desk.Program(), Desk.Program("p2", "Drugi") with { IssuesRepository = "ktos/pliki" });

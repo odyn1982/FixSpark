@@ -422,6 +422,52 @@ public sealed class StartArgumentsTests
         Assert.False(StartArguments.IsPublished(exe, temporary));
     }
 
+    /// <summary>Przeglądarka zapisuje „FixSpark (1).exe”, a wydanie może mieć „FixSpark-1.2.0.exe”. Dane obok programu są te same.</summary>
+    [Fact]
+    public void Name_of_the_file_does_not_choose_the_data_folder()
+    {
+        using var folder = new TempFolder();
+        var temporary = Directory.CreateDirectory(folder.File("temp")).FullName;
+        foreach (var name in new[] { "FixSpark.exe", "FixSpark-1.2.0.exe", "FixSpark (1).exe", "zgloszenia.exe" })
+        {
+            Assert.True(StartArguments.IsInPlace(folder.File(name), folder.Path, temporary));
+            Assert.False(StartArguments.IsInPlace(Path.Combine(temporary, "zip", name), Path.Combine(temporary, "zip"), temporary));
+        }
+
+        Assert.False(StartArguments.IsInPlace(null, folder.Path, temporary));
+
+        // Budowany przez programistę: „dotnet FixSpark.dll” i FixSpark.exe z biblioteką obok.
+        var built = Directory.CreateDirectory(folder.File("bin")).FullName;
+        File.WriteAllText(Path.Combine(built, "FixSpark.dll"), "");
+        Assert.False(StartArguments.IsInPlace(folder.File("dotnet.exe"), built, temporary));
+        Assert.False(StartArguments.IsInPlace(Path.Combine(built, "FixSpark.exe"), built, temporary));
+    }
+
+    /// <summary>Do tego samego folderu prowadzą też skrót, dysk sieciowy i ścieżka sieciowa, więc ścieżka nie rozpoznaje właściciela.</summary>
+    [Fact]
+    public void Owner_of_a_folder_is_the_same_through_every_path()
+    {
+        using var folder = new TempFolder();
+        var data = Directory.CreateDirectory(folder.File("dane")).FullName;
+        Directory.CreateSymbolicLink(folder.File("skrot"), data);
+        string first;
+        using (FolderLock.TryTake(data))
+        {
+            first = FolderLock.Owner(data)!;
+            Assert.Equal(first, FolderLock.Owner(folder.File("skrot")));
+            Assert.Null(FolderLock.TryTake(folder.File("skrot")));
+            Assert.Equal(first, FolderLock.Owner(data));
+        }
+
+        // Skopiowany folder ma po uruchomieniu innego właściciela.
+        using (FolderLock.TryTake(data))
+        {
+            Assert.NotEqual(first, FolderLock.Owner(data));
+        }
+
+        Assert.False(DataFolder.HasData(data));
+    }
+
     /// <summary>Przykład z opisu ma naprawdę działać.</summary>
     [Fact]
     public void Example_in_the_manual_is_read_whole()

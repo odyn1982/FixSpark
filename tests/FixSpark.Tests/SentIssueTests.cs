@@ -103,6 +103,27 @@ public sealed class SentIssueTests
         await sending;
     }
 
+    /// <summary>Wysyłka znajduje program także po nazwie, więc lista też.</summary>
+    [Fact]
+    public async Task Report_of_a_program_added_again_appears_at_once()
+    {
+        using var desk = new Desk(Desk.Program("nowy"));
+        await desk.Ui;
+        await desk.Queue.AddAsync(Sample.Report() with { ProgramId = "dawny", ProgramName = "Mój program" }, [], default);
+        var list = desk.NewList();
+        await list.StartAsync();
+        desk.GitHub.HideIssues = true;
+        using var stop = new CancellationTokenSource();
+
+        var sending = desk.Sending.StartAsync(stop.Token);
+        await Desk.UntilAsync(() => desk.Sending.Items.Any(item => item.IsDone));
+        await list.RefreshAsync(whole: true);
+        await Desk.UntilAsync(() => list.Rows.Count == 1);
+
+        await stop.CancelAsync();
+        await sending;
+    }
+
     [Fact]
     public async Task Sent_issue_hidden_by_the_filters_is_announced()
     {

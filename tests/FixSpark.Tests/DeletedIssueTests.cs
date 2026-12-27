@@ -76,6 +76,32 @@ public sealed class DeletedIssueTests
         Assert.Empty(list.Rows);
     }
 
+    /// <summary>Jedno świeżo wysłane, którego lista z GitHuba jeszcze nie pokazuje, nie zatrzymuje sprawdzania usuniętych.</summary>
+    [Fact]
+    public async Task Many_deleted_issues_go_away_at_once_next_to_a_fresh_one()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        for (var i = 0; i < 20; i++)
+        {
+            desk.GitHub.Add("a" + i);
+        }
+
+        var list = desk.NewList();
+        await list.StartAsync();
+        var fresh = desk.GitHub.Issues[^1];
+        for (var i = 0; i < 15; i++)
+        {
+            desk.GitHub.Issues.RemoveAt(2);
+        }
+
+        desk.GitHub.Before = request => request.Path.EndsWith("/issues", StringComparison.Ordinal) && request.Method == "GET"
+            ? FakeGitHub.Json(200, new JsonArray([.. desk.GitHub.Issues.Where(issue => issue != fresh).Select(issue => issue.DeepClone())])) : null;
+        await list.RefreshCommand.ExecuteAsync(null);
+
+        Assert.Equal(["#20", "#19", "#18", "#2", "#1"], list.Rows.Select(row => row.Number));
+    }
+
     [Theory]
     [InlineData("status")]
     [InlineData("odpowiedź")]
@@ -141,6 +167,27 @@ public sealed class DeletedIssueTests
         // Bez tekstu nie ma czego pokazywać.
         list.Details!.ReplyText = "";
         await list.RefreshCommand.ExecuteAsync(null);
+        Assert.Null(list.Details);
+    }
+
+    [Fact]
+    public async Task Message_about_a_deleted_issue_goes_away_with_the_reply()
+    {
+        using var desk = new Desk(Desk.Program());
+        var (list, gone) = await StartedAsync(desk);
+        list.Select([list.Rows[0]]);
+        list.Details!.ReplyText = "Zaczęty tekst";
+        desk.GitHub.Issues.Remove(gone);
+        await list.RefreshCommand.ExecuteAsync(null);
+        Assert.Contains("#2", list.Message);
+
+        desk.Dialogs.Answers.Enqueue("Pisz dalej");
+        list.Details!.CancelReplyCommand.Execute(null);
+        Assert.NotNull(list.Message);
+        desk.Dialogs.Answers.Enqueue("Usuń odpowiedź");
+        list.Details!.CancelReplyCommand.Execute(null);
+
+        Assert.Null(list.Message);
         Assert.Null(list.Details);
     }
 

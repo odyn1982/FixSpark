@@ -21,6 +21,25 @@ public sealed class StartLoadingTests
     }
 
     [Fact]
+    public async Task First_loading_after_adding_a_program_says_that_it_loads()
+    {
+        using var desk = new Desk();
+        await desk.Ui;
+        desk.Dialogs.OnSettings = () => Task.Run(() => desk.Settings.UpdateAsync(config => config with { Programs = [Desk.Program()] })).Wait();
+        var list = desk.NewList();
+        string? seen = null;
+        desk.GitHub.Before = _ =>
+        {
+            seen ??= list.EmptyText;
+            return null;
+        };
+
+        await list.StartAsync();
+
+        Assert.Equal("Wczytuję zgłoszenia…", seen);
+    }
+
+    [Fact]
     public async Task Loading_is_visible_until_the_first_answer()
     {
         using var desk = new Desk();

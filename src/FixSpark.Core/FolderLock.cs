@@ -6,19 +6,52 @@ namespace FixSpark.Core;
 /// </summary>
 public static class FolderLock
 {
+    internal const string LockName = "fixspark.lock";
+    internal const string OwnerName = "fixspark.id";
+
     /// <returns>Blokada do końca działania programu albo null, gdy folderu używa inny FixSpark.</returns>
     /// <exception cref="UnauthorizedAccessException">Do folderu nie da się pisać.</exception>
     /// <exception cref="IOException">Folderu nie da się utworzyć albo dysk zgłasza błąd.</exception>
     public static IDisposable? TryTake(string folder)
     {
         Directory.CreateDirectory(folder);
+        FileStream taken;
         try
         {
-            return new FileStream(Path.Combine(folder, "fixspark.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            taken = new FileStream(Path.Combine(folder, LockName), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         }
         catch (IOException ex) when (IsInUse(ex))
         {
             return null;
+        }
+
+        try
+        {
+            SafeFile.WriteText(Path.Combine(folder, OwnerName), Guid.NewGuid().ToString("N"));
+            return taken;
+        }
+        catch
+        {
+            taken.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Znak bieżącego właściciela folderu, nowy przy każdym zajęciu. Po nim drugie uruchomienie znajduje pierwsze,
+    /// bo do tego samego folderu mogą prowadzić różne ścieżki: skrót, litera dysku i ścieżka sieciowa.
+    /// </summary>
+    /// <returns>Null, gdy folder zajęła wersja, która go nie zapisuje.</returns>
+    public static string? Owner(string folder)
+    {
+        var path = Path.Combine(folder, OwnerName);
+        try
+        {
+            return File.Exists(path) ? File.ReadAllText(path) : null;
+        }
+        catch (IOException)
+        {
+            return null; // Właśnie się zapisuje.
         }
     }
 

@@ -376,9 +376,13 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
         string.Equals(ProgramProfile.ParseRepository(program.IssuesRepository), name, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Program usunięty i dodany od nowa ma inny identyfikator, dlatego liczy się też nazwa.</summary>
-    private static ProgramProfile FindProgram(AppConfig settings, Report report) =>
+    /// <summary>Program zgłoszenia, także dodany od nowa pod tą samą nazwą; null, gdy nie ma go już w ustawieniach.</summary>
+    internal static ProgramProfile? ProgramOf(AppConfig settings, Report report) =>
         settings.Programs.FirstOrDefault(program => program.Id == report.ProgramId)
-        ?? settings.Programs.FirstOrDefault(program => string.Equals(program.Name, report.ProgramName, StringComparison.OrdinalIgnoreCase))
+        ?? settings.Programs.FirstOrDefault(program => string.Equals(program.Name, report.ProgramName, StringComparison.OrdinalIgnoreCase));
+
+    private static ProgramProfile FindProgram(AppConfig settings, Report report) =>
+        ProgramOf(settings, report)
         ?? throw new SendException($"Programu „{report.ProgramName}” nie ma już na liście. Dodaj go w Ustawieniach pod tą samą nazwą, a zgłoszenie wyjdzie.");
 
     private static RepositoryAccess Access(string? repository, string? token, string purpose, ProgramProfile program)

@@ -74,9 +74,12 @@ public sealed class OpenChatTests
             model!.AsObject().Remove("ChatLink");
         }
 
+        json.AsObject().Remove("SaveAiModel");
+
         File.WriteAllText(path, json.ToJsonString());
 
         Assert.Equal(["https://claude.ai/code", "https://chatgpt.com/codex", "", ""], store.Load().AiModels.Select(model => model.ChatLink));
+        Assert.True(store.Load().SaveAiModel);
         Assert.Equal(["https://claude.ai/code", "https://chatgpt.com/codex"], AppConfig.DefaultAiModels.Select(model => model.ChatLink));
     }
 
@@ -121,6 +124,8 @@ public sealed class OpenChatTests
         Assert.Contains("GPT", prompt.Message);
         Assert.False(prompt.IsError);
 
+        Assert.Equal(chat, desk.Dialogs.Opened.Count == 1);
+
         // Ten sam model drugi raz nie wysyła niczego.
         var writes = desk.GitHub.Writes.Count();
         await prompt.CopyCommand.ExecuteAsync(null);
@@ -158,6 +163,79 @@ public sealed class OpenChatTests
         Assert.StartsWith("Skopiowane.", prompt.Message);
         Assert.Contains("Nie udało się zapisać modelu", prompt.Message);
         Assert.Contains("#1", prompt.Message);
+    }
+
+    [Fact]
+    public async Task Grey_button_says_why_in_the_window()
+    {
+        using var desk = new Desk(Desk.Program());
+        var prompt = await PromptAsync(desk, "model: Claude");
+        Assert.Null(prompt.ChatProblem);
+        var changed = new List<string?>();
+        prompt.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        prompt.Model = ReportViewModel.None;
+
+        Assert.Contains("Wybierz model", prompt.ChatProblem);
+        Assert.Contains(nameof(prompt.ChatProblem), changed);
+        Assert.EndsWith("przy zgłoszeniu", prompt.SaveModelText);
+    }
+
+    [Fact]
+    public async Task Saving_the_model_names_many_issues()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        desk.GitHub.Add("a");
+        desk.GitHub.Add("b");
+        var list = desk.NewList();
+        await list.StartAsync();
+        list.Select(list.Rows);
+        await list.PromptCommand.ExecuteAsync(null);
+        Assert.EndsWith("przy tych zgłoszeniach (2)", desk.Dialogs.Prompt!.SaveModelText);
+    }
+
+    /// <summary>Okno promptu jest już zamknięte, więc nieudany zapis musi być widać na liście.</summary>
+    [Fact]
+    public async Task Saving_that_outlives_the_window_ends_in_the_list()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        desk.GitHub.Add("a", labels: ["model: Claude"]);
+        var list = desk.NewList();
+        await list.StartAsync();
+        list.Select(list.Rows);
+        var answer = new TaskCompletionSource();
+        Task copying = Task.CompletedTask;
+        desk.Dialogs.OnPrompt = prompt =>
+        {
+            prompt.Model = "GPT";
+            desk.GitHub.Before = request =>
+            {
+                if (request.Method != "GET")
+                {
+                    answer.Task.Wait();
+                    return FakeGitHub.Reply(403, "Resource not accessible");
+                }
+
+                return null;
+            };
+            copying = prompt.CopyCommand.ExecuteAsync(null);
+        };
+
+        await list.PromptCommand.ExecuteAsync(null);
+        desk.Time.Endless.Add(TimeSpan.FromSeconds(10));
+        var closing = list.CloseAsync();
+        await Task.Delay(50);
+        Assert.False(closing.IsCompleted);
+        answer.SetResult();
+
+        Assert.False(await closing);
+        await copying;
+        Assert.True(list.IsError);
+        Assert.Contains("Nie udało się zapisać modelu", list.Message);
+        Assert.Contains("#1", list.Message);
+        Assert.True(await list.CloseAsync());
     }
 
     private static async Task<AiPromptViewModel> PromptAsync(Desk desk, string label)

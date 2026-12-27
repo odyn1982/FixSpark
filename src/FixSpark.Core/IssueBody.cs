@@ -44,6 +44,9 @@ internal sealed partial record IssueBody(string Description, string Rest, string
         return Rest.Length == 0 ? text : text + ReportText.ClosingFence(text) + (Rest.StartsWith('\n') ? "" : "\n\n") + Rest;
     }
 
+    /// <summary>Opis był za długi: w zgłoszeniu jest jego początek, a całość w pliku.</summary>
+    public bool IsCut => Rest.TrimStart('\n').StartsWith("*Skrócono. Całość jest w pliku „opis.txt”.*", StringComparison.Ordinal);
+
     // Czytane od końca, bo tylko koniec jest na pewno nasz, a osoba mogła wpisać w opisie cokolwiek. Kolejność części jest w ReportText.Body.
     [GeneratedRegex(
         @"(?:(?:^|\n\n)\*Skrócono\. Całość jest w pliku „opis\.txt”\.\*)?" +

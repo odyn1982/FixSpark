@@ -25,7 +25,7 @@ internal static class SingleInstance
     {
         using var user = WindowsIdentity.GetCurrent();
         using var process = Process.GetCurrentProcess();
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{user.User?.Value ?? user.Name}|{process.SessionId}|{Path.GetFullPath(folder).ToUpperInvariant()}"));
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{user.User?.Value ?? user.Name}|{process.SessionId}|{FolderLock.Owner(folder) ?? Path.GetFullPath(folder).ToUpperInvariant()}"));
         return "FixSpark-" + Convert.ToHexString(hash)[..16];
     }
 
@@ -36,7 +36,6 @@ internal static class SingleInstance
     /// <exception cref="UnauthorizedAccessException">Do folderu nie da się pisać.</exception>
     public static bool TryStart(string folder, StartArguments arguments, out IDisposable? folderLock)
     {
-        var channel = ChannelName(folder);
         for (var clock = Stopwatch.StartNew(); ;)
         {
             folderLock = FolderLock.TryTake(folder);
@@ -53,7 +52,7 @@ internal static class SingleInstance
             }
 
             var connect = TimeSpan.FromMilliseconds(Math.Min(300, left.TotalMilliseconds));
-            if (Task.Run(() => StartChannel.SendAsync(channel, arguments, Limit, connect, LetToFront)).GetAwaiter().GetResult())
+            if (Task.Run(() => StartChannel.SendAsync(ChannelName(folder), arguments, Limit, connect, LetToFront)).GetAwaiter().GetResult())
             {
                 return true;
             }
@@ -78,11 +77,13 @@ internal static class SingleInstance
     }
 
     /// <summary>Zapisuje w Windows, gdzie leży program, żeby inne programy mogły go znaleźć.</summary>
-    public static void RememberPlace()
+    /// <param name="hasData">Bez danych nie zastępuje kopii, która je ma: przy następnym starcie nie dałoby się ich znaleźć.</param>
+    public static void RememberPlace(bool hasData)
     {
         try
         {
-            if (StartArguments.IsPublished(Environment.ProcessPath, Path.GetTempPath()))
+            if (StartArguments.IsPublished(Environment.ProcessPath, Path.GetTempPath())
+                && (hasData || DataFolder.FindOther(Path.GetDirectoryName(Environment.ProcessPath)!, RememberedPlace()) is null))
             {
                 using var key = Registry.CurrentUser.CreateSubKey(@"Software\FixSpark");
                 key.SetValue("Sciezka", Environment.ProcessPath!);
@@ -91,6 +92,20 @@ internal static class SingleInstance
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
         {
             // Inny program zapyta wtedy o plik. FixSparkowi to nie przeszkadza.
+        }
+    }
+
+    /// <summary>Plik programu, który ostatnio zapisał swoje miejsce.</summary>
+    public static string? RememberedPlace()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\FixSpark");
+            return key?.GetValue("Sciezka") as string;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
+        {
+            return null;
         }
     }
 

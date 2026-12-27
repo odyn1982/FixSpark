@@ -144,7 +144,7 @@
         <DockPanel Margin="0,2,0,5" Visibility="{Binding Message, Converter={StaticResource Shown}}">
           <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Top" Style="{StaticResource CloseIconButton}" AutomationProperties.Name="Ukryj tę wiadomość" ToolTip="Ukryj" Command="{Binding HideMessageCommand}" Visibility="{Binding CanStop, Converter={StaticResource ShownWhenEmpty}}" />
           <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" Content="_Przerwij" ToolTip="Zaczęta zmiana zgłoszenia się dokończy, a następne już nie ruszą" Command="{Binding StopCommand}" Visibility="{Binding CanStop, Converter={StaticResource Shown}}" />
-          <ScrollViewer Focusable="False" MaxHeight="110" VerticalAlignment="Center" VerticalScrollBarVisibility="Auto">
+          <ScrollViewer Focusable="{Binding IsError}" FocusVisualStyle="{StaticResource FocusFrame}" AutomationProperties.Name="Wiadomość" MaxHeight="110" VerticalAlignment="Center" VerticalScrollBarVisibility="Auto">
             <TextBlock Text="{Binding Message}" local:LiveRegion.Setting="Assertive">
               <TextBlock.Style>
                 <Style TargetType="TextBlock" BasedOn="{StaticResource InfoText}">
@@ -169,7 +169,7 @@
               <MenuItem Style="{StaticResource BarItem}" Header="{Binding LabelMenu.Header}" HeaderStringFormat="{}{0} ▾" ItemsSource="{Binding LabelMenu.Choices}" ItemContainerStyle="{StaticResource ActionChoice}" IsEnabled="{Binding CanChange}" />
           </Menu>
           <Button Margin="0,3,8,3" Content="Ed_ytuj…" AutomationProperties.Name="Edytuj zgłoszenie" ToolTip="F2" Command="{Binding EditCommand}" />
-          <Button Margin="0,3,8,3" Content="_Dodaj odpowiedź…" Command="{Binding ReplyCommand}" Click="OnReply" />
+          <Button Margin="0,3,8,3" Content="Odpowie_dz…" AutomationProperties.Name="Dodaj odpowiedź" Command="{Binding ReplyCommand}" Click="OnReply" />
           <Button Margin="0,3,8,3" Content="Gene_ruj prompt AI…" Command="{Binding PromptCommand}" />
           <Button Margin="0,3" Content="Otwórz na _GitHubie" ToolTip="Enter albo dwa kliknięcia" Command="{Binding OpenCommand}" />
         </WrapPanel>
@@ -243,7 +243,7 @@
             <Border Margin="0,0,0,6" Padding="12,6" Style="{StaticResource InfoBox}" Visibility="{Binding Notice, Converter={StaticResource Shown}}">
               <DockPanel>
                 <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Top" Style="{StaticResource CloseIconButton}" AutomationProperties.Name="Ukryj tę wiadomość" ToolTip="Ukryj" Command="{Binding HideNoticeCommand}" />
-                <TextBlock VerticalAlignment="Center" Style="{StaticResource InfoText}" Text="{Binding Notice}" />
+                <TextBlock VerticalAlignment="Center" Style="{StaticResource InfoText}" Text="{Binding Notice}" local:LiveRegion.Setting="Polite" />
               </DockPanel>
             </Border>
             <Border Margin="0,0,0,6" Padding="12,6" Style="{StaticResource InfoBox}" Visibility="{Binding HiddenText, Converter={StaticResource Shown}}">
@@ -314,7 +314,7 @@
               <MenuItem Header="Otwórz na GitHubie" InputGestureText="Enter" Command="{Binding OpenCommand}" />
               <MenuItem Header="Edytuj zgłoszenie…" InputGestureText="F2" Command="{Binding EditCommand}" />
               <MenuItem Header="Generuj prompt AI…" Command="{Binding PromptCommand}" />
-              <MenuItem Header="Dodaj odpowiedź…" Command="{Binding ReplyCommand}" Click="OnReply" />
+              <MenuItem Header="Odpowiedz…" Command="{Binding ReplyCommand}" Click="OnReply" />
               <Separator />
                 <MenuItem Header="{Binding StatusMenu.Header}" ItemsSource="{Binding StatusMenu.Choices}" ItemContainerStyle="{StaticResource ActionChoice}" IsEnabled="{Binding CanChange}" />
                 <MenuItem Header="{Binding ModelMenu.Header}" ItemsSource="{Binding ModelMenu.Choices}" ItemContainerStyle="{StaticResource ActionChoice}" IsEnabled="{Binding CanChange}" />
@@ -336,7 +336,7 @@
                     </DataTemplate>
                   </GridViewColumn.CellTemplate>
                 </GridViewColumn>
-                <GridViewColumn Width="140">
+                <GridViewColumn x:Name="ProgramColumn" Width="140">
                   <GridViewColumnHeader HorizontalContentAlignment="Left" Content="{Binding Headers.Program}" Command="{Binding SortByCommand}" CommandParameter="Program" />
                   <GridViewColumn.CellTemplate>
                     <DataTemplate DataType="{x:Type core:IssueRow}">
@@ -368,7 +368,7 @@
                     </DataTemplate>
                   </GridViewColumn.CellTemplate>
                 </GridViewColumn>
-                <GridViewColumn Width="96">
+                <GridViewColumn x:Name="ModelColumn" Width="96">
                   <GridViewColumnHeader HorizontalContentAlignment="Left" Content="{Binding Headers.AiModel}" Command="{Binding SortByCommand}" CommandParameter="AiModel" />
                   <GridViewColumn.CellTemplate>
                     <DataTemplate DataType="{x:Type core:IssueRow}">
@@ -376,7 +376,7 @@
                     </DataTemplate>
                   </GridViewColumn.CellTemplate>
                 </GridViewColumn>
-                <GridViewColumn Width="110">
+                <GridViewColumn x:Name="AuthorColumn" Width="110">
                   <GridViewColumnHeader HorizontalContentAlignment="Left" Content="{Binding Headers.Author}" Command="{Binding SortByCommand}" CommandParameter="Author" />
                   <GridViewColumn.CellTemplate>
                     <DataTemplate DataType="{x:Type core:IssueRow}">

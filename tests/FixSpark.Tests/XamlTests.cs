@@ -446,6 +446,39 @@ public sealed partial class XamlTests
 
     /// <summary>Schowane okno żyje dalej, a „Zakończ” i zamykanie Windows idą zwykłą drogą.</summary>
     [Fact]
+    public void Edit_window_takes_the_keyboard_back()
+    {
+        var code = File.ReadAllText(Folder("EditIssueWindow.xaml.cs"));
+        Assert.Contains("nameof(EditIssueViewModel.IsReady)", code);
+        Assert.Contains("_lastField", code);
+    }
+
+    /// <summary>Tekst drugiej osoby z pytania o konflikt trzeba czasem dokleić do swojego.</summary>
+    [Fact]
+    public void Text_of_a_question_can_be_copied()
+    {
+        var body = Named(Load("MessageWindow"))["Body"];
+        Assert.Equal("TextBox", body.Name.LocalName);
+        Assert.Equal("True", body.Attribute("IsReadOnly")?.Value);
+    }
+
+    [Theory]
+    [InlineData("EditIssueWindow", "{Binding Problem}")]
+    [InlineData("MainWindow", "{Binding Message}")]
+    public void Long_message_scrolls_from_the_keyboard(string name, string text)
+    {
+        var message = Load(name).Descendants(Ui + "TextBlock").Single(block => block.Attribute("Text")?.Value == text);
+        Assert.NotEqual("False", message.Ancestors(Ui + "ScrollViewer").First().Attribute("Focusable")?.Value);
+    }
+
+    [Theory]
+    [InlineData("MainWindow", "{Binding Notice}")]
+    [InlineData("AiPromptWindow", "{Binding ChatProblem}")]
+    [InlineData("EditIssueWindow", "{Binding SavingText}")]
+    public void Late_messages_are_read_out(string name, string text) =>
+        Assert.Contains(Load(name).Descendants(Ui + "TextBlock"), block => block.Attribute("Text")?.Value == text && block.Attributes().Any(attribute => attribute.Name.LocalName == "LiveRegion.Setting"));
+
+    [Fact]
     public void Main_window_asks_the_tray_before_closing()
     {
         var code = File.ReadAllText(Folder("MainWindow.xaml.cs"));
@@ -496,7 +529,7 @@ public sealed partial class XamlTests
     [Fact]
     public void Address_that_did_not_open_can_be_copied()
     {
-        var box = Assert.Single(Load("MessageWindow").Descendants(Ui + "TextBox"));
+        var box = Named(Load("MessageWindow"))["AddressBox"];
         Assert.Equal("True", (string?)box.Attribute("IsReadOnly"));
     }
 

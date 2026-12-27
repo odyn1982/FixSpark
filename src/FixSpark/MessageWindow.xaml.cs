@@ -3,11 +3,12 @@ using System.Windows.Controls;
 
 namespace FixSpark;
 
-/// <summary>Pytanie z przyciskami, które mówią, co zrobią. Enter wybiera ostatni, bezpieczny przycisk, a Esc zamyka.</summary>
+/// <summary>Pytanie z przyciskami, które mówią, co zrobią. Enter i Esc wybierają ostatni, bezpieczny przycisk.</summary>
 public partial class MessageWindow : Window
 {
     /// <param name="address">Adres w polu, z którego można go skopiować; null, gdy go nie ma.</param>
-    public MessageWindow(string title, string text, IReadOnlyList<string> buttons, string? address = null)
+    /// <param name="main">Inny przycisk dla klawisza Enter; null = ostatni.</param>
+    public MessageWindow(string title, string text, IReadOnlyList<string> buttons, string? address = null, int? main = null)
     {
         InitializeComponent();
         MaxHeight = SystemParameters.WorkArea.Height;
@@ -28,15 +29,20 @@ public partial class MessageWindow : Window
         for (var i = 0; i < buttons.Count; i++)
         {
             var answer = i;
-            var isLast = i == buttons.Count - 1;
-            var button = new Button { Content = buttons[i], Margin = new Thickness(8, 4, 0, 4), IsDefault = isLast, IsCancel = isLast };
+            var isMain = i == (main ?? buttons.Count - 1);
+            var button = new Button { Content = buttons[i], Margin = new Thickness(8, 4, 0, 4), IsDefault = isMain, IsCancel = i == buttons.Count - 1 };
             button.Click += (_, _) =>
             {
                 Answer = answer;
                 Close();
             };
+            if (isMain && main is not null)
+            {
+                button.Style = (Style)FindResource("PrimaryButton");
+            }
+
             Buttons.Children.Add(button);
-            if (isLast && address is null)
+            if (isMain && address is null)
             {
                 Loaded += (_, _) => button.Focus();
             }

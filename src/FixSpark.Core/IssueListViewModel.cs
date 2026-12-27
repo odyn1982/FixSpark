@@ -27,6 +27,7 @@ public sealed partial class IssueListViewModel : ObservableObject
 
     // O tyle brakujących zgłoszeń FixSpark pyta po numerze przy jednym odświeżeniu.
     private const int MaxChecks = 10;
+    private const int MaxTens = 5;
 
     // Do tylu zgłoszeń w repozytorium całość to najwyżej 3 strony, więc nie ma na czym oszczędzać.
     private const int MaxWhole = 300;
@@ -87,6 +88,9 @@ public sealed partial class IssueListViewModel : ObservableObject
     private CancellationTokenSource? _refreshWait;
     private IReadOnlyList<IssueRow> _toShow = [];
     private Task _changing = Task.CompletedTask;
+    private Task _savingModel = Task.CompletedTask;
+    private bool _hasUnsavedModel;
+    private string? _lostMessage;
     private long _change;
     private double _detailsShare;
     private int _refreshMinutes;
@@ -490,13 +494,20 @@ public sealed partial class IssueListViewModel : ObservableObject
         }
 
         _stopsChanging = _isClosing = true;
-        await Task.WhenAny(Task.WhenAll(sending.Select(details => details.Sending).Append(_changing)), Task.Delay(CloseWait, _time));
+        _hasUnsavedModel = false;
+        await Task.WhenAny(Task.WhenAll(sending.Select(details => details.Sending).Append(_changing).Append(_savingModel)), Task.Delay(CloseWait, _time));
         var failed = sending.Where(details => details is { IsSending: false, HasReply: true }).ToList();
         if (failed.Count > 0)
         {
             _isClosing = false;
             var reasons = failed.Select(details => details.ReplyProblem is { } problem ? $"\n{details.Row.Number}: {problem}" : "");
             Say($"Okno zostaje otwarte, bo nie udało się wysłać odpowiedzi do {string.Join(", ", failed.Select(details => details.Row.Number))}.{string.Concat(reasons)}", isError: true);
+            return false;
+        }
+
+        if (_hasUnsavedModel)
+        {
+            _isClosing = false; // Powód jest już w wiadomości na dole.
             return false;
         }
 
@@ -593,8 +604,15 @@ public sealed partial class IssueListViewModel : ObservableObject
     [RelayCommand]
     private void HideMessage() => Message = null;
 
+    /// <summary>Osoba zamknęła wiadomość o miejscu danych.</summary>
+    public Action? NoticeHidden { get; init; }
+
     [RelayCommand]
-    private void HideNotice() => Notice = null;
+    private void HideNotice()
+    {
+        Notice = null;
+        NoticeHidden?.Invoke();
+    }
 
     [RelayCommand]
     private void NewReport() => _dialogs.ShowReport();
@@ -613,6 +631,7 @@ public sealed partial class IssueListViewModel : ObservableObject
         var config = _settings.Current;
         _loadedPrograms = config.Programs;
         IsLoading = true;
+        ShowEmptyText(); // Mogło trwać już wcześniej, a programy doszły dopiero teraz.
         var isOffline = false;
         using var slots = new SemaphoreSlim(MaxLoads);
         try
@@ -730,15 +749,31 @@ public sealed partial class IssueListViewModel : ObservableObject
         var listed = batch.Issues.Select(issue => issue.Number).ToHashSet();
         var missing = _loaded.GetValueOrDefault(repository)?.Rows.Values.Select(row => row.Data).Where(issue => !listed.Contains(issue.Number))
             .OrderByDescending(issue => issue.Number).ToList() ?? [];
-        var kept = new List<IssueData>();
-        foreach (var issue in missing.Take(MaxChecks))
+        var (kept, inTen) = (new List<IssueData>(), 0);
+        for (var i = 0; i < missing.Count; i++)
         {
+            if (i > 0 && i % MaxChecks == 0)
+            {
+                if (kept.Count == 0)
+                {
+                    return kept; // Lista jest pełna, więc pozostałych też nie ma.
+                }
+
+                if (inTen == MaxChecks || i == MaxChecks * MaxTens)
+                {
+                    return [.. kept, .. missing.Skip(i)]; // Lista jest niepełna; o pozostałe zapytają następne odświeżenia.
+                }
+            }
+
+            inTen = i % MaxChecks == 0 ? 0 : inTen;
+            var issue = missing[i];
             try
             {
                 var fresh = await Task.Run(() => _issues.FindAsync(program, issue.Number, _stop.Token));
                 if (IssueItem.IsSame(fresh.Url, issue.Url))
                 {
                     kept.Add(fresh);
+                    inTen++;
                 }
             }
             catch (GitHubException ex)
@@ -746,12 +781,12 @@ public sealed partial class IssueListViewModel : ObservableObject
                 if (!ex.IsGone)
                 {
                     kept.Add(issue);
+                    inTen++;
                 }
             }
         }
 
-        // Gdy choć jedno istnieje, lista jest niepełna i nic nie mówi o pozostałych; sprawdzą je następne odświeżenia.
-        return kept.Count == 0 ? kept : [.. kept, .. missing.Skip(MaxChecks)];
+        return kept;
     }
 
     /// <param name="kept">Zgłoszenia, których nie ma w <paramref name="batch"/>, a mają zostać.</param>
@@ -782,10 +817,9 @@ public sealed partial class IssueListViewModel : ObservableObject
             }
 
             // Tekst ma zostać, choć nie ma go już dokąd wysłać.
-            var lost = Unsent().Where(details => gone.Contains(details.Row)).Select(details => details.Row.Number).ToList();
-            if (lost.Count > 0)
+            if (Unsent().Exists(details => gone.Contains(details.Row)))
             {
-                Say($"Zgłoszenia {string.Join(", ", lost)} nie ma już na GitHubie, a odpowiedź nie jest wysłana. Tekst jest w szczegółach, gdy nic nie jest zaznaczone na liście. Skopiuj go albo usuń przyciskiem „Anuluj”.", isError: true);
+                SayLost();
                 if (Details is not { HasReply: true })
                 {
                     SetSelection([]);
@@ -799,6 +833,29 @@ public sealed partial class IssueListViewModel : ObservableObject
         SaveCache(loaded);
         loaded.Arrived = _watch.Find(repository, [.. batch.Issues.Concat(kept)], IsOwn);
         InCache(_watch.Save());
+    }
+
+    /// <summary>Mówi o odpowiedziach do zgłoszeń, których już nie ma, albo usuwa tę wiadomość, gdy nie ma już odpowiedzi.</summary>
+    private void SayLost()
+    {
+        var known = AllRows().ToHashSet();
+        var lost = Unsent().Select(details => details.Row).Where(row => !known.Contains(row)).Select(row => row.Number).ToList();
+        _lostMessage = lost.Count == 0 ? null
+            : $"Zgłoszenia {string.Join(", ", lost)} nie ma już na GitHubie, a odpowiedź nie jest wysłana. Tekst jest w szczegółach, gdy nic nie jest zaznaczone na liście. Skopiuj go albo usuń przyciskiem „Anuluj”.";
+        (IsError, Message) = (lost.Count > 0, _lostMessage);
+    }
+
+    private void OnReplyDropped()
+    {
+        if (Message is not null && Message == _lostMessage)
+        {
+            SayLost();
+        }
+
+        if (!HasSelection)
+        {
+            ShowDetails();
+        }
     }
 
     /// <summary>Kopia na dysku zapisuje się w tle, po kolei. To tylko kopia, więc nieudany zapis niczego nie psuje.</summary>
@@ -890,7 +947,7 @@ public sealed partial class IssueListViewModel : ObservableObject
     {
         if (e.PropertyName == nameof(SendingItem.IsDone) && sender is SendingItem { IsDone: true } item)
         {
-            if (item.Result?.Number is { } number && _settings.Current.Programs.FirstOrDefault(program => program.Id == item.Report.ProgramId) is { } program
+            if (item.Result?.Number is { } number && ReportSender.ProgramOf(_settings.Current, item.Report) is { } program
                 && ProgramProfile.ParseRepository(program.IssuesRepository) is { } repository)
             {
                 _watch.MarkOwn(repository, number);
@@ -912,7 +969,7 @@ public sealed partial class IssueListViewModel : ObservableObject
             foreach (var pause in SentPauses)
             {
                 await Task.Delay(pause, _time, _stop.Token);
-                if (_settings.Current.Programs.FirstOrDefault(program => program.Id == item.Report.ProgramId) is not { } program || item.Result?.Number is not { } number)
+                if (ReportSender.ProgramOf(_settings.Current, item.Report) is not { } program || item.Result?.Number is not { } number)
                 {
                     break;
                 }
@@ -1269,6 +1326,8 @@ public sealed partial class IssueListViewModel : ObservableObject
                 ?? new IssueDetailsViewModel(row, _issues, _clipboard, _dialogs, _picture, _time, (comments, message) => OnReplied(row, comments, message), OnReplyFailed, () => _ = RefreshAsync(whole: true));
         if (Details is { } details)
         {
+            details.ReplyDropped -= OnReplyDropped;
+            details.ReplyDropped += OnReplyDropped;
             details.Refresh();
             details.StartLoading();
         }
@@ -1398,6 +1457,7 @@ public sealed partial class IssueListViewModel : ObservableObject
     {
         var row = SelectedRows[0];
         var issue = row.Issue;
+        var place = _dialogs.Place;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
         IssueSource source;
         (_preparing, IsPreparing) = (stop, true);
@@ -1428,6 +1488,13 @@ public sealed partial class IssueListViewModel : ObservableObject
 
         Message = null;
         OnEdited(row, source.Data);
+        if (!Equals(place, _dialogs.Place))
+        {
+            // Osoba robi już coś innego, a okno edycji przejęłoby jej klawisze.
+            Say($"{row.Number} jest gotowe do edycji. Naciśnij F2 albo „Edytuj”.");
+            return;
+        }
+
         _editing = new EditIssueViewModel(row.Issue, source, _issues, _settings, _dialogs, data => OnEdited(row, data), () => _ = RefreshAsync(whole: true));
         _editing.CloseRequested += () => Say($"Zmienione: {row.Number}.{(Rows.Contains(row) ? "" : " Ukrywają je teraz filtry albo wybrana zakładka.")}");
         try
@@ -1492,6 +1559,22 @@ public sealed partial class IssueListViewModel : ObservableObject
 
         Message = null;
         _dialogs.ShowAiPrompt(prompt);
+        if (!prompt.Saving.IsCompleted)
+        {
+            _savingModel = TellAsync(_savingModel);
+        }
+
+        // Okna już nie ma, więc nieudany zapis widać tutaj.
+        async Task TellAsync(Task previous)
+        {
+            await previous;
+            await prompt.Saving;
+            if (prompt.SaveProblem is { } problem)
+            {
+                _hasUnsavedModel = true;
+                Say(problem, isError: true);
+            }
+        }
     }
 
     private async Task<AiPromptViewModel> PreparePromptAsync(ProgramProfile program, IReadOnlyList<IssueRow> rows, List<IssueItem> issues, CancellationToken cancellationToken)

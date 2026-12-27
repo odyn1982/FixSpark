@@ -41,6 +41,8 @@ internal sealed class FakeDialogs : IDialogs
         return index;
     }
 
+    public object? Place { get; set; } = "lista";
+
     public IReadOnlyList<string> PickFiles() => Files;
 
     public string? PickFile(string title, string filter) => Files.FirstOrDefault();
@@ -78,7 +80,14 @@ internal sealed class FakeDialogs : IDialogs
 
     public AiPromptViewModel? Prompt { get; private set; }
 
-    public void ShowAiPrompt(AiPromptViewModel prompt) => Prompt = prompt;
+    /// <summary>Co osoba robi w oknie „Prompt AI”, zanim je zamknie.</summary>
+    public Action<AiPromptViewModel>? OnPrompt { get; set; }
+
+    public void ShowAiPrompt(AiPromptViewModel prompt)
+    {
+        Prompt = prompt;
+        OnPrompt?.Invoke(prompt);
+    }
 
     public EditIssueViewModel? Edit { get; private set; }
 
@@ -164,12 +173,15 @@ internal sealed class Desk : IDisposable
         new(Settings, queue ?? Queue, Sending, new GitHubClient(Http, Time), Clipboard, Dialogs, source => "miniatura " + source.FileName, Time);
 
     /// <summary>Lista zgłoszeń jak po uruchomieniu programu.</summary>
-    public IssueListViewModel NewList(HttpMessageHandler? handler = null)
+    public IssueListViewModel NewList(HttpMessageHandler? handler = null, Action? noticeHidden = null)
     {
         var gitHub = new GitHubClient(handler is null ? Http : new HttpClient(handler), Time);
         return new(
             Settings, new GitHubIssues(gitHub, () => Settings.Current, Time), new IssueCache(Folder.Path), new NewIssueWatch(Folder.Path), Sending, Clipboard, Clipboard, Dialogs,
-            bytes => "obraz " + System.Text.Encoding.UTF8.GetString(bytes), Time);
+            bytes => "obraz " + System.Text.Encoding.UTF8.GetString(bytes), Time)
+        {
+            NoticeHidden = noticeHidden,
+        };
     }
 
     public SettingsViewModel NewSettings() => new(Settings, Queue, new GitHubClient(Http, Time), Dialogs);

@@ -84,6 +84,9 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
         Show();
     }
 
+    /// <summary>Osoba zrezygnowała z odpowiedzi.</summary>
+    internal event Action? ReplyDropped;
+
     internal IssueRow Row { get; }
 
     internal IssueItem Issue { get; private set; }
@@ -267,6 +270,7 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
         }
 
         ClearReply();
+        ReplyDropped?.Invoke();
     }
 
     [RelayCommand]

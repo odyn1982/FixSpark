@@ -3,10 +3,24 @@ namespace FixSpark.Core;
 /// <summary>Folder danych na to uruchomienie.</summary>
 /// <param name="Path">Null = na razie żaden: starszy FixSpark jeszcze działa albo drugi właśnie przenosi dane.</param>
 /// <param name="Notice">Co osoba powinna wiedzieć o miejscu danych; null, gdy nic nowego.</param>
-public sealed record DataPlace(string? Path, string? Notice);
+/// <param name="Found">Dane innej kopii programu; osoba decyduje, co z nimi zrobić, i dopiero wtedy da się wybrać miejsce.</param>
+public sealed record DataPlace(string? Path, string? Notice, string? Found = null);
+
+/// <summary>Co osoba wybrała, gdy znalazły się dane innej kopii programu.</summary>
+public enum DataChoice
+{
+    None,
+
+    /// <summary>Przenieś je tutaj.</summary>
+    Move,
+
+    /// <summary>Zacznij od nowa i nie pytaj więcej.</summary>
+    Fresh,
+}
 
 /// <summary>
-/// Ustala, gdzie są dane: w podfolderze „dane” obok FixSpark.exe. Dane starszej wersji z %APPDATA%\FixSpark przenosi tam raz.
+/// Ustala, gdzie są dane: w podfolderze „dane” obok FixSpark.exe. Dane starszej wersji z %APPDATA%\FixSpark przenosi tam raz,
+/// a dane innej kopii programu, gdy osoba się zgodzi.
 /// W każdej chwili dokładnie jedno miejsce jest prawdziwe, bo z dwóch kolejek te same zgłoszenia wyszłyby dwa razy.
 /// </summary>
 /// <remarks>
@@ -27,12 +41,13 @@ public static class DataFolder
     internal const string Claim = "w-drodze.txt";
 
     private const string Retired = "-przeniesione-";
-    private const string LockName = "fixspark.lock";
+    private const string FreshName = "od-nowa.txt";
+    private const string HiddenName = "ukryta-wiadomosc.txt";
     private const string ToldName = "bez-zapisu.txt";
     private const int Tries = 10;
 
     /// <summary>Pliki, które mówią coś tylko o tym folderze: to nie dane i nie wolno ich przenosić.</summary>
-    private static readonly string[] OwnFiles = [LockName, ToldName, Marker, Claim];
+    private static readonly string[] OwnFiles = [FolderLock.LockName, FolderLock.OwnerName, ToldName, FreshName, HiddenName, Marker, Claim];
 
     /// <summary>Przerwa przed ponowieniem zmiany nazwy; testy ją skracają.</summary>
     internal static TimeSpan Pause { get; set; } = TimeSpan.FromMilliseconds(200);
@@ -40,11 +55,49 @@ public static class DataFolder
     /// <param name="programFolder">Folder, w którym leży FixSpark.exe.</param>
     /// <param name="old">Folder danych wersji 1.0.</param>
     /// <param name="isElevated">Uruchomiony jako administrator: przeniósłby dane tam, gdzie zwykły start nie może pisać, więc nie przenosi.</param>
+    /// <param name="registered">Plik programu, który ostatnio działał na tym koncie, zapisany w rejestrze.</param>
+    /// <param name="choice">Odpowiedź osoby na <see cref="DataPlace.Found"/>.</param>
     /// <exception cref="IOException">Danych nie da się teraz przenieść; nic nie zginęło, a następna próba dokończy.</exception>
-    public static DataPlace Choose(string programFolder, string old, bool isElevated = false) => Choose(programFolder, old, _ => { }, isElevated);
+    public static DataPlace Choose(string programFolder, string old, bool isElevated = false, string? registered = null, DataChoice choice = DataChoice.None) =>
+        Choose(programFolder, old, _ => { }, isElevated, registered, choice);
+
+    /// <summary>Osoba zamknęła wiadomość; ta sama nie pojawi się drugi raz.</summary>
+    public static void HideNotice(DataPlace place)
+    {
+        try
+        {
+            if (place is { Path: { } folder, Notice: { } notice })
+            {
+                SafeFile.WriteText(Path.Combine(folder, HiddenName), notice);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Najwyżej pojawi się jeszcze raz.
+        }
+    }
+
+    /// <summary>Dane kopii programu z rejestru, także odłożone przez przerwane przenoszenie; null, gdy ich nie ma albo to ta sama kopia.</summary>
+    public static string? FindOther(string programFolder, string? registered)
+    {
+        try
+        {
+            if (registered is null || Path.GetDirectoryName(Path.GetFullPath(registered)) is not { } folder || IsInside(folder, programFolder))
+            {
+                return null;
+            }
+
+            var data = Path.Combine(folder, Name);
+            return HasData(data) ? data : FindRetired(data);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException or UnauthorizedAccessException)
+        {
+            return null; // Zepsuty wpis w rejestrze albo odłączony dysk.
+        }
+    }
 
     /// <param name="step">Wywoływane przed każdym krokiem; testy przerywają w nim pracę.</param>
-    internal static DataPlace Choose(string programFolder, string old, Action<string> step, bool isElevated = false)
+    internal static DataPlace Choose(string programFolder, string old, Action<string> step, bool isElevated = false, string? registered = null, DataChoice choice = DataChoice.None)
     {
         if (IsInside(old, programFolder))
         {
@@ -56,7 +109,7 @@ public static class DataFolder
         {
             return !HasData(old) && FindRetired(old) is { } unfinished
                 ? new(null, $"Dane FixSparka są w „{unfinished}”, a przenoszenie się nie dokończyło. FixSpark uruchomiony jako administrator ich nie przenosi. Zamknij go i uruchom zwykle.")
-                : new(old, $"FixSpark działa jako administrator, więc używa danych z „{old}” i niczego nie przenosi. Lepiej uruchamiaj go zwykle.");
+                : new(old, Elsewhere() ?? $"FixSpark działa jako administrator, więc używa danych z „{old}” i niczego nie przenosi. Lepiej uruchamiaj go zwykle.");
         }
 
         FileStream guard;
@@ -74,7 +127,7 @@ public static class DataFolder
                 ? new(null, $"Dane FixSparka są w „{waiting}”, a przenoszenie się nie dokończyło, bo FixSpark nie może teraz zapisywać w swoim folderze „{programFolder}”. Nic nie zginęło. Przywróć prawo zapisu i spróbuj ponownie.")
                 : HasData(data)
                 ? new(old, $"Ustawienia FixSparka są w „{data}”{Waiting(data, "")}. FixSpark nie może tam teraz zapisywać, więc na razie zaczyna w „{old}”. Przenieś cały folder „{programFolder}” tam, gdzie możesz zapisywać pliki, np. do Dokumentów, a wszystko wróci.")
-                : new(old, !IsNewHere() ? null : $"FixSpark nie może zapisywać w swoim folderze „{programFolder}”, więc dane są w „{old}”."
+                : new(old, Elsewhere() is { } elsewhere ? elsewhere : !IsNewHere() ? null : $"FixSpark nie może zapisywać w swoim folderze „{programFolder}”, więc dane są w „{old}”."
                     + " Żeby były obok programu, przenieś go do folderu, w którym możesz zapisywać pliki, np. do Dokumentów.");
         }
         catch (IOException ex) when (FolderLock.IsInUse(ex))
@@ -95,14 +148,15 @@ public static class DataFolder
                 }
 
                 SafeFile.TryDeleteFolder(next);
-                if (Read(Path.Combine(data, Marker)) is { } moved && Read(Path.Combine(moved, Claim)) == programFolder)
+                if (Read(Path.Combine(data, Marker)) is { } done && Read(Path.Combine(done, Claim)) == programFolder)
                 {
-                    TryDeleteClaim(moved); // Program zginął zaraz po ostatniej zmianie nazwy.
+                    TryDeleteClaim(done); // Program zginął zaraz po ostatniej zmianie nazwy.
                 }
 
-                return new(data, HasData(old)
+                var notice = HasData(old)
                     ? $"W „{old}” są osobne dane starszej wersji FixSparka albo innej jego kopii{Waiting(old)}. Ten FixSpark ich nie używa. Gdy nie są potrzebne, usuń ten folder."
-                    : null);
+                    : null;
+                return new(data, notice == Read(Path.Combine(data, HiddenName)) ? null : notice);
             }
 
             if (isUnfinished)
@@ -116,10 +170,28 @@ public static class DataFolder
                 Directory.Delete(next, recursive: true); // Jej źródło jest już gdzie indziej, więc mogła wyjść także stamtąd.
             }
 
+            if (choice == DataChoice.Fresh)
+            {
+                File.WriteAllText(Path.Combine(data, FreshName), "");
+            }
+            else if (!File.Exists(Path.Combine(data, FreshName)) && FindOther(programFolder, registered) is { } other)
+            {
+                return choice != DataChoice.Move ? new(null, null, other)
+                    : File.Exists(Path.Combine(other, Claim)) && other.Contains(Retired) ? Finish(other)
+                    : PutAway(other) is { } moved ? Finish(moved)
+                    : new(null, $"FixSpark z folderu „{Path.GetDirectoryName(other)}” jest jeszcze otwarty. Zamknij go, a potem naciśnij „Spróbuj ponownie”. Ten FixSpark przeniesie wtedy Twoje dane do swojego folderu.");
+            }
+
             return FindRetired(old) is { } abandoned ? Finish(abandoned)
-                : HasData(old) ? Finish(PutAway(old))
-                : new(data, null);
+                : !HasData(old) ? new(data, null)
+                : PutAway(old) is { } away ? Finish(away)
+                : new(null, "Starsza wersja FixSparka jest jeszcze otwarta. Zamknij ją, a potem naciśnij „Spróbuj ponownie”. Nowa wersja przeniesie wtedy Twoje dane do swojego folderu.");
         }
+
+        // Ten start nie może nic przenieść, więc tylko mówi, dlaczego jest pusty.
+        string? Elsewhere() => !HasData(old) && FindOther(programFolder, registered) is { } other
+            ? $"Ustawienia FixSparka są w „{other}”{Waiting(other, "")}. Ten FixSpark nie może ich teraz przenieść, {(isElevated ? "bo działa jako administrator. Zamknij go i uruchom zwykle." : $"bo nie może zapisywać w swoim folderze „{programFolder}”. Przenieś go tam, gdzie możesz, np. do Dokumentów, albo uruchamiaj tamten.")}"
+            : null;
 
         // O braku prawa zapisu wystarczy powiedzieć raz.
         bool IsNewHere()
@@ -171,17 +243,12 @@ public static class DataFolder
                 // Nic się jeszcze nie zmieniło: prawdziwy jest poprzedni folder.
                 TryDeleteClaim(source);
                 SafeFile.TryDeleteFolder(next);
-                throw new IOException($"Nie da się przenieść danych z „{source}”, bo używa ich inny program. Zamknij starszą wersję FixSparka i okna z tym folderem. Nic nie zginęło.", ex);
+                throw new IOException($"Nie da się przenieść danych z „{source}”, bo używa ich inny program. Zamknij FixSpark, który tam działa, i okna z tym folderem. Nic nie zginęło.", ex);
             }
         }
 
-        DataPlace Finish(string? source)
+        DataPlace Finish(string source)
         {
-            if (source is null)
-            {
-                return new(null, "Starsza wersja FixSparka jest jeszcze otwarta. Zamknij ją, a potem naciśnij „Spróbuj ponownie”. Nowa wersja przeniesie wtedy Twoje dane do swojego folderu.");
-            }
-
             try
             {
                 step("blokada odłożonego folderu");

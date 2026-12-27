@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Markup;
+using System.Windows.Media;
 using System.Windows.Threading;
 using FixSpark.Core;
 
@@ -65,7 +66,6 @@ public partial class App : Application
             return;
         }
 
-        SingleInstance.RememberPlace();
         _ = StartChannel.ListenAsync(SingleInstance.ChannelName(Folder), (next, token) => Dispatcher.InvokeAsync(() => Accept(next), DispatcherPriority.Normal, token).Task, _stop.Token);
         if (!LoadSettings())
         {
@@ -73,6 +73,8 @@ public partial class App : Application
             return;
         }
 
+        RememberPlace();
+        _settings!.Changed += RememberPlace;
         _gitHub = new GitHubClient(_http);
         _dialogs = new WpfDialogs(() => new SettingsViewModel(_settings!, _queue!, _gitHub, _dialogs!), ShowReport);
         _queue = new ReportQueue(Folder);
@@ -107,11 +109,13 @@ public partial class App : Application
 
     private void ShowList()
     {
+        var place = _place;
         var list = new IssueListViewModel(
             _settings!, new GitHubIssues(_gitHub!, () => _settings!.Current), new IssueCache(Folder), new NewIssueWatch(Folder), _sending!,
             new WpfClipboardFiles(), new WpfClipboardText(), _dialogs!, Thumbnails.Picture)
         {
-            Notice = _place.Notice,
+            Notice = place.Notice,
+            NoticeHidden = () => DataFolder.HideNotice(place),
         };
         _place = _place with { Notice = null };
         var window = new MainWindow(list, _tray!);
@@ -150,7 +154,8 @@ public partial class App : Application
 
     private ContextMenu TrayMenu()
     {
-        var menu = new ContextMenu();
+        var menu = new ContextMenu { FontFamily = new("Segoe UI"), FontSize = 14 };
+        TextOptions.SetTextFormattingMode(menu, TextFormattingMode.Display);
         Add("_Pokaż FixSpark", RestoreList);
         Add("_Nowe zgłoszenie", ShowReport);
         menu.Items.Add(new Separator());
@@ -330,13 +335,23 @@ public partial class App : Application
         }
     }
 
-    /// <summary>Folder „dane” obok programu; przy pierwszym uruchomieniu nowej wersji trafiają tam dane ze starego.</summary>
+    /// <summary>Zapisuje miejsce programu dopiero, gdy ta kopia ma programy albo żadna inna nie ma danych.</summary>
+    private void RememberPlace()
+    {
+        SingleInstance.RememberPlace(_settings!.Current.Programs.Count > 0);
+        if (_settings.Current.Programs.Count > 0)
+        {
+            _settings.Changed -= RememberPlace;
+        }
+    }
+
+    /// <summary>Folder „dane” obok programu; przy pierwszym uruchomieniu nowej wersji trafiają tam dane ze starego, a dane innej kopii po pytaniu.</summary>
     /// <returns>Fałsz = osoba zrezygnowała.</returns>
     /// <exception cref="IOException">Danych nie da się teraz przenieść.</exception>
     private bool FindFolder()
     {
         var temporary = Path.GetTempPath();
-        if (!StartArguments.IsPublished(Environment.ProcessPath, temporary))
+        if (!StartArguments.IsInPlace(Environment.ProcessPath, AppContext.BaseDirectory, temporary))
         {
             _place = new(OldFolder, StartArguments.IsInside(temporary, Environment.ProcessPath ?? "")
                 ? "FixSpark działa prosto z archiwum zip albo z folderu tymczasowego. Wypakuj go do zwykłego folderu, żeby dane były obok programu."
@@ -344,12 +359,34 @@ public partial class App : Application
             return true;
         }
 
+        var choice = DataChoice.None;
         for (var clock = Stopwatch.StartNew(); ; Thread.Sleep(100))
         {
-            _place = DataFolder.Choose(Path.GetDirectoryName(Environment.ProcessPath)!, OldFolder, Elevation.IsElevated);
+            _place = DataFolder.Choose(Path.GetDirectoryName(Environment.ProcessPath)!, OldFolder, Elevation.IsElevated, SingleInstance.RememberedPlace(), choice);
             if (_place.Path is not null)
             {
                 return true;
+            }
+
+            if (_place.Found is { } found)
+            {
+                choice = AskAtStart(
+                    "Przenieść ustawienia?",
+                    $"Znaleziono ustawienia FixSparka w „{found}”. Są tam Twoje programy, tokeny i czekające zgłoszenia.\n\nPo przeniesieniu poprzedni folder zostanie jako zapas.",
+                    main: 0,
+                    "Przenieś tutaj", "Zacznij od nowa", "Zamknij") switch
+                {
+                    0 => DataChoice.Move,
+                    1 => DataChoice.Fresh,
+                    _ => DataChoice.None,
+                };
+                if (choice == DataChoice.None)
+                {
+                    return false;
+                }
+
+                clock.Restart();
+                continue;
             }
 
             if ((_place.Notice is not null || clock.Elapsed > TimeSpan.FromSeconds(10))
@@ -380,10 +417,13 @@ public partial class App : Application
         }
     }
 
+    private bool Retry(string title, string text) => AskAtStart(title, text, main: 1, "Spróbuj ponownie", "Zamknij") == 0;
+
     /// <summary>Pytanie, zanim jest jakiekolwiek okno programu.</summary>
-    private bool Retry(string title, string text)
+    /// <param name="main">Przycisk, który wybiera Enter. Esc wybiera ostatni.</param>
+    private int AskAtStart(string title, string text, int main, params string[] buttons)
     {
-        var question = new MessageWindow(title, text, ["Spróbuj ponownie", "Zamknij"])
+        var question = new MessageWindow(title, text, buttons, main: main)
         {
             WindowStartupLocation = WindowStartupLocation.CenterScreen,
         };
@@ -392,7 +432,7 @@ public partial class App : Application
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         question.ShowDialog();
         ShutdownMode = ShutdownMode.OnLastWindowClose;
-        return question.Answer == 0;
+        return question.Answer;
     }
 
     private void OnUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)

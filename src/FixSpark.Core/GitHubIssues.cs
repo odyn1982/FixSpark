@@ -47,6 +47,9 @@ public sealed class IssueChangeException(string message, IssueData? current) : E
     /// <inheritdoc cref="GitHubException.IsGone"/>
     public bool IsGone { get; init; }
 
+    /// <summary>Odpowiedź nie przyszła, więc zmiana mogła się zapisać.</summary>
+    public bool IsUncertain { get; init; }
+
     public IssueData? Current { get; } = current;
 }
 
@@ -208,7 +211,7 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
             }
             catch (GitHubException ex) when (IsUncertain(ex))
             {
-                throw new IssueChangeException($"Nie wiadomo, czy GitHub zapisał zmianę. {ex.Message} Naciśnij „Zapisz” jeszcze raz.", null);
+                throw new IssueChangeException($"Nie wiadomo, czy GitHub zapisał zmianę. {ex.Message} Naciśnij „Zapisz” jeszcze raz.", null) { IsUncertain = true };
             }
         }
     }
@@ -661,7 +664,7 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
             var message = change is { IsUnknown: true } ? $"Nie wiadomo, czy GitHub zapisał zmianę. {ex.Message} Odśwież listę, żeby to sprawdzić."
                 : change is { HasWritten: true } ? $"Zmiana zapisała się tylko częściowo. {ex.Message}"
                 : ex.Message;
-            throw new IssueChangeException(message, change?.Issue) { IsGone = ex.IsGone };
+            throw new IssueChangeException(message, change?.Issue) { IsGone = ex.IsGone, IsUncertain = change is { IsUnknown: true } };
         }
     }
 

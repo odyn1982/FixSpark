@@ -13,6 +13,29 @@ public sealed class DataFolderTests : IDisposable
 
     private string Old => _folder.File("FixSpark");
 
+    private string Other => _folder.File("FixSpark-1.1.0");
+
+    private string OtherData => Path.Combine(Other, "dane");
+
+    private string Registered => Path.Combine(Other, "FixSpark.exe");
+
+    public static TheoryData<string, bool, bool> Troubles
+    {
+        get
+        {
+            var data = new TheoryData<string, bool, bool>();
+            foreach (var trouble in new[] { "koniec prądu", "zajęty raz", "zajęty stale", "bez dostępu raz", "bez dostępu stale" })
+            {
+                data.Add(trouble, false, false);
+                data.Add(trouble, true, false);
+                data.Add(trouble, false, true);
+                data.Add(trouble, true, true);
+            }
+
+            return data;
+        }
+    }
+
     static DataFolderTests() => DataFolder.Pause = TimeSpan.Zero;
 
     public DataFolderTests() => Directory.CreateDirectory(Program);
@@ -112,24 +135,15 @@ public sealed class DataFolderTests : IDisposable
     /// i każda wysyła to, co ma. Każde zgłoszenie wychodzi dokładnie raz, a pierwszy program, który ruszy, nie jest pusty.
     /// </summary>
     [Theory]
-    [InlineData("koniec prądu", false)]
-    [InlineData("koniec prądu", true)]
-    [InlineData("zajęty raz", false)]
-    [InlineData("zajęty raz", true)]
-    [InlineData("zajęty stale", false)]
-    [InlineData("zajęty stale", true)]
-    [InlineData("bez dostępu raz", false)]
-    [InlineData("bez dostępu raz", true)]
-    [InlineData("bez dostępu stale", false)]
-    [InlineData("bez dostępu stale", true)]
-    public async Task Trouble_in_any_step_sends_every_report_once(string trouble, bool otherCopyIsNext)
+    [MemberData(nameof(Troubles))]
+    public async Task Trouble_in_any_step_sends_every_report_once(string trouble, bool otherCopyIsNext, bool fromOtherCopy)
     {
         var mistakes = new List<string>();
         var points = 0;
         for (var at = 0; ; at++)
         {
             Clear();
-            await FillOldAsync();
+            await FillAsync(fromOtherCopy ? OtherData : Old);
             var gitHub = new FakeGitHub();
             var (a, b) = (Program, Directory.CreateDirectory(_folder.File("drugi")).FullName);
             var (number, name) = (0, (string?)null);
@@ -145,8 +159,8 @@ public sealed class DataFolderTests : IDisposable
 
             try
             {
-                var first = DataFolder.Choose(a, Old, Break);
-                if (first.Path is not null && !DataFolder.HasData(first.Path))
+                var first = DataFolder.Choose(a, Old, Break, false, Registered, DataChoice.Move);
+                if (first.Path is not null && !DataFolder.HasData(first.Path) && first.Notice?.Contains(OtherData, StringComparison.Ordinal) != true)
                 {
                     mistakes.Add($"{name}: pusty program od razu");
                 }
@@ -167,7 +181,12 @@ public sealed class DataFolderTests : IDisposable
             var starts = otherCopyIsNext ? new[] { b, a, b, a } : [a, b, a, b];
             for (var i = 0; i < starts.Length; i++)
             {
-                var place = DataFolder.Choose(starts[i], Old);
+                var place = DataFolder.Choose(starts[i], Old, false, Registered);
+                if (place.Found is not null)
+                {
+                    place = DataFolder.Choose(starts[i], Old, false, Registered, DataChoice.Move);
+                }
+
                 // Gdy pierwsza kopia skończyła, dane są u niej, a druga jest osobnym programem.
                 if (place.Path is null || (i == 0 && !DataFolder.HasData(place.Path) && !DataFolder.HasData(Data)))
                 {
@@ -332,6 +351,89 @@ public sealed class DataFolderTests : IDisposable
         Assert.Equal(place, DataFolder.Choose(Program, Old, step => throw new UnauthorizedAccessException()));
     }
 
+    /// <summary>Nowa wersja wypakowana do nowego folderu: bez pytania osoba zobaczyłaby pusty program, a czekające zgłoszenie by nie wyszło.</summary>
+    [Fact]
+    public async Task Data_of_the_other_copy_move_here_when_the_person_agrees()
+    {
+        await FillAsync(OtherData);
+        var before = Content(OtherData);
+
+        var question = DataFolder.Choose(Program, Old, false, Registered);
+        Assert.Equal(new DataPlace(null, null, OtherData), question);
+        Assert.Equal(before, Content(OtherData));
+
+        var place = DataFolder.Choose(Program, Old, false, Registered, DataChoice.Move);
+
+        Assert.Equal(Data, place.Path);
+        Assert.Contains(Data, place.Notice);
+        Check();
+        Assert.False(Directory.Exists(OtherData));
+        Assert.Equal(before, Content(Assert.Single(Directory.GetDirectories(Other, "dane-przeniesione-*"))));
+        Assert.Equal(new DataPlace(Data, null), DataFolder.Choose(Program, Old, false, Registered));
+
+        // Tamta kopia, uruchomiona znowu, pyta w drugą stronę, a sama nie wysyła niczego.
+        Assert.Equal(Data, DataFolder.Choose(Other, Old, false, Path.Combine(Program, "FixSpark.exe")).Found);
+        Assert.False(DataFolder.HasData(OtherData));
+    }
+
+    [Fact]
+    public async Task Fresh_start_is_asked_about_only_once()
+    {
+        await FillAsync(OtherData);
+
+        Assert.Equal(new DataPlace(Data, null), DataFolder.Choose(Program, Old, false, Registered, DataChoice.Fresh));
+
+        Assert.Equal(new DataPlace(Data, null), DataFolder.Choose(Program, Old, false, Registered));
+        Assert.True(DataFolder.HasData(OtherData));
+        Assert.Empty(new ConfigStore(Data, new FakeSecretBox()).Load().Programs);
+    }
+
+    [Fact]
+    public async Task Other_copy_that_still_runs_is_not_touched()
+    {
+        await FillAsync(OtherData);
+        var before = Content(OtherData);
+        using (FolderLock.TryTake(OtherData))
+        {
+            var place = DataFolder.Choose(Program, Old, false, Registered, DataChoice.Move);
+            Assert.Null(place.Path);
+            Assert.Contains(Other, place.Notice);
+            Assert.Contains("jest jeszcze otwart", place.Notice);
+        }
+
+        Assert.Equal(before, Content(OtherData));
+        Assert.Equal(Data, DataFolder.Choose(Program, Old, false, Registered, DataChoice.Move).Path);
+        Check();
+    }
+
+    [Fact]
+    public async Task Nothing_to_ask_about_without_the_other_data()
+    {
+        Assert.Equal(new DataPlace(Data, null), DataFolder.Choose(Program, Old, false, Registered));
+        Directory.CreateDirectory(OtherData);
+        FolderLock.TryTake(OtherData)!.Dispose();
+        Assert.Equal(new DataPlace(Data, null), DataFolder.Choose(Program, Old, false, Registered));
+        Assert.Equal(new DataPlace(Data, null), DataFolder.Choose(Program, Old, false, "nie ścieżka\0"));
+
+        // Wpis wskazuje tę samą kopię, która ma już dane.
+        await FillAsync(Data);
+        Assert.Equal(new DataPlace(Data, null), DataFolder.Choose(Program, Old, false, Path.Combine(Program, "FixSpark.exe")));
+    }
+
+    [Fact]
+    public async Task Closed_message_about_separate_data_does_not_return()
+    {
+        await FillOldAsync();
+        await FillAsync(Data);
+        var place = DataFolder.Choose(Program, Old);
+        Assert.Equal(place, DataFolder.Choose(Program, Old));
+        Assert.NotNull(place.Notice);
+
+        DataFolder.HideNotice(place);
+
+        Assert.Equal(new DataPlace(Data, null), DataFolder.Choose(Program, Old));
+    }
+
     [Fact]
     public async Task Old_version_that_still_runs_is_not_touched()
     {
@@ -399,7 +501,7 @@ public sealed class DataFolderTests : IDisposable
     private static IEnumerable<string?> Entries(string folder) => Directory.EnumerateFileSystemEntries(folder).Select(Path.GetFileName).Order();
 
     private static List<(string, string)> Content(string folder) =>
-        [.. Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Where(path => !path.EndsWith("fixspark.lock", StringComparison.Ordinal))
+        [.. Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Where(path => Path.GetFileName(path) is not ("fixspark.lock" or "fixspark.id"))
             .Order().Select(path => (Path.GetRelativePath(folder, path), File.ReadAllText(path)))];
 
     private static async Task SendAsync(string? folder, FakeGitHub gitHub)

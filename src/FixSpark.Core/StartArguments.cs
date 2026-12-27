@@ -105,14 +105,19 @@ public sealed partial record StartArguments(string? Program, string? DataFile)
     }
 
     /// <summary>
-    /// Gotowy plik EXE, który zostanie na swoim miejscu. Po budowaniu dla programisty obok leży FixSpark.dll,
-    /// a program otwarty wprost z archiwum zip jest w folderze tymczasowym.
+    /// Gotowy plik FixSpark.exe, który zostanie na swoim miejscu, więc inne programy mogą go uruchamiać.
     /// </summary>
     public static bool IsPublished(string? path, string temporaryFolder) =>
-        path is not null
-        && Path.GetFileName(path).Equals("FixSpark.exe", StringComparison.OrdinalIgnoreCase)
-        && !File.Exists(Path.ChangeExtension(path, ".dll"))
-        && !IsInside(temporaryFolder, path);
+        IsInPlace(path, Path.GetDirectoryName(path) ?? "", temporaryFolder)
+        && Path.GetFileName(path)!.Equals("FixSpark.exe", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Gotowy program w zwykłym folderze, obok którego mogą leżeć dane. Nazwa pliku jest dowolna, bo przeglądarka zapisuje też „FixSpark (1).exe”.
+    /// Po budowaniu dla programisty obok leży FixSpark.dll, a program otwarty wprost z archiwum zip jest w folderze tymczasowym.
+    /// </summary>
+    /// <param name="baseFolder">Folder z bibliotekami programu.</param>
+    public static bool IsInPlace(string? path, string baseFolder, string temporaryFolder) =>
+        path is not null && !File.Exists(Path.Combine(baseFolder, "FixSpark.dll")) && !IsInside(temporaryFolder, path);
 
     private static ReportPrefill Parse(ReadOnlyMemory<byte> bytes, string? program)
     {

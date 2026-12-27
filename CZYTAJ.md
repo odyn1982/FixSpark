@@ -68,12 +68,12 @@ Główne okno pokazuje zgłoszenia ze wszystkich programów, także te dodane wp
 - Filtry są nad listą. W każdym można wybrać kilka wartości. „Wyczyść filtry” pokazuje znowu wszystko.
 - Status, model AI, rodzaj, „Dotyczy”, serwis i etykiety zmieniasz na dole okna albo pod prawym przyciskiem myszy, także dla kilku zaznaczonych zgłoszeń.
 - „Edytuj zgłoszenie…” (F2) zmienia tytuł, opis i pozostałe pola naraz. Opis to tylko część napisana przez osobę: zdjęcia, pliki i dane dopisane przez FixSpark zostają. Gdy ktoś w tym czasie zmienił ten sam tekst na GitHubie, FixSpark to pokaże i zapyta.
-- „Dodaj odpowiedź…” dopisuje komentarz na GitHubie, także ze zdjęciami. Niewysłana odpowiedź nie ma szkicu, więc FixSpark wstrzymuje wtedy zamykanie Windows.
+- „Odpowiedz…” dopisuje komentarz na GitHubie, także ze zdjęciami. Niewysłana odpowiedź nie ma szkicu, więc FixSpark wstrzymuje wtedy zamykanie Windows.
 - Lista odświeża się przy uruchomieniu, co 5 minut i po „Odśwież” (F5). Zgłoszenia usunięte na GitHubie z niej znikają. Bez internetu widać ostatnio pobraną.
 
 ## Prompt AI
 
-Zaznacz zgłoszenie i naciśnij „Generuj prompt AI…”. Wybierz model, stopień myślenia i skille, a potem „Otwórz chat”. FixSpark skopiuje prompt i otworzy stronę wybranego modelu, a Ty wklejasz go tam (Ctrl+V). „Kopiuj” tylko kopiuje.
+Zaznacz zgłoszenie i naciśnij „Generuj prompt AI…”. Wybierz model, stopień myślenia i skille, a potem „Otwórz chat”. FixSpark skopiuje prompt i otworzy stronę wybranego modelu, a Ty wklejasz go tam (Ctrl+V). „Kopiuj” nie otwiera strony.
 
 - Link do chatu wpisujesz przy modelu w Ustawieniach.
 - „Zapisz ten model przy zgłoszeniu” ustawia wybrany model na GitHubie. Można to odznaczyć.
@@ -96,7 +96,8 @@ W folderze `dane` obok `FixSpark.exe`:
 - Program przenosisz razem z folderem `dane`. Na innym komputerze albo koncie Windows tokeny trzeba wkleić jeszcze raz.
 - W folderze, w którym nie możesz zapisywać plików, np. w Program Files, FixSpark powie o tym i użyje `%AppData%\FixSpark`.
 - Każde konto Windows powinno mieć własną kopię FixSparka. Inne konta na komputerze mogą zajrzeć do folderu `dane`, jeśli leży w miejscu dostępnym dla wszystkich. Tokenów i tak nie odczytają.
-- Nową wersję wypakuj w miejsce starej, a folder `dane` zostaw.
+- Nową wersję wypakuj w miejsce starej, a folder `dane` zostaw. Gdy uruchomisz ją z innego folderu, FixSpark znajdzie poprzednie ustawienia i zapyta, czy je przenieść.
+- Nie uruchamiaj FixSparka jako administrator. Taki start nie przenosi danych.
 
 ## Usuwanie programu
 
@@ -135,7 +136,7 @@ Wszystkie pola są nieobowiązkowe:
 
 `kind` to `Bug` (błąd) albo `Idea` (pomysł). `context` to dowolny tekst z danymi. Gdy jest i `--program`, i `program`, liczy się `--program`.
 
-Po pierwszym uruchomieniu FixSpark zapisuje swoje położenie w rejestrze, więc można go znaleźć. Przykład w C#:
+FixSpark zapisuje w rejestrze położenie kopii uruchomionej ostatnio, która ma już programy. Plik musi się nazywać `FixSpark.exe`. Przykład w C#:
 
 ```csharp
 using System;

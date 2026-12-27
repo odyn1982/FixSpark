@@ -19,6 +19,7 @@ public sealed partial class EditIssueViewModel : ObservableObject
     private readonly Dictionary<string, string> _opened;
     private IssueItem _issue;
     private IssueSource _source;
+    private readonly bool _isCut;
     private bool _publicAllowed;
 
     /// <param name="source">Zgłoszenie wczytane przed chwilą.</param>
@@ -39,7 +40,8 @@ public sealed partial class EditIssueViewModel : ObservableObject
         (Title, Description) = (source.Data.Title, source.Description);
         (Kind, Area, Service, AiModel, Status) = (Shown(issue.Kind), Shown(issue.Area), Shown(issue.Service), Shown(issue.AiModel), IssueStatuses.Name(issue.Status));
         _opened = Fields().ToDictionary(field => field.Name, field => field.Value);
-        IsWhole = !IssueBody.Read(source.RawBody).IsOurs;
+        var body = IssueBody.Read(source.RawBody);
+        (IsWhole, _isCut) = (!body.IsOurs, body.IsCut);
     }
 
     /// <summary>Wszystko jest zapisane, więc okno ma się zamknąć.</summary>
@@ -50,7 +52,9 @@ public sealed partial class EditIssueViewModel : ObservableObject
     /// <summary>Zgłoszenie nie jest z FixSparka, więc opis to cała treść z GitHuba.</summary>
     public bool IsWhole { get; }
 
-    public string DescriptionNote => IsWhole
+    public string DescriptionNote => _isCut
+        ? "To tylko początek opisu. Całość jest w pliku „opis.txt” przy zgłoszeniu, a ten plik się nie zmieni."
+        : IsWhole
         ? "To cała treść z GitHuba, razem ze znakami formatowania."
         : "Zdjęcia, pliki, linki i dane dopisane przez FixSpark zostają bez zmian.";
 
@@ -98,10 +102,13 @@ public sealed partial class EditIssueViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsReady))]
+    [NotifyPropertyChangedFor(nameof(SavingText))]
     [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     public partial bool IsSaving { get; private set; }
 
     public bool IsReady => !IsSaving;
+
+    public string SavingText => IsSaving ? "Zapisuję…" : "Na GitHub idą tylko zmienione pola.";
 
     internal bool IsSaved { get; private set; }
 
@@ -158,7 +165,7 @@ public sealed partial class EditIssueViewModel : ObservableObject
         }
         catch (IssueChangeException ex)
         {
-            Problem = Failed(saved, ex.Message);
+            Problem = Failed(saved, ex.Message, ex.IsUncertain);
             Show(ex);
         }
         catch (GitHubException ex)
@@ -282,6 +289,7 @@ public sealed partial class EditIssueViewModel : ObservableObject
     private async Task<string?> SaveFieldsAsync(List<string> saved)
     {
         var failures = new List<string>();
+        var isUncertain = false;
         foreach (var field in Fields().Where(IsChanged))
         {
             var issue = _issue;
@@ -294,6 +302,7 @@ public sealed partial class EditIssueViewModel : ObservableObject
             catch (IssueChangeException ex)
             {
                 failures.Add($"{field.Name}: {ex.Message}");
+                isUncertain |= ex.IsUncertain;
                 Show(ex);
                 if (ex.IsGone)
                 {
@@ -302,7 +311,7 @@ public sealed partial class EditIssueViewModel : ObservableObject
             }
         }
 
-        return failures.Count == 0 ? null : Failed(saved, string.Join('\n', failures));
+        return failures.Count == 0 ? null : Failed(saved, string.Join('\n', failures), isUncertain);
     }
 
     private void Show(IssueChangeException error)
@@ -324,7 +333,7 @@ public sealed partial class EditIssueViewModel : ObservableObject
         _changed(data);
     }
 
-    private static string Failed(List<string> saved, string reasons) =>
+    private static string Failed(List<string> saved, string reasons, bool isUncertain = false) => saved.Count == 0 && isUncertain ? reasons :
         (saved.Count == 0 ? "Nic się nie zapisało." : $"Zapisane: {string.Join(", ", saved)}.") + $"\nNie udało się. {reasons}";
 
     private IEnumerable<Field> Fields()

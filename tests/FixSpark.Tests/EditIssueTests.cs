@@ -229,6 +229,7 @@ public sealed class EditIssueTests
         };
         await edit.SaveCommand.ExecuteAsync(null);
         Assert.Contains("Nie wiadomo", edit.Problem);
+        Assert.DoesNotContain("Nic się nie zapisało", edit.Problem);
         Assert.Equal("Nowy opis", edit.Description);
 
         desk.GitHub.After = null;
@@ -339,6 +340,163 @@ public sealed class EditIssueTests
         Assert.Contains("usunięte na GitHubie", edit.Problem);
         Assert.Equal("Długo pisany", edit.Description);
         await Desk.UntilAsync(() => list.Rows.Count == 0);
+    }
+
+    [Fact]
+    public async Task Title_changed_by_somebody_else_is_not_overwritten_without_asking()
+    {
+        using var desk = new Desk(Desk.Program());
+        var (_, issue, edit) = await OpenAsync(desk, "Opis");
+        issue["title"] = "Cudzy";
+        edit.Title = "Mój";
+        await edit.SaveCommand.ExecuteAsync(null);
+        Assert.Contains("Cudzy", Assert.Single(desk.Dialogs.Questions));
+        Assert.Equal("Cudzy", (string)issue["title"]!);
+
+        issue["body"] = "Cudzy opis";
+        edit.Description = "Mój opis";
+        desk.Dialogs.Answers.Enqueue("Zapisz moją wersję");
+        await edit.SaveCommand.ExecuteAsync(null);
+        Assert.Equal(("Mój", "Mój opis"), ((string)issue["title"]!, (string)issue["body"]!));
+    }
+
+    [Fact]
+    public async Task Token_in_the_title_is_hidden_and_the_window_shows_what_was_saved()
+    {
+        using var desk = new Desk(Desk.Program());
+        var (_, issue, edit) = await OpenAsync(desk, "Opis");
+        (edit.Title, edit.Description, edit.AiModel) = ("Token " + Sample.Token, "Klucz " + Sample.Token, "GPT");
+        desk.GitHub.Before = request => request.Method == "POST" ? FakeGitHub.Reply(403, "Resource not accessible") : null;
+        await edit.SaveCommand.ExecuteAsync(null);
+        Assert.DoesNotContain(Sample.Token, (string)issue["title"]! + issue["body"]);
+        Assert.DoesNotContain(Sample.Token, edit.Title + edit.Description);
+        Assert.False(edit.IsSaved);
+    }
+
+    [Fact]
+    public async Task Window_stays_while_it_saves()
+    {
+        using var desk = new Desk(Desk.Program());
+        var (_, _, edit) = await OpenAsync(desk, "Opis");
+        edit.Title = "Mój";
+        using var gate = new ManualResetEventSlim();
+        desk.GitHub.Before = request =>
+        {
+            if (request.Method == "PATCH")
+            {
+                gate.Wait(TimeSpan.FromSeconds(10));
+            }
+
+            return null;
+        };
+        var saving = edit.SaveCommand.ExecuteAsync(null);
+        await Desk.UntilAsync(() => edit.IsSaving);
+        Assert.False(edit.CanClose());
+        Assert.Contains("Zapis jeszcze trwa", edit.Problem);
+        gate.Set();
+        await saving;
+        Assert.True(edit.CanClose());
+    }
+
+    [Fact]
+    public async Task Open_code_block_does_not_swallow_the_attached_part()
+    {
+        using var desk = new Desk(Desk.Program());
+        var (_, issue, edit) = await OpenAsync(desk, ReportText.Body(Sample.Report() with { Context = "Oferta 12" }, []));
+        edit.Description = "```\nkod";
+        await edit.SaveCommand.ExecuteAsync(null);
+        Assert.StartsWith("```\nkod\n```\n\n**", (string)issue["body"]!);
+    }
+
+    [Fact]
+    public async Task Text_added_to_an_empty_description_keeps_the_gap()
+    {
+        using var desk = new Desk(Desk.Program());
+        var (_, issue, edit) = await OpenAsync(desk, "---\nRodzaj: Błąd\nOsoba: Ola\n\n<!-- zgloszenie:abc -->");
+        edit.Description = "Nowy";
+        await edit.SaveCommand.ExecuteAsync(null);
+        Assert.StartsWith("Nowy\n\n---\nRodzaj", (string)issue["body"]!);
+    }
+
+    [Fact]
+    public async Task Failed_field_does_not_stop_the_next_ones()
+    {
+        using var desk = new Desk(Desk.Program());
+        var (_, issue, edit) = await OpenAsync(desk, "Opis");
+        (edit.Status, edit.AiModel) = ("W trakcie", "GPT");
+        desk.GitHub.Before = request => request.Method == "POST" && request.Body.Contains("trakcie") ? FakeGitHub.Reply(403, "Resource not accessible") : null;
+        await edit.SaveCommand.ExecuteAsync(null);
+        Assert.Contains("model: GPT", FakeGitHub.LabelsOf(issue));
+        Assert.Contains("Status:", edit.Problem);
+    }
+
+    [Fact]
+    public async Task Title_and_description_go_out_together_after_the_public_consent()
+    {
+        using var desk = new Desk(Desk.Program());
+        var (_, issue, edit) = await OpenAsync(desk, "Opis");
+        desk.GitHub.Repositories["ktos/repo"]["private"] = false;
+        (edit.Title, edit.Description) = ("Mój", "Nowy");
+        desk.Dialogs.Answers.Enqueue("Zapisz publicznie");
+        await edit.SaveCommand.ExecuteAsync(null);
+        Assert.Equal(("Mój", "Nowy"), ((string)issue["title"]!, (string)issue["body"]!));
+    }
+
+    /// <summary>W zgłoszeniu jest tylko początek długiego opisu, a plik z całością się nie zmieni.</summary>
+    [Fact]
+    public async Task Cut_description_is_named()
+    {
+        using var desk = new Desk(Desk.Program());
+        var text = string.Join('\n', Enumerable.Range(0, 3000).Select(i => $"Wiersz {i} z dalszym ciągiem tekstu"));
+        var (_, _, edit) = await OpenAsync(desk, ReportText.Body(Sample.Report() with { Description = text }, []));
+        Assert.True(edit.Description.Length < text.Length);
+        Assert.Contains("opis.txt", edit.DescriptionNote);
+        Assert.Contains("tylko początek", edit.DescriptionNote);
+    }
+
+    [Fact]
+    public async Task Saving_is_announced()
+    {
+        using var desk = new Desk(Desk.Program());
+        var (_, _, edit) = await OpenAsync(desk, "Opis");
+        var texts = new List<string> { edit.SavingText };
+        edit.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(edit.SavingText))
+            {
+                texts.Add(edit.SavingText);
+            }
+        };
+        edit.Title = "Nowy";
+        await edit.SaveCommand.ExecuteAsync(null);
+        Assert.Equal(["Na GitHub idą tylko zmienione pola.", "Zapisuję…", "Na GitHub idą tylko zmienione pola."], texts);
+    }
+
+    /// <summary>Wczytywanie trwało, a osoba zaczęła pisać gdzie indziej: okno edycji przejęłoby jej litery.</summary>
+    [Fact]
+    public async Task Window_does_not_open_over_something_else()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        desk.GitHub.Add("a");
+        var list = desk.NewList();
+        await list.StartAsync();
+        list.Select(list.Rows);
+        desk.GitHub.Before = _ =>
+        {
+            desk.Dialogs.Place = "nowe zgłoszenie";
+            return null;
+        };
+
+        await list.EditCommand.ExecuteAsync(null);
+
+        Assert.Null(desk.Dialogs.Edit);
+        Assert.Contains("#1", list.Message);
+        Assert.Contains("F2", list.Message);
+        Assert.False(list.IsError);
+
+        await list.EditCommand.ExecuteAsync(null);
+        Assert.NotNull(desk.Dialogs.Edit);
     }
 
     private static async Task<(IssueListViewModel List, JsonObject Issue, EditIssueViewModel Edit)> OpenAsync(Desk desk, string body, params string[] labels)

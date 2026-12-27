@@ -208,13 +208,14 @@ public partial class MainWindow : Window, ITrayWindow
         }
     }
 
-    /// <summary>Tytuł zajmuje miejsce, które zostaje po pozostałych kolumnach.</summary>
+    /// <summary>Tytuł zajmuje miejsce, które zostaje po pozostałych kolumnach, a gdy go brakuje, zwężają się też one.</summary>
     private void OnListSizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (e.WidthChanged)
         {
-            var others = ((GridView)IssueList.View).Columns.Where(column => column != TitleColumn).Sum(column => column.ActualWidth > 0 ? column.ActualWidth : column.Width);
-            TitleColumn.Width = Math.Max(180, IssueList.ActualWidth - others - SystemParameters.VerticalScrollBarWidth - 14);
+            var fixedWidth = ((GridView)IssueList.View).Columns.Except([ProgramColumn, ModelColumn, AuthorColumn, TitleColumn]).Sum(column => column.Width);
+            (ProgramColumn.Width, ModelColumn.Width, AuthorColumn.Width, TitleColumn.Width) =
+                ColumnWidths.Fit(IssueList.ActualWidth - fixedWidth - SystemParameters.VerticalScrollBarWidth - 14);
         }
     }
 

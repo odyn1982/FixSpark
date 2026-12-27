@@ -31,6 +31,7 @@
             </Style>
           </TextBlock.Style>
         </TextBlock>
+        <TextBlock Margin="0,0,0,6" Style="{StaticResource Hint}" Text="{Binding ChatProblem}" Visibility="{Binding ChatProblem, Converter={StaticResource Shown}}" local:LiveRegion.Setting="Polite" />
         <DockPanel>
           <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
             <Button Margin="12,3,8,3" Style="{StaticResource PrimaryButton}" Content="_Otwórz chat" ToolTip="{Binding ChatTip}" ToolTipService.ShowOnDisabled="True" AutomationProperties.HelpText="{Binding ChatTip}" Command="{Binding OpenChatCommand}" />
@@ -68,7 +69,7 @@
               <ComboBox x:Name="ThinkingBox" IsEditable="True" ItemsSource="{Binding ThinkingLevels}" Text="{Binding Thinking, UpdateSourceTrigger=PropertyChanged}" />
             </StackPanel>
           </Grid>
-          <CheckBox Margin="0,10,0,0" Content="Zap_isz ten model przy zgłoszeniu" ToolTip="„Otwórz chat” i „Kopiuj” ustawią ten model na GitHubie, gdy jest tam inny" IsChecked="{Binding SaveModel}" />
+          <CheckBox Margin="0,10,0,0" Content="{Binding SaveModelText}" ToolTip="„Otwórz chat” i „Kopiuj” ustawią ten model na GitHubie, gdy jest tam inny" IsChecked="{Binding SaveModel}" />
           <TextBlock Style="{StaticResource FieldName}" Text="Skille" />
           <ItemsControl ItemsSource="{Binding Skills}" Focusable="False" AutomationProperties.Name="Skille">
             <ItemsControl.ItemsPanel>
