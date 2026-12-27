@@ -28,9 +28,14 @@ public sealed class StartLoadingTests
         desk.Dialogs.OnSettings = () => Task.Run(() => desk.Settings.UpdateAsync(config => config with { Programs = [Desk.Program()] })).Wait();
         var list = desk.NewList();
         string? seen = null;
-        desk.GitHub.Before = _ =>
+        desk.GitHub.Before = r =>
         {
-            seen ??= list.EmptyText;
+            // Okno zgłoszenia sprawdza w tym czasie repozytorium, więc liczy się tylko zapytanie o całą listę.
+            if (r.Query.Contains("state=all", StringComparison.Ordinal))
+            {
+                seen ??= list.EmptyText;
+            }
+
             return null;
         };
 
