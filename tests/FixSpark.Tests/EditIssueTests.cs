@@ -83,6 +83,98 @@ public sealed class EditIssueTests
         Assert.True(edit.IsSaved);
     }
 
+    /// <summary>Okno pokazuje pola z chwili otwarcia. Czego osoba nie ruszyła, tego nie wolno cofnąć drugiej.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Fields_changed_only_by_somebody_else_stay(bool titleOnly)
+    {
+        using var desk = new Desk(Desk.Program());
+        var (list, issue, edit) = await OpenAsync(desk, "Opis", "model: Claude");
+        issue["labels"] = new JsonArray(new JsonObject { ["name"] = "model: GPT" }, new JsonObject { ["name"] = "dotyczy: API" });
+        if (titleOnly)
+        {
+            (issue["state"], issue["state_reason"]) = ("closed", "completed");
+            edit.Title = "Nowy tytuł";
+        }
+        else
+        {
+            edit.Status = "W trakcie";
+        }
+
+        await edit.SaveCommand.ExecuteAsync(null);
+
+        Assert.True(edit.IsSaved);
+        Assert.Empty(desk.Dialogs.Questions);
+        Assert.Equal(titleOnly ? "closed" : "open", (string)issue["state"]!);
+        Assert.Equal(titleOnly ? ["dotyczy: API", "model: GPT"] : ["dotyczy: API", "model: GPT", "status: w trakcie"], FakeGitHub.LabelsOf(issue).Order());
+        Assert.Equal("GPT", list.Rows.FirstOrDefault()?.AiModel ?? "GPT");
+    }
+
+    [Fact]
+    public async Task Field_and_text_changed_by_both_are_in_one_question()
+    {
+        using var desk = new Desk(Desk.Program());
+        var (_, issue, edit) = await OpenAsync(desk, "Opis", "model: Claude");
+        issue["labels"] = new JsonArray(new JsonObject { ["name"] = "dotyczy: API" });
+        (issue["title"], issue["state"], issue["state_reason"]) = ("Cudzy tytuł", "closed", "completed");
+        (edit.Title, edit.Status, edit.AiModel) = ("Mój tytuł", "W trakcie", "GPT");
+
+        desk.Dialogs.Answers.Enqueue("Wróć do edycji");
+        await edit.SaveCommand.ExecuteAsync(null);
+
+        var question = Assert.Single(desk.Dialogs.Questions);
+        Assert.Contains("Tytuł: Cudzy tytuł", question);
+        Assert.Contains("Status: Zrobione", question);
+        Assert.Contains("Model AI: (brak)", question);
+        Assert.DoesNotContain("Dotyczy", question);
+        Assert.Empty(desk.GitHub.Writes);
+
+        desk.Dialogs.Answers.Enqueue("Zapisz moją wersję");
+        await edit.SaveCommand.ExecuteAsync(null);
+        Assert.Equal(2, desk.Dialogs.Questions.Count);
+        Assert.Equal(("Mój tytuł", "open"), ((string)issue["title"]!, (string)issue["state"]!));
+        Assert.Equal(["dotyczy: API", "model: GPT", "status: w trakcie"], FakeGitHub.LabelsOf(issue).Order());
+    }
+
+    /// <summary>Zgoda dotyczy tylko tego, co osoba zobaczyła w pytaniu.</summary>
+    [Fact]
+    public async Task Field_changed_again_during_the_question_asks_again()
+    {
+        using var desk = new Desk(Desk.Program());
+        var (_, issue, edit) = await OpenAsync(desk, "Opis", "model: Claude");
+        await desk.Settings.UpdateAsync(config => config);
+        issue["labels"] = new JsonArray(new JsonObject { ["name"] = "model: Inny" });
+        edit.AiModel = "GPT";
+        desk.Dialogs.OnAsk = () => issue["labels"] = new JsonArray(new JsonObject { ["name"] = "model: Jeszcze inny" });
+        desk.Dialogs.Answers.Enqueue("Zapisz moją wersję");
+
+        await edit.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(2, desk.Dialogs.Questions.Count);
+        Assert.Contains("Jeszcze inny", desk.Dialogs.Questions[1]);
+        Assert.Empty(desk.GitHub.Writes);
+    }
+
+    /// <summary>Po częściowym zapisie to, co się udało, jest już zwykłym stanem, a nie moją zmianą.</summary>
+    [Fact]
+    public async Task Saved_field_is_not_sent_again_after_somebody_changes_it()
+    {
+        using var desk = new Desk(Desk.Program());
+        var (_, issue, edit) = await OpenAsync(desk, "Opis");
+        (edit.Status, edit.AiModel) = ("W trakcie", "GPT");
+        desk.GitHub.Before = request => request.Method == "POST" && request.Body.Contains("GPT") ? FakeGitHub.Reply(403, "Resource not accessible") : null;
+        await edit.SaveCommand.ExecuteAsync(null);
+        desk.GitHub.Before = null;
+        (issue["state"], issue["state_reason"]) = ("closed", "completed");
+
+        await edit.SaveCommand.ExecuteAsync(null);
+
+        Assert.True(edit.IsSaved);
+        Assert.Equal("closed", (string)issue["state"]!);
+        Assert.Contains("model: GPT", FakeGitHub.LabelsOf(issue));
+    }
+
     /// <summary>Ktoś zmienił opis, a osoba tylko tytuł: nie ma czego nadpisać.</summary>
     [Fact]
     public async Task Change_of_the_other_field_is_no_conflict()

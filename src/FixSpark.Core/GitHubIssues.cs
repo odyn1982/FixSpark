@@ -55,6 +55,21 @@ public sealed record IssueSource(IssueData Data, string RawTitle, string RawBody
 {
     /// <summary>Część napisana przez osobę; bez budowy FixSparka cała treść.</summary>
     public string Description => GitHubIssues.Clean(IssueBody.Read(RawBody).Description);
+
+    /// <summary>Co trzeba wysłać, żeby na GitHubie był ten tekst; null = nic. Taki sam tekst jak nasz to poprzednia próba, po której nie przyszła odpowiedź.</summary>
+    internal (string? Title, string? Body) ToSave(string? title, string? description)
+    {
+        var newTitle = title is null ? null : ReportText.OneLine(SecretRedactor.Text(title));
+        var newBody = description is null ? null : IssueBody.Read(RawBody).With(description);
+        return (newTitle == RawTitle ? null : newTitle, newBody == RawBody ? null : newBody);
+    }
+
+    /// <summary>Czy zapis zastąpiłby tekst, który ktoś zmienił po otwarciu.</summary>
+    internal (bool Title, bool Description) Overwrites(IssueSource opened, string? title, string? description)
+    {
+        var (newTitle, newBody) = ToSave(title, description);
+        return (newTitle is not null && RawTitle != opened.RawTitle, newBody is not null && RawBody != opened.RawBody);
+    }
 }
 
 /// <summary>Ktoś zmienił w międzyczasie to, co miało się zapisać. Nic nie zostało zapisane.</summary>
@@ -143,18 +158,13 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
         {
             var repository = Access(issue).Access;
             current = await SourceAsync(repository, issue, cancellationToken).ConfigureAwait(false);
-            var newTitle = title is null ? null : ReportText.OneLine(SecretRedactor.Text(title));
-            var newBody = description is null ? null : IssueBody.Read(current.RawBody).With(description);
-
-            // Taki sam tekst jak nasz to poprzednia próba, po której nie przyszła odpowiedź.
-            newTitle = newTitle == current.RawTitle ? null : newTitle;
-            newBody = newBody == current.RawBody ? null : newBody;
+            var (newTitle, newBody) = current.ToSave(title, description);
             if (newTitle is null && newBody is null)
             {
                 return current;
             }
 
-            if ((newTitle is not null && current.RawTitle != opened.RawTitle) || (newBody is not null && current.RawBody != opened.RawBody))
+            if (current.Overwrites(opened, title, description) is not (false, false))
             {
                 throw new IssueConflictException(current);
             }

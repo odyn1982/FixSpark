@@ -14,6 +14,9 @@ public sealed partial class EditIssueViewModel : ObservableObject
     private readonly IDialogs _dialogs;
     private readonly Action<IssueData> _changed;
     private readonly Action _gone;
+
+    /// <summary>Pola takie, jakie osoba widziała przed zmianą. Bez tego cudza zmiana wygląda jak zmiana w tym oknie.</summary>
+    private readonly Dictionary<string, string> _opened;
     private IssueItem _issue;
     private IssueSource _source;
     private bool _publicAllowed;
@@ -35,6 +38,7 @@ public sealed partial class EditIssueViewModel : ObservableObject
         AiModels = Choices(config.AiModels.Select(model => model.Name), issue.AiModel);
         (Title, Description) = (source.Data.Title, source.Description);
         (Kind, Area, Service, AiModel, Status) = (Shown(issue.Kind), Shown(issue.Area), Shown(issue.Service), Shown(issue.AiModel), IssueStatuses.Name(issue.Status));
+        _opened = Fields().ToDictionary(field => field.Name, field => field.Value);
         IsWhole = !IssueBody.Read(source.RawBody).IsOurs;
     }
 
@@ -101,7 +105,7 @@ public sealed partial class EditIssueViewModel : ObservableObject
 
     internal bool IsSaved { get; private set; }
 
-    internal bool HasChanges => IsTitleChanged || IsDescriptionChanged || Fields().Any(item => item.IsChanged);
+    internal bool HasChanges => IsTitleChanged || IsDescriptionChanged || Fields().Any(IsChanged);
 
     /// <summary>Zamknięcie okna teraz coś by zgubiło.</summary>
     internal bool IsWaiting => IsSaving || HasChanges;
@@ -146,7 +150,7 @@ public sealed partial class EditIssueViewModel : ObservableObject
         var saved = new List<string>();
         try
         {
-            if (await SaveTextAsync(saved))
+            if (await AgreeAsync() && await SaveTextAsync(saved))
             {
                 Problem = await SaveFieldsAsync(saved);
                 IsSaved = Problem is null;
@@ -156,6 +160,11 @@ public sealed partial class EditIssueViewModel : ObservableObject
         {
             Problem = Failed(saved, ex.Message);
             Show(ex);
+        }
+        catch (GitHubException ex)
+        {
+            Problem = Failed(saved, ex.Message);
+            Show(new IssueChangeException(ex.Message, null) { IsGone = ex.IsGone });
         }
         finally
         {
@@ -172,6 +181,57 @@ public sealed partial class EditIssueViewModel : ObservableObject
         string.IsNullOrWhiteSpace(Title) ? "Wpisz tytuł."
         : IsDescriptionChanged && !IsWhole && string.IsNullOrWhiteSpace(Description) ? "Wpisz opis."
         : null;
+
+    /// <summary>Pyta raz o wszystko, co zmieniły obie osoby. Zgoda dotyczy tylko tej wersji; po następnej cudzej zmianie pytanie wraca.</summary>
+    /// <returns>Fałsz = osoba wróciła do edycji i nic się nie zapisało.</returns>
+    private async Task<bool> AgreeAsync()
+    {
+        while (Fields().Any(IsChanged))
+        {
+            var issue = _issue;
+            var current = await Task.Run(() => _issues.SourceAsync(issue, CancellationToken.None));
+            Take(current.Data);
+            if (current.Overwrites(_source, IsTitleChanged ? Title : null, IsDescriptionChanged ? Description : null) is (false, false) && !Fields().Any(IsOverwriting))
+            {
+                break;
+            }
+
+            if (!Ask(current))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Pyta, czy zastąpić to, co zmienił ktoś inny.</summary>
+    private bool Ask(IssueSource current)
+    {
+        var (title, description) = current.Overwrites(_source, IsTitleChanged ? Title : null, IsDescriptionChanged ? Description : null);
+        var fields = Fields().Where(IsOverwriting).ToList();
+        var text = "Od otwarcia tego okna zmieniło się na GitHubie to, co chcesz zapisać. Twoja wersja to zastąpi. Teraz jest tam:";
+        text += title ? $"\n\nTytuł: {current.Data.Title}" : "";
+        text += fields.Count > 0 ? $"\n\n{string.Join('\n', fields.Select(field => $"{field.Name}: {field.Current}"))}" : "";
+        text += description ? $"\n\n{ReportText.Cut(current.Description, MaxShown)}{(current.Description.Length > MaxShown ? "…" : "")}" : "";
+        if (_dialogs.Ask("Ktoś zmienił to zgłoszenie", text, "Zapisz moją wersję", "Wróć do edycji") != 0)
+        {
+            return false;
+        }
+
+        // Tylko to, o co było pytanie. Tekst zmieniony od teraz znowu zatrzyma zapis.
+        _source = _source with { RawTitle = title ? current.RawTitle : _source.RawTitle, RawBody = description ? current.RawBody : _source.RawBody };
+        foreach (var field in fields)
+        {
+            _opened[field.Name] = field.Current;
+        }
+
+        return true;
+    }
+
+    private bool IsChanged(Field field) => !IssueItem.IsSame(field.Value, _opened[field.Name]) && !IssueItem.IsSame(field.Value, field.Current);
+
+    private bool IsOverwriting(Field field) => IsChanged(field) && !IssueItem.IsSame(field.Current, _opened[field.Name]);
 
     /// <returns>Fałsz = osoba wróciła do edycji i nic się nie zapisało.</returns>
     private async Task<bool> SaveTextAsync(List<string> saved)
@@ -194,12 +254,13 @@ public sealed partial class EditIssueViewModel : ObservableObject
             }
             catch (IssueConflictException ex)
             {
-                if (_dialogs.Ask("Ktoś zmienił to zgłoszenie", Theirs(ex.Current, title is not null, description is not null), "Zapisz moją wersję", "Wróć do edycji") != 0)
+                Take(ex.Current.Data);
+                if (!Ask(ex.Current))
                 {
                     return false;
                 }
 
-                opened = ex.Current; // Zgoda dotyczy tylko tej wersji; po następnej cudzej zmianie pytanie wróci.
+                opened = _source;
             }
             catch (PublicRepositoryException ex)
             {
@@ -221,12 +282,13 @@ public sealed partial class EditIssueViewModel : ObservableObject
     private async Task<string?> SaveFieldsAsync(List<string> saved)
     {
         var failures = new List<string>();
-        foreach (var field in Fields().Where(field => field.IsChanged))
+        foreach (var field in Fields().Where(IsChanged))
         {
             var issue = _issue;
             try
             {
                 Take(await Task.Run(() => field.Save(issue)));
+                _opened[field.Name] = field.Value; // Późniejsza cudza zmiana tego pola nie jest już moją.
                 saved.Add(field.Name.StartsWith("Model", StringComparison.Ordinal) ? field.Name : field.Name.ToLowerInvariant());
             }
             catch (IssueChangeException ex)
@@ -265,30 +327,22 @@ public sealed partial class EditIssueViewModel : ObservableObject
     private static string Failed(List<string> saved, string reasons) =>
         (saved.Count == 0 ? "Nic się nie zapisało." : $"Zapisane: {string.Join(", ", saved)}.") + $"\nNie udało się. {reasons}";
 
-    private static string Theirs(IssueSource current, bool title, bool description)
-    {
-        var text = "Od otwarcia tego okna zmienił się na GitHubie tekst, który chcesz zapisać. Twoja wersja go zastąpi. Teraz jest tam:";
-        text += title ? $"\n\nTytuł: {current.Data.Title}" : "";
-        text += description ? $"\n\n{ReportText.Cut(current.Description, MaxShown)}{(current.Description.Length > MaxShown ? "…" : "")}" : "";
-        return text;
-    }
-
     private IEnumerable<Field> Fields()
     {
-        yield return new("Status", Status != IssueStatuses.Name(_issue.Status), issue =>
+        yield return new("Status", Status, IssueStatuses.Name(_issue.Status), issue =>
             _issues.SetStatusAsync(issue, IssueStatuses.All.First(status => IssueStatuses.Name(status) == Status), CancellationToken.None));
-        yield return new("Rodzaj", IsChanged(Kind, _issue.Kind), issue => _issues.SetKindAsync(issue, Chosen(Kind), CancellationToken.None));
+        yield return new("Rodzaj", Kind, Shown(_issue.Kind), issue => _issues.SetKindAsync(issue, Chosen(Kind), CancellationToken.None));
         yield return Label("Dotyczy", ReportText.AreaPrefix, Area, _issue.Area);
         yield return Label("Serwis", ReportText.ServicePrefix, Service, _issue.Service);
         yield return Label("Model AI", ReportText.ModelPrefix, AiModel, _issue.AiModel);
 
         Field Label(string name, string prefix, string value, string? current) =>
-            new(name, IsChanged(value, current), issue => _issues.SetLabelAsync(issue, prefix, Chosen(value), CancellationToken.None));
-
-        static bool IsChanged(string value, string? current) => !IssueItem.IsSame(value, Shown(current));
+            new(name, value, Shown(current), issue => _issues.SetLabelAsync(issue, prefix, Chosen(value), CancellationToken.None));
 
         static string? Chosen(string value) => value == ReportViewModel.None ? null : value;
     }
 
-    private sealed record Field(string Name, bool IsChanged, Func<IssueItem, Task<IssueData>> Save);
+    /// <param name="Value">Wybór w oknie.</param>
+    /// <param name="Current">Co jest na GitHubie, według ostatniej odpowiedzi.</param>
+    private sealed record Field(string Name, string Value, string Current, Func<IssueItem, Task<IssueData>> Save);
 }
