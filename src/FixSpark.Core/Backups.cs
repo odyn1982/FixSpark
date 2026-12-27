@@ -402,7 +402,7 @@ public sealed partial class Backups(string data, AppSettings settings, ReportQue
             var list = Verify(zip);
             var (config, lost) = zip.GetEntry(SettingsName) is null ? (null, 0) : settings.Read(Text(zip, SettingsName)) ?? throw Damaged();
             var waiting = Reports(zip).Where(id => ReportQueue.FilesOf(Text(zip, $"kolejka/{id}{ReportName}"), isDraft: false) is not null).ToList();
-            var hasDraft = zip.GetEntry(DraftName) is not null && ReportQueue.FilesOf(Text(zip, DraftName), isDraft: true) is not null;
+            var hasDraft = zip.GetEntry(DraftName) is not null && ReportQueue.DraftId(Text(zip, DraftName)) is { } draft && !waiting.Contains(draft);
             return new BackupContent(list.CreatedAt.DateTime, config, lost, waiting, hasDraft, list.Computer, IsFromHere(list.Computer), IsOwn(list.Computer, list.Id, ReadId()));
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or NotSupportedException)

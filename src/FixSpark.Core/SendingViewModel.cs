@@ -205,7 +205,9 @@ public sealed partial class SendingViewModel(ReportQueue queue, ReportSender sen
         {
             if (dialogs.Ask(
                 "Wysłać mimo to?",
-                $"Poprzednia próba poszła do repozytorium „{attempt.Repository}” i nie wiadomo, czy się udała. "
+                (attempt.IsFromBackup
+                    ? $"To zgłoszenie wróciło z kopii zapasowej, a wcześniej szło do repozytorium „{attempt.Repository}”, którego nie da się teraz sprawdzić. "
+                    : $"Poprzednia próba poszła do repozytorium „{attempt.Repository}” i nie wiadomo, czy się udała. ")
                     + "Jeśli zgłoszenie już tam jest, po wysłaniu będą dwa.",
                 "Wyślij mimo to",
                 "Nie wysyłaj") != 0)

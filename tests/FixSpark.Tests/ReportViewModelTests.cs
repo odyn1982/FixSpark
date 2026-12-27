@@ -445,7 +445,7 @@ public sealed class ReportViewModelTests
         desk.GitHub.Requests.Clear();
         desk.GitHub.Before = request =>
         {
-            waiting.AddRange(desk.Queue.Waiting().Select(queued => queued.Report.Title));
+            waiting.AddRange(desk.Queue.Waiting().Select(queued => $"{queued.Report.Title} → {queued.Repository}"));
             return null;
         };
 
@@ -453,7 +453,7 @@ public sealed class ReportViewModelTests
         await report.LastSend;
 
         Assert.NotEmpty(waiting);
-        Assert.All(waiting, title => Assert.Equal("Zła kwota", title));
+        Assert.All(waiting, text => Assert.Equal("Zła kwota → ktos/repo", text));
         Assert.Null(desk.Queue.LoadDraft());
         Assert.False(report.HasContent);
         var item = Assert.Single(report.Sending.Items);

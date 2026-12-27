@@ -11,10 +11,15 @@ namespace FixSpark.Core;
 /// <param name="LastError">Powód, dla którego zgłoszenie czeka.</param>
 /// <param name="NeedsConsent">Czeka na zgodę osoby, więc samo nie wyjdzie.</param>
 /// <param name="IsRestored">Wróciło z kopii zapasowej, więc mogło już kiedyś wyjść. Wysyłka najpierw szuka go na GitHubie.</param>
-public sealed record QueuedReport(Report Report, IReadOnlyList<SentAttachment> Sent, UncertainIssue? Uncertain, string? LastError, bool NeedsConsent = false, bool IsRestored = false);
+/// <param name="Repository">Dokąd miało iść w chwili wysłania; program może mieć potem inne. Null, gdy nie wiadomo.</param>
+public sealed record QueuedReport(Report Report, IReadOnlyList<SentAttachment> Sent, UncertainIssue? Uncertain, string? LastError, bool NeedsConsent = false, bool IsRestored = false, string? Repository = null);
 
 /// <summary>Gdzie i kiedy mogło powstać Issue, którego numeru nie znamy.</summary>
-public sealed record UncertainIssue(string Repository, long RepositoryId, DateTimeOffset At);
+/// <param name="RepositoryId">Zero, gdy zgłoszenie wróciło z kopii zapasowej, a w niej jest tylko nazwa.</param>
+public sealed record UncertainIssue(string Repository, long RepositoryId, DateTimeOffset At)
+{
+    internal bool IsFromBackup => RepositoryId == 0;
+}
 
 /// <summary>Niewysłane zgłoszenie z poprzedniego uruchomienia.</summary>
 /// <param name="MissingFiles">Nazwy plików, których nie udało się zachować.</param>
@@ -69,10 +74,11 @@ public sealed partial class ReportQueue
     /// Zapisuje zgłoszenie z plikami. <see cref="Report.Attachments"/> powstaje na nowo z zapisanych plików.
     /// Gdy coś się nie uda, w kolejce nie zostaje nic, a szkic jest nietknięty.
     /// </summary>
+    /// <param name="repository">Dokąd ma iść, w postaci właściciel/nazwa.</param>
     /// <exception cref="AttachmentUnreadableException">Nie da się odczytać załącznika.</exception>
     /// <exception cref="AttachmentLimitException">Plików jest ponad 10 albo któryś ma ponad 25 MB.</exception>
     /// <exception cref="InvalidOperationException">To zgłoszenie już jest w kolejce.</exception>
-    public async Task AddAsync(Report report, IReadOnlyList<AttachmentSource> files, CancellationToken cancellationToken)
+    public async Task AddAsync(Report report, IReadOnlyList<AttachmentSource> files, CancellationToken cancellationToken, string? repository = null)
     {
         var target = ReportFolder(report.Id);
         if (files.Count > ReportText.MaxAttachments)
@@ -109,7 +115,7 @@ public sealed partial class ReportQueue
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
-                Write(new QueuedReport(WithoutSecrets(report) with { Attachments = attachments }, [], null, null));
+                Write(new QueuedReport(WithoutSecrets(report) with { Attachments = attachments }, [], null, null, Repository: repository));
             }
             catch
             {
@@ -166,7 +172,7 @@ public sealed partial class ReportQueue
     /// <param name="seen">Próba, którą widziała osoba: <see cref="ReportResult.UncertainAttempt"/>. Nowszej zgoda nie dotyczy.</param>
     /// <returns>Fałsz, gdy zgłoszenia nie ma w kolejce, nie da się go odczytać albo była już inna próba; nic nie zostało zapisane.</returns>
     public bool AllowResend(string id, UncertainIssue seen) =>
-        Change(id, queued => queued.Uncertain == seen ? queued with { Uncertain = null, NeedsConsent = false } : null);
+        Change(id, queued => queued.Uncertain == seen ? queued with { Uncertain = null, NeedsConsent = false, Repository = null } : null);
 
     /// <summary>Zapamiętuje powód, dla którego zgłoszenie dalej czeka.</summary>
     /// <param name="needsConsent">Brakuje zgody osoby. Inny powód później, np. brak internetu, tego nie zmienia.</param>
@@ -361,6 +367,9 @@ public sealed partial class ReportQueue
         ? ParseDraft(text)?.Files.Select(file => file.StoredName).OfType<string>().ToList()
         : ParseReport(text)?.Report.Attachments.Select(file => file.FileName).ToList();
 
+    /// <returns>Identyfikator zgłoszenia w szkicu; null, gdy szkic jest uszkodzony.</returns>
+    internal static string? DraftId(string text) => ParseDraft(text)?.Report.Id;
+
     /// <summary>Wkłada do kolejki zgłoszenie z kopii zapasowej. Najpierw pliki, na końcu „zgloszenie.json”.</summary>
     /// <param name="open">Otwiera plik z kopii; null, gdy go tam nie ma.</param>
     /// <returns>Fałsz, gdy to zgłoszenie już czeka; null, gdy w kopii jest niepełne albo uszkodzone.</returns>
@@ -402,7 +411,10 @@ public sealed partial class ReportQueue
         }
     }
 
-    /// <summary>Przywraca szkic z kopii zapasowej, gdy nie ma innego.</summary>
+    /// <summary>
+    /// Przywraca szkic z kopii zapasowej, gdy nie ma innego. Dostaje nowy identyfikator, bo tamto zgłoszenie mogło już wyjść,
+    /// a wtedy wysyłka uznałaby nowy tekst za wysłany.
+    /// </summary>
     /// <returns>Fałsz, gdy jest już szkic albo ten z kopii jest uszkodzony.</returns>
     internal bool RestoreDraft(string text, Func<string, Stream?> open, Action<string> step)
     {
@@ -421,7 +433,7 @@ public sealed partial class ReportQueue
 
             CopyFiles(DraftFilesFolder, draft.Files.Select(file => file.StoredName).OfType<string>(), open);
             step("pliki szkicu");
-            SafeFile.WriteText(DraftJson, text);
+            SafeFile.WriteText(DraftJson, JsonSerializer.Serialize(draft with { Report = draft.Report with { Id = Guid.NewGuid().ToString("N") } }, Json));
             step("szkic");
             return true;
         }

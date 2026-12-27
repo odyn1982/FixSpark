@@ -65,13 +65,15 @@ public sealed class SendingViewModelTests
     }
 
     /// <summary>„Wyślij mimo to” po zmianie repozytorium, gdy starego nie da się sprawdzić.</summary>
-    [Fact]
-    public async Task Unverifiable_attempt_offers_send_anyway()
+    [Theory]
+    [InlineData(7, "Poprzednia próba poszła do repozytorium")]
+    [InlineData(0, "To zgłoszenie wróciło z kopii zapasowej")]
+    public async Task Unverifiable_attempt_offers_send_anyway(int repositoryId, string text)
     {
         using var desk = new Desk(Desk.Program());
         await desk.Ui;
         await desk.Queue.AddAsync(Sample.Report(), [], default);
-        desk.Queue.MarkUncertain("abc123", new("ktos/dawne", 7, desk.Time.Now.AddHours(-1)));
+        desk.Queue.MarkUncertain("abc123", new("ktos/dawne", repositoryId, desk.Time.Now.AddHours(-1)));
 
         await desk.Sending.SendAsync(Sample.Report());
 
@@ -85,6 +87,7 @@ public sealed class SendingViewModelTests
         await desk.Sending.AgreeCommand.ExecuteAsync(item);
         Assert.True(item.IsDone);
         Assert.Contains("ktos/dawne", desk.Dialogs.Questions[^1]);
+        Assert.Contains(text, desk.Dialogs.Questions[^1]);
     }
 
     [Fact]

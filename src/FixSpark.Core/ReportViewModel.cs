@@ -632,7 +632,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
         await _drafts.WaitAsync();
         try
         {
-            await Task.Run(() => _queue.AddAsync(report, files, CancellationToken.None));
+            await Task.Run(() => _queue.AddAsync(report, files, CancellationToken.None, ProgramProfile.ParseRepository(Program!.IssuesRepository)));
 
             // Od tej chwili zgłoszenie jest bezpieczne w kolejce, a okno jest gotowe na następne.
             Clear();

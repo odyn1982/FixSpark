@@ -119,7 +119,7 @@ FixSpark robi kopię raz dziennie i przed każdą aktualizacją. W Ustawienia �
 - Przed przywróceniem FixSpark robi kopię obecnego stanu.
 - Kilka komputerów może mieć wspólny folder kopii. W nazwie pliku jest nazwa komputera i znak folderu danych, więc każdy FixSpark pokazuje i usuwa tylko swoje kopie.
 - Gdy w wybranym folderze nie da się zapisać, np. dysk jest odłączony, kopia sprzed przywrócenia albo aktualizacji trafia do `dane\kopie`, a FixSpark o tym mówi.
-- Same wracają tylko ustawienia. Czekające zgłoszenia trzeba zaznaczyć, bo mogły już wyjść. FixSpark szuka ich przed wysłaniem na GitHubie, więc nie powstaną drugi raz. Nie znajdzie tylko tych, które ktoś stamtąd usunął.
+- Same wracają tylko ustawienia. Czekające zgłoszenia trzeba zaznaczyć, bo mogły już wyjść. Przed wysłaniem FixSpark szuka ich na GitHubie, w obecnym repozytorium programu i w tym, do którego szły wcześniej, żeby nie powstały drugi raz. Nie znajdzie tych, które ktoś usunął albo przeniósł do innego repozytorium.
 - Zapisanej listy zgłoszeń nie przywraca, bo i tak pobiera ją z GitHuba.
 - Tokeny są zaszyfrowane dla Twojego konta Windows. Na innym komputerze wklej je ponownie.
 - W kopii są treści zgłoszeń i załączniki, także z prywatnych repozytoriów. Nie trzymaj jej tam, gdzie zagląda ktoś obcy.

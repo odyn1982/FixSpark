@@ -229,7 +229,19 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
         var program = FindProgram(settings, report);
         var issues = Access(program.IssuesRepository, program.IssuesToken, "zgłoszenia", program);
         var issuesInfo = await _gitHub.GetRepositoryAsync(issues, cancellationToken).ConfigureAwait(false);
-        if (queued.Uncertain is { } attempt)
+        if (queued.IsRestored && await FindIssueAsync(issues, report, issuesInfo.ServerTime, cancellationToken).ConfigureAwait(false) is { } sent)
+        {
+            return sent;
+        }
+
+        var attempt = queued.Uncertain;
+        if (attempt is null && queued is { IsRestored: true, Repository: { } before } && !string.Equals(before, issues.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            // Po zrobieniu kopii mogło wyjść do repozytorium, które program miał wtedy.
+            MarkUncertain(report.Id, attempt = new(before, 0, report.CreatedAt));
+        }
+
+        if (attempt is not null)
         {
             var found = attempt.RepositoryId == issuesInfo.Id
                 ? await FindIssueAsync(issues, report, issuesInfo.ServerTime, cancellationToken).ConfigureAwait(false)
@@ -240,10 +252,6 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
             }
 
             WaitAfter(report.Id, attempt);
-        }
-        else if (queued.IsRestored && await FindIssueAsync(issues, report, issuesInfo.ServerTime, cancellationToken).ConfigureAwait(false) is { } sent)
-        {
-            return sent;
         }
 
         if (!issuesInfo.HasIssues)
@@ -330,7 +338,7 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
                 try
                 {
                     var info = await _gitHub.GetRepositoryAsync(previous, cancellationToken).ConfigureAwait(false);
-                    if (info.Id == attempt.RepositoryId)
+                    if (attempt.IsFromBackup || info.Id == attempt.RepositoryId)
                     {
                         return await FindIssueAsync(previous, report, info.ServerTime, cancellationToken).ConfigureAwait(false);
                     }

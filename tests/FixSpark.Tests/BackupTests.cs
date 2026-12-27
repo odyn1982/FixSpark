@@ -256,6 +256,84 @@ public sealed class BackupTests : IDisposable
         Assert.Single(_desk.GitHub.Issues);
     }
 
+    /// <summary>Po wysłaniu program dostał inne repozytorium. Zgłoszenie jest dalej w poprzednim i nie może powstać drugi raz.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Restored_report_is_looked_for_also_where_it_was_going(bool isReadable)
+    {
+        await _desk.Queue.AddAsync(Sample.Report("a1") with { ProgramId = "p1" }, [], default, "ktos/repo");
+        var path = Make();
+        Assert.Null((await _desk.Sender.SendAsync("a1", default)).Error);
+        await _desk.Settings.UpdateAsync(config => config with
+        {
+            Programs = [Desk.Program() with { IssuesRepository = "ktos/pliki" }, .. isReadable ? new[] { Desk.Program("p2", "Drugi") } : []],
+        });
+        var sender = new ReportSender(_desk.Http, _desk.Queue, () => _desk.Settings.Current, _desk.Time);
+        await _backups.RestoreAsync(path, new(Settings: false, Waiting: true));
+
+        var result = await sender.SendAsync("a1", default);
+
+        Assert.Single(_desk.GitHub.Issues);
+        if (isReadable)
+        {
+            Assert.Equal(1, result.Number);
+            Assert.Empty(_desk.Queue.Waiting());
+            return;
+        }
+
+        // Nie ma czym sprawdzić, więc decyduje osoba. Zgoda dotyczy tylko poprzedniego repozytorium.
+        Assert.True(result.NeedsResendConsent);
+        Assert.Contains("ktos/repo", result.Error);
+        Assert.True((await sender.SendAsync("a1", default)).NeedsResendConsent);
+        Assert.True(_desk.Queue.AllowResend("a1", result.UncertainAttempt!));
+        Assert.Null((await sender.SendAsync("a1", default)).Error);
+        Assert.Equal(2, _desk.GitHub.Issues.Count);
+    }
+
+    /// <summary>Znalezione w obecnym repozytorium: o poprzednie nie trzeba pytać.</summary>
+    [Fact]
+    public async Task Restored_report_found_in_the_present_repository_asks_nothing()
+    {
+        await _desk.Queue.AddAsync(Sample.Report("a1") with { ProgramId = "p1" }, [], default, "ktos/dawne");
+        var path = Make();
+        Assert.Null((await _desk.Sender.SendAsync("a1", default)).Error);
+        var sender = new ReportSender(_desk.Http, _desk.Queue, () => _desk.Settings.Current, _desk.Time);
+        await _backups.RestoreAsync(path, new(Settings: false, Waiting: true));
+
+        Assert.Equal(1, (await sender.SendAsync("a1", default)).Number);
+        Assert.Single(_desk.GitHub.Issues);
+    }
+
+    /// <summary>To zgłoszenie mogło już wyjść. Z tym samym znakiem nowy tekst zginąłby jako „już wysłany”.</summary>
+    [Fact]
+    public async Task Restored_draft_is_a_new_report()
+    {
+        await FillAsync();
+        var path = Make();
+        _desk.Queue.ClearDraft();
+        await _desk.Queue.AddAsync(Sample.Report("szkic1") with { ProgramId = "p1" }, [], default);
+        Assert.Null((await _desk.Sender.SendAsync("szkic1", default)).Error);
+
+        await _backups.RestoreAsync(path, new(Settings: false, Draft: true));
+        var draft = _desk.Queue.LoadDraft()!;
+        Assert.NotEqual("szkic1", draft.Report.Id);
+        Assert.Equal(("Szkic", "plik"), (draft.Report.Title, Sample.Read(Assert.Single(draft.Files).Open())));
+        await _desk.Queue.AddAsync(draft.Report with { ProgramId = "p1", Description = "Nowa sprawa" }, draft.Files, default);
+
+        Assert.Equal(2, (await _desk.Sender.SendAsync(draft.Report.Id, default)).Number);
+        Assert.Contains(_desk.GitHub.Issues, issue => ((string)issue["body"]!).Contains("Nowa sprawa"));
+    }
+
+    /// <summary>Awaria między kolejką a usunięciem szkicu: ten szkic już czeka jako zgłoszenie, więc nie wraca drugi raz.</summary>
+    [Fact]
+    public async Task Draft_that_is_already_waiting_is_not_offered()
+    {
+        await FillAsync();
+        _desk.Queue.SaveDraft(Sample.Report("a1"), []);
+        Assert.False(_backups.Check(Make()).HasDraft);
+    }
+
     [Fact]
     public async Task Waiting_report_and_newer_draft_are_not_replaced()
     {
