@@ -13,6 +13,8 @@ public sealed class DataFolderTests : IDisposable
 
     private string Old => _folder.File("FixSpark");
 
+    static DataFolderTests() => DataFolder.Pause = TimeSpan.Zero;
+
     public DataFolderTests() => Directory.CreateDirectory(Program);
 
     public void Dispose() => _folder.Dispose();
@@ -105,6 +107,184 @@ public sealed class DataFolderTests : IDisposable
         Assert.True(points > 10, $"Sprawdzone miejsca: {points}");
     }
 
+    /// <summary>
+    /// W każdym kroku osobno: koniec prądu, jednorazowy i trwały błąd pliku. Potem uruchamiają się różne kopie programu, także wersja 1.0,
+    /// i każda wysyła to, co ma. Każde zgłoszenie wychodzi dokładnie raz, a pierwszy program, który ruszy, nie jest pusty.
+    /// </summary>
+    [Theory]
+    [InlineData("koniec prądu", false)]
+    [InlineData("koniec prądu", true)]
+    [InlineData("zajęty raz", false)]
+    [InlineData("zajęty raz", true)]
+    [InlineData("zajęty stale", false)]
+    [InlineData("zajęty stale", true)]
+    [InlineData("bez dostępu raz", false)]
+    [InlineData("bez dostępu raz", true)]
+    [InlineData("bez dostępu stale", false)]
+    [InlineData("bez dostępu stale", true)]
+    public async Task Trouble_in_any_step_sends_every_report_once(string trouble, bool otherCopyIsNext)
+    {
+        var mistakes = new List<string>();
+        var points = 0;
+        for (var at = 0; ; at++)
+        {
+            Clear();
+            await FillOldAsync();
+            var gitHub = new FakeGitHub();
+            var (a, b) = (Program, Directory.CreateDirectory(_folder.File("drugi")).FullName);
+            var (number, name) = (0, (string?)null);
+            void Break(string step)
+            {
+                name ??= number++ == at ? step : null;
+                if (step == name && (trouble.EndsWith("stale", StringComparison.Ordinal) || number++ == at + 1))
+                {
+                    throw trouble.StartsWith("koniec", StringComparison.Ordinal) ? new InvalidOperationException()
+                        : trouble.StartsWith("bez", StringComparison.Ordinal) ? new UnauthorizedAccessException() : new IOException();
+                }
+            }
+
+            try
+            {
+                var first = DataFolder.Choose(a, Old, Break);
+                if (first.Path is not null && !DataFolder.HasData(first.Path))
+                {
+                    mistakes.Add($"{name}: pusty program od razu");
+                }
+
+                await SendAsync(first.Path, gitHub);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                // Osoba uruchamia program jeszcze raz.
+            }
+
+            if (name is null)
+            {
+                break;
+            }
+
+            points++;
+            var starts = otherCopyIsNext ? new[] { b, a, b, a } : [a, b, a, b];
+            for (var i = 0; i < starts.Length; i++)
+            {
+                var place = DataFolder.Choose(starts[i], Old);
+                // Gdy pierwsza kopia skończyła, dane są u niej, a druga jest osobnym programem.
+                if (place.Path is null || (i == 0 && !DataFolder.HasData(place.Path) && !DataFolder.HasData(Data)))
+                {
+                    mistakes.Add($"{name}: start {i} bez danych");
+                }
+
+                await SendAsync(place.Path, gitHub);
+                if (i == 0)
+                {
+                    // Wersja 1.0 dostaje nowe zgłoszenie i je wysyła, o ile ktoś ją jeszcze włączy.
+                    await new ReportQueue(Old).AddAsync(Sample.Report("nowe2"), [], default);
+                    await SendAsync(Old, gitHub);
+                }
+            }
+
+            var sent = gitHub.Issues.Select(issue => ((string)issue["body"]!).Split("zgloszenie:")[1].Split(' ')[0]).Order().ToList();
+            if (!sent.SequenceEqual(["abc123", "nowe2"]))
+            {
+                mistakes.Add($"{name}: wysłane {string.Join(", ", sent)}");
+            }
+
+            if (Directory.EnumerateFiles(_folder.Path, DataFolder.Claim, SearchOption.AllDirectories).Any())
+            {
+                mistakes.Add($"{name}: przenoszenie się nie skończyło");
+            }
+        }
+
+        Assert.Empty(mistakes);
+        Assert.True(points > 15, $"Sprawdzone miejsca: {points}");
+    }
+
+    /// <summary>Kopia, której poprzedni folder zabrał ktoś inny, mogła już wyjść stamtąd.</summary>
+    [Fact]
+    public async Task Copy_without_its_source_is_never_used()
+    {
+        await FillAsync(Path.Combine(Program, "dane.nowe"));
+        await File.WriteAllTextAsync(Path.Combine(Program, "dane.nowe", DataFolder.Marker), Old + "-przeniesione-nie-ma");
+        Assert.Equal(new DataPlace(Data, null), DataFolder.Choose(Program, Old));
+        Assert.Equal(["dane"], Entries(Program));
+        Assert.False(DataFolder.HasData(Data));
+    }
+
+    [Fact]
+    public async Task Old_folder_that_cannot_be_renamed_stays_the_only_source()
+    {
+        await FillOldAsync();
+        var before = Content(Old);
+        var error = Assert.Throws<IOException>(() => DataFolder.Choose(Program, Old, step =>
+        {
+            if (step == "odłożenie poprzedniego folderu")
+            {
+                throw new IOException("zajęty");
+            }
+        }));
+        Assert.Contains("Nic nie zginęło", error.Message);
+        Assert.Equal(before, Content(Old));
+        Assert.Equal(["dane"], Entries(Program));
+        Assert.False(DataFolder.HasData(Data));
+    }
+
+    /// <summary>Po odłożeniu folderu wiadomość mówi, gdzie są dane, a nie tylko „plik jest używany”.</summary>
+    [Fact]
+    public async Task Error_after_the_rename_says_where_the_data_are()
+    {
+        await FillOldAsync();
+        var error = Assert.Throws<IOException>(() => DataFolder.Choose(Program, Old, step =>
+        {
+            if (step == "nowy folder")
+            {
+                throw new IOException("zajęty");
+            }
+        }));
+        Assert.Contains(Assert.Single(Directory.GetDirectories(_folder.Path, "FixSpark-przeniesione-*")), error.Message);
+        Assert.Contains("Spróbuj ponownie", error.Message);
+
+        // To samo, gdy przy następnym uruchomieniu nie ma prawa zapisu: nie pusty program, tylko wyjaśnienie.
+        var denied = DataFolder.Choose(Program, Old, step => throw new UnauthorizedAccessException());
+        Assert.Null(denied.Path);
+        Assert.Contains("FixSpark-przeniesione-", denied.Notice);
+
+        // Tymczasem ktoś zapisał coś w „dane”: jedno i drugie zostaje, a osoba wie gdzie.
+        Directory.CreateDirectory(Data);
+        await File.WriteAllTextAsync(Path.Combine(Data, "ustawienia.json"), "{}");
+        var place = DataFolder.Choose(Program, Old);
+        Assert.Equal(Data, place.Path);
+        Assert.Contains("czekają na wysłanie: 1", place.Notice);
+        Assert.Contains("FixSpark-przeniesione-", place.Notice);
+        Directory.Move(Data, Path.Combine(Program, "odłożone"));
+        DataFolder.Choose(Program, Old);
+        Check();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("program")]
+    public async Task Program_inside_the_old_folder_uses_it(string folder)
+    {
+        await FillOldAsync();
+        var program = Directory.CreateDirectory(Path.Combine(Old, folder)).FullName;
+        await File.WriteAllTextAsync(Path.Combine(program, "FixSpark.exe"), "");
+        var place = DataFolder.Choose(program, Old);
+        Assert.Equal(Old, place.Path);
+        Assert.Contains("przenieś FixSpark.exe", place.Notice);
+        Assert.Equal(new DataPlace(Old, null), DataFolder.Choose(program, Old));
+    }
+
+    [Fact]
+    public async Task Fallback_names_the_data_next_to_the_program()
+    {
+        await FillOldAsync();
+        await FillAsync(Data);
+        var place = DataFolder.Choose(Program, Old, step => throw new UnauthorizedAccessException());
+        Assert.Equal(Old, place.Path);
+        Assert.Contains(Data, place.Notice);
+        Assert.Equal(place, DataFolder.Choose(Program, Old, step => throw new UnauthorizedAccessException()));
+    }
+
     [Fact]
     public async Task Old_version_that_still_runs_is_not_touched()
     {
@@ -175,14 +355,31 @@ public sealed class DataFolderTests : IDisposable
         [.. Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Where(path => !path.EndsWith("fixspark.lock", StringComparison.Ordinal))
             .Order().Select(path => (Path.GetRelativePath(folder, path), File.ReadAllText(path)))];
 
-    private async Task FillOldAsync()
+    private static async Task SendAsync(string? folder, FakeGitHub gitHub)
     {
-        new ConfigStore(Old, new FakeSecretBox()).Save(AppConfig.Default with { Person = "Jan", Programs = [Sample.Profile()] });
-        var queue = new ReportQueue(Old);
+        if (folder is null || !DataFolder.HasData(folder))
+        {
+            return;
+        }
+
+        var queue = new ReportQueue(folder);
+        var sender = new ReportSender(new HttpClient(gitHub), queue, () => AppConfig.Default with { Programs = [Sample.Profile() with { SeparateFiles = false, FilesRepository = null, FilesToken = null }] }, new ManualTime());
+        foreach (var waiting in queue.Waiting())
+        {
+            Assert.Null((await sender.SendAsync(waiting.Report.Id, default)).Error);
+        }
+    }
+
+    private Task FillOldAsync() => FillAsync(Old);
+
+    private static async Task FillAsync(string folder)
+    {
+        new ConfigStore(folder, new FakeSecretBox()).Save(AppConfig.Default with { Person = "Jan", Programs = [Sample.Profile()] });
+        var queue = new ReportQueue(folder);
         await queue.AddAsync(Sample.Report(), [Sample.File("a.txt", "treść")], default);
         queue.SaveDraft(Sample.Report("szkic1"), [Sample.File("b.txt", "szkic")]);
-        new IssueCache(Old).Save(new CachedRepository("ktos/repo", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, [], []));
-        FolderLock.TryTake(Old)!.Dispose();
+        new IssueCache(folder).Save(new CachedRepository("ktos/repo", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, [], []));
+        FolderLock.TryTake(folder)!.Dispose();
     }
 
     private void Check()
