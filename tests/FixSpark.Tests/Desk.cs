@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using FixSpark.Core;
 
@@ -148,8 +149,17 @@ internal sealed class Desk : IDisposable
         Queue = new ReportQueue(Folder.Path);
         Http = new HttpClient(GitHub);
         Backups = new Backups(Folder.Path, Settings, Queue, Time);
+        Restart();
+    }
+
+    /// <summary>To, co program pamięta tylko w czasie działania, zaczyna od nowa.</summary>
+    [MemberNotNull(nameof(Watch), nameof(Sender), nameof(Sending), nameof(Report))]
+    public void Restart()
+    {
+        Report?.Dispose();
         Sender = new ReportSender(Http, Queue, () => Settings.Current, Time);
-        Sending = new SendingViewModel(Queue, Sender, Dialogs, action => Ui.Post(_ => action(), null));
+        Watch = new NewIssueWatch(Folder.Path);
+        Sending = new SendingViewModel(Queue, Sender, Dialogs, action => Ui.Post(_ => action(), null), Watch);
         Report = NewReport();
     }
 
@@ -176,11 +186,13 @@ internal sealed class Desk : IDisposable
 
     public HttpClient Http { get; }
 
-    public ReportSender Sender { get; }
+    public ReportSender Sender { get; private set; }
 
-    public SendingViewModel Sending { get; }
+    public NewIssueWatch Watch { get; private set; }
 
-    public ReportViewModel Report { get; }
+    public SendingViewModel Sending { get; private set; }
+
+    public ReportViewModel Report { get; private set; }
 
     public static ProgramProfile Program(string id = "p1", string name = "Mój program", string? log = null) =>
         Sample.Profile(id) with
@@ -197,7 +209,7 @@ internal sealed class Desk : IDisposable
     {
         var gitHub = new GitHubClient(handler is null ? Http : new HttpClient(handler), Time);
         return new(
-            Settings, new GitHubIssues(gitHub, () => Settings.Current, Time), new IssueCache(Folder.Path), new NewIssueWatch(Folder.Path), Sending, Clipboard, Clipboard, Dialogs,
+            Settings, new GitHubIssues(gitHub, () => Settings.Current, Time), new IssueCache(Folder.Path), Watch, Sending, Clipboard, Clipboard, Dialogs,
             bytes => "obraz " + System.Text.Encoding.UTF8.GetString(bytes), Time)
         {
             NoticeHidden = noticeHidden,

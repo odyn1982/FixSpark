@@ -98,7 +98,7 @@ W folderze `dane` obok `FixSpark.exe`:
 | `kolejka` | zgłoszenia, które czekają na wysłanie |
 | `szkic` | niedokończone zgłoszenie |
 | `zgloszenia` | lista na czas bez internetu |
-| `powiadomienia.json` | które zgłoszenia już widać było na karcie |
+| `powiadomienia.json` | które zgłoszenia były już na karcie i które wysłał ten FixSpark |
 | `kopie` | kopie zapasowe |
 | `identyfikator.txt` | znak, po którym FixSpark poznaje swoje kopie zapasowe |
 | `aktualizacja` | pobierana nowa wersja; znika sama |

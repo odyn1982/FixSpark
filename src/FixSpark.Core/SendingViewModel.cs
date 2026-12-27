@@ -103,7 +103,8 @@ public sealed partial class SendingItem(Report report) : ObservableObject
 /// wspólny dla okien.
 /// </summary>
 /// <param name="onUi">Przechodzi do wątku okna; null = od razu (testy).</param>
-public sealed partial class SendingViewModel(ReportQueue queue, ReportSender sender, IDialogs dialogs, Action<Action>? onUi = null) : ObservableObject
+/// <param name="watch">Zapamiętuje własne zgłoszenia, żeby program nie ogłaszał ich jako nowych.</param>
+public sealed partial class SendingViewModel(ReportQueue queue, ReportSender sender, IDialogs dialogs, Action<Action>? onUi = null, NewIssueWatch? watch = null) : ObservableObject
 {
     private readonly Action<Action> _onUi = onUi ?? (action => action());
     private CancellationToken _stop;
@@ -157,6 +158,8 @@ public sealed partial class SendingViewModel(ReportQueue queue, ReportSender sen
                 Items.Insert(0, item);
             }
 
+            await Task.Run(RememberOwn([.. waiting.Select(queued => queued.Report.Id)]), CancellationToken.None);
+
             Problem = unreadable.Count == 0
                 ? null
                 : "Tych zgłoszeń nie da się odczytać, więc nie wyjdą. Zostały na dysku:\n" + string.Join('\n', unreadable);
@@ -178,9 +181,14 @@ public sealed partial class SendingViewModel(ReportQueue queue, ReportSender sen
 
         item.IsRequested = true;
         Refresh();
+        var remember = RememberOwn(report.Id);
         try
         {
-            var result = await Task.Run(() => sender.SendAsync(report.Id, _stop), CancellationToken.None);
+            var result = await Task.Run(() =>
+            {
+                remember(); // Przed wysłaniem, bo program może zginąć, zanim GitHub odpowie.
+                return sender.SendAsync(report.Id, _stop);
+            }, CancellationToken.None);
             item.Finish(result);
         }
         catch (OperationCanceledException)
@@ -190,6 +198,28 @@ public sealed partial class SendingViewModel(ReportQueue queue, ReportSender sen
         }
 
         Refresh();
+    }
+
+    /// <returns>Zapis na dysk, do zrobienia w tle.</returns>
+    private Action RememberOwn(params string[] ids)
+    {
+        if (watch is null || ids.Count(watch.AddOwn) == 0)
+        {
+            return () => { };
+        }
+
+        var save = watch.Save();
+        return () =>
+        {
+            try
+            {
+                save();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Najwyżej po ponownym uruchomieniu karta pokaże własne zgłoszenie.
+            }
+        };
     }
 
     /// <summary>Pyta o zgodę, której brakuje, i wysyła jeszcze raz.</summary>

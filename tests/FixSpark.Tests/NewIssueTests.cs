@@ -146,12 +146,90 @@ public sealed class NewIssueTests : IDisposable
         await report.SendCommand.ExecuteAsync(null);
         await Desk.UntilAsync(() => list.Rows.Count == 1);
         await Stop(list);
-        await _desk.Sending.RemoveCommand.ExecuteAsync(Assert.Single(_desk.Sending.Items));
         _desk.GitHub.Before = null;
 
         await Start();
 
         Assert.Empty(_told);
+    }
+
+    /// <summary>Zgłoszenie wysłane z otwartego okna, gdy lista była już zamknięta.</summary>
+    [Fact]
+    public async Task Own_report_sent_without_the_list_is_not_new_after_a_restart()
+    {
+        await _desk.Ui;
+        var list = await Start();
+        Assert.True(await list.CloseAsync());
+        var report = await _desk.TypedAsync();
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+        Assert.Single(_desk.GitHub.Issues);
+        _desk.GitHub.Add("Cudze");
+        _desk.Restart();
+
+        await Start();
+
+        Assert.Equal(["Cudze"], _told);
+    }
+
+    /// <summary>W innym obserwowanym repozytorium ma nowy numer, więc poznać je można tylko po znaku.</summary>
+    [Fact]
+    public async Task Own_report_transferred_on_GitHub_is_not_new()
+    {
+        await _desk.Ui;
+        await _desk.Settings.UpdateAsync(config => config with { Programs = [Desk.Program(), Desk.Program("p2", "Drugi") with { IssuesRepository = "ktos/pliki" }] });
+        var list = await Start();
+        var report = await _desk.TypedAsync();
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+        await Desk.UntilAsync(() => list.Rows.Count == 1);
+        await Stop(list);
+        var body = (string)Assert.Single(_desk.GitHub.Issues)["body"]!;
+        _desk.GitHub.Issues.Clear();
+        _desk.GitHub.Add("Cudze", repository: "ktos/pliki");
+        _desk.GitHub.Add("Moje", body, repository: "ktos/pliki");
+
+        await Start();
+
+        Assert.Equal(["Cudze"], _told);
+    }
+
+    /// <summary>Program zginął po utworzeniu Issue, a przed odpowiedzią GitHuba.</summary>
+    [Fact]
+    public async Task Own_report_is_remembered_before_it_goes_out()
+    {
+        await _desk.Ui;
+        var known = false;
+        _desk.GitHub.Before = request =>
+        {
+            known |= request.Method == "POST" && !new NewIssueWatch(_desk.Folder.Path).AddOwn(_desk.Queue.Waiting()[0].Report.Id);
+            return null;
+        };
+        var report = await _desk.TypedAsync();
+        await report.SendCommand.ExecuteAsync(null);
+        await report.LastSend;
+        Assert.True(known);
+    }
+
+    [Fact]
+    public void Memory_of_own_reports_has_a_limit_and_an_older_state_does_not_replace_a_newer()
+    {
+        var watch = new NewIssueWatch(_desk.Folder.Path);
+        for (var number = 0; number < NewIssueWatch.MaxOwn; number++)
+        {
+            Assert.True(watch.AddOwn("a" + number));
+        }
+
+        var older = watch.Save();
+        Assert.True(watch.AddOwn("nowe"));
+        watch.Save()();
+        older();
+
+        var saved = new NewIssueWatch(_desk.Folder.Path);
+        Assert.False(saved.AddOwn("nowe"));
+        Assert.False(saved.AddOwn("a1"));
+        Assert.True(saved.AddOwn("a0"));
+        Assert.True(new FileInfo(StateFile).Length < 20_000);
     }
 
     /// <summary>Issue powstało, ale odpowiedź GitHuba jeszcze nie dotarła albo zginęła.</summary>
@@ -218,8 +296,9 @@ public sealed class NewIssueTests : IDisposable
     [Theory]
     [InlineData("{")]
     [InlineData("null")]
-    [InlineData("""{"ktos/repo":null}""")]
-    [InlineData("""{"ktos/repo":{"Highest":0}}""")]
+    [InlineData("""{"Repositories":null,"Own":[]}""")]
+    [InlineData("""{"Repositories":{"ktos/repo":null},"Own":[]}""")]
+    [InlineData("""{"Repositories":{"ktos/repo":{"Highest":0}},"Own":[]}""")]
     public async Task Damaged_memory_does_not_flood_the_person(string text)
     {
         await _desk.Ui;
@@ -308,5 +387,10 @@ public sealed class NewIssueTests : IDisposable
         return list;
     }
 
-    private static async Task Stop(IssueListViewModel list) => Assert.True(await list.CloseAsync());
+    /// <summary>Koniec programu. Następny start czyta z dysku.</summary>
+    private async Task Stop(IssueListViewModel list)
+    {
+        Assert.True(await list.CloseAsync());
+        _desk.Restart();
+    }
 }

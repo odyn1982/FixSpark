@@ -24,6 +24,7 @@ public partial class App : Application
     private ReportQueue? _queue;
     private ReportSender? _sender;
     private SendingViewModel? _sending;
+    private NewIssueWatch? _watch;
     private GitHubClient? _gitHub;
     private WpfDialogs? _dialogs;
     private Backups? _backups;
@@ -90,7 +91,8 @@ public partial class App : Application
         _queue = new ReportQueue(Folder);
         _backups = new Backups(Folder, _settings, _queue);
         _sender = new ReportSender(_http, _queue, () => _settings!.Current, gitHub: _gitHub);
-        _sending = new SendingViewModel(_queue, _sender, _dialogs, action => Dispatcher.BeginInvoke(action));
+        _watch = new NewIssueWatch(Folder);
+        _sending = new SendingViewModel(_queue, _sender, _dialogs, action => Dispatcher.BeginInvoke(action), _watch);
 
         _trayIcon = new TrayIcon(TrayMenu());
         _trayIcon.Clicked += RestoreList;
@@ -204,7 +206,7 @@ public partial class App : Application
     {
         var place = _place;
         var list = new IssueListViewModel(
-            _settings!, new GitHubIssues(_gitHub!, () => _settings!.Current), new IssueCache(Folder), new NewIssueWatch(Folder), _sending!,
+            _settings!, new GitHubIssues(_gitHub!, () => _settings!.Current), new IssueCache(Folder), _watch!, _sending!,
             new WpfClipboardFiles(), new WpfClipboardText(), _dialogs!, Thumbnails.Picture)
         {
             Notice = _updateNote is null || place.Notice is null ? _updateNote ?? place.Notice : $"{_updateNote}\n{place.Notice}",

@@ -727,9 +727,6 @@ public sealed partial class IssueListViewModel : ObservableObject
         }
     }
 
-    /// <summary>Wysłane z tego programu, także gdy GitHub już je pokazuje, a jego odpowiedź jeszcze nie dotarła.</summary>
-    private bool IsOwn(IssueData issue) => Sending.Items.Any(item => issue.Body.Contains(ReportText.Marker(item.Id), StringComparison.Ordinal));
-
     /// <summary>Kilka programów może mieć to samo repozytorium; wystarczy, że jeden token działa.</summary>
     private async Task<(IssueBatch Batch, ProgramProfile Program)> LoadWithAnyTokenAsync(IReadOnlyList<ProgramProfile> programs, DateTimeOffset? since)
     {
@@ -841,7 +838,7 @@ public sealed partial class IssueListViewModel : ObservableObject
         (loaded.FullAt, loaded.FullHere) = whole ? (loaded.LoadedAt, _time.GetUtcNow()) : (loaded.FullAt, loaded.FullHere);
         loaded.Labels = batch.Labels ?? loaded.Labels;
         SaveCache(loaded);
-        loaded.Arrived = _watch.Find(repository, [.. batch.Issues.Concat(kept)], IsOwn);
+        loaded.Arrived = _watch.Find(repository, [.. batch.Issues.Concat(kept)]);
         InCache(_watch.Save());
     }
 
@@ -957,13 +954,6 @@ public sealed partial class IssueListViewModel : ObservableObject
     {
         if (e.PropertyName == nameof(SendingItem.IsDone) && sender is SendingItem { IsDone: true } item)
         {
-            if (item.Result?.Number is { } number && ReportSender.ProgramOf(_settings.Current, item.Report) is { } program
-                && ProgramProfile.ParseRepository(program.IssuesRepository) is { } repository)
-            {
-                _watch.MarkOwn(repository, number);
-                InCache(_watch.Save());
-            }
-
             _ = ShowSentAsync(item);
         }
     }
