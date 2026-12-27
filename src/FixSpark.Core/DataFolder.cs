@@ -39,11 +39,12 @@ public static class DataFolder
 
     /// <param name="programFolder">Folder, w którym leży FixSpark.exe.</param>
     /// <param name="old">Folder danych wersji 1.0.</param>
+    /// <param name="isElevated">Uruchomiony jako administrator: przeniósłby dane tam, gdzie zwykły start nie może pisać, więc nie przenosi.</param>
     /// <exception cref="IOException">Danych nie da się teraz przenieść; nic nie zginęło, a następna próba dokończy.</exception>
-    public static DataPlace Choose(string programFolder, string old) => Choose(programFolder, old, _ => { });
+    public static DataPlace Choose(string programFolder, string old, bool isElevated = false) => Choose(programFolder, old, _ => { }, isElevated);
 
     /// <param name="step">Wywoływane przed każdym krokiem; testy przerywają w nim pracę.</param>
-    internal static DataPlace Choose(string programFolder, string old, Action<string> step)
+    internal static DataPlace Choose(string programFolder, string old, Action<string> step, bool isElevated = false)
     {
         if (IsInside(old, programFolder))
         {
@@ -51,6 +52,13 @@ public static class DataFolder
         }
 
         var (data, next) = (Path.Combine(programFolder, Name), Path.Combine(programFolder, Name + ".nowe"));
+        if (isElevated && !HasData(data))
+        {
+            return !HasData(old) && FindRetired(old) is { } unfinished
+                ? new(null, $"Dane FixSparka są w „{unfinished}”, a przenoszenie się nie dokończyło. FixSpark uruchomiony jako administrator ich nie przenosi. Zamknij go i uruchom zwykle.")
+                : new(old, $"FixSpark działa jako administrator, więc używa danych z „{old}” i niczego nie przenosi. Lepiej uruchamiaj go zwykle.");
+        }
+
         FileStream guard;
         try
         {
@@ -64,8 +72,10 @@ public static class DataFolder
         {
             return !HasData(old) && FindRetired(old) is { } waiting
                 ? new(null, $"Dane FixSparka są w „{waiting}”, a przenoszenie się nie dokończyło, bo FixSpark nie może teraz zapisywać w swoim folderze „{programFolder}”. Nic nie zginęło. Przywróć prawo zapisu i spróbuj ponownie.")
+                : HasData(data)
+                ? new(old, $"Ustawienia FixSparka są w „{data}”{Waiting(data, "")}. FixSpark nie może tam teraz zapisywać, więc na razie zaczyna w „{old}”. Przenieś cały folder „{programFolder}” tam, gdzie możesz zapisywać pliki, np. do Dokumentów, a wszystko wróci.")
                 : new(old, !IsNewHere() ? null : $"FixSpark nie może zapisywać w swoim folderze „{programFolder}”, więc dane są w „{old}”."
-                    + (HasData(data) ? $" Obok programu jest już folder z innymi danymi („{data}”), do którego też nie może pisać." : " Żeby były obok programu, przenieś go do folderu, w którym możesz zapisywać pliki, np. do Dokumentów."));
+                    + " Żeby były obok programu, przenieś go do folderu, w którym możesz zapisywać pliki, np. do Dokumentów.");
         }
         catch (IOException ex) when (FolderLock.IsInUse(ex))
         {
@@ -111,13 +121,13 @@ public static class DataFolder
                 : new(data, null);
         }
 
-        // O braku prawa zapisu wystarczy powiedzieć raz. Inaczej jest, gdy obok programu są dane, których teraz nie widać.
+        // O braku prawa zapisu wystarczy powiedzieć raz.
         bool IsNewHere()
         {
             var told = Path.Combine(old, ToldName);
             try
             {
-                if (!HasData(Path.Combine(programFolder, Name)) && File.Exists(told) && File.ReadAllText(told) == programFolder)
+                if (File.Exists(told) && File.ReadAllText(told) == programFolder)
                 {
                     return false;
                 }

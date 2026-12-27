@@ -346,7 +346,7 @@ public partial class App : Application
 
         for (var clock = Stopwatch.StartNew(); ; Thread.Sleep(100))
         {
-            _place = DataFolder.Choose(Path.GetDirectoryName(Environment.ProcessPath)!, OldFolder);
+            _place = DataFolder.Choose(Path.GetDirectoryName(Environment.ProcessPath)!, OldFolder, Elevation.IsElevated);
             if (_place.Path is not null)
             {
                 return true;

@@ -274,6 +274,53 @@ public sealed class DataFolderTests : IDisposable
         Assert.Equal(new DataPlace(Old, null), DataFolder.Choose(program, Old));
     }
 
+    /// <summary>FixSpark w Program Files uruchomiony raz jako administrator przeniósłby dane tam, gdzie zwykły start nie może pisać.</summary>
+    [Fact]
+    public async Task Administrator_does_not_move_the_data()
+    {
+        await FillOldAsync();
+        var before = Content(Old);
+
+        var place = DataFolder.Choose(Program, Old, isElevated: true);
+
+        Assert.Equal(Old, place.Path);
+        Assert.Contains("administrator", place.Notice);
+        Assert.False(DataFolder.HasData(Data));
+        Assert.Equal(before, Content(Old));
+        Assert.Equal(Data, DataFolder.Choose(Program, Old).Path);
+        Check();
+
+        // Dane, które już są obok programu, są prawdziwe także dla administratora.
+        Assert.Equal(new DataPlace(Data, null), DataFolder.Choose(Program, Old, isElevated: true));
+    }
+
+    [Fact]
+    public async Task Administrator_does_not_start_empty_after_an_interrupted_move()
+    {
+        await FillOldAsync();
+        Assert.Throws<InvalidOperationException>(() => DataFolder.Choose(Program, Old, step =>
+        {
+            if (step == "nowy folder")
+            {
+                throw new InvalidOperationException();
+            }
+        }));
+        var place = DataFolder.Choose(Program, Old, isElevated: true);
+        Assert.Null(place.Path);
+        Assert.Contains("administrator", place.Notice);
+    }
+
+    [Fact]
+    public async Task Data_that_cannot_be_written_are_named_with_a_way_out()
+    {
+        await FillAsync(Data);
+        var place = DataFolder.Choose(Program, Old, step => throw new UnauthorizedAccessException());
+        Assert.Equal(Old, place.Path);
+        Assert.Contains($"są w „{Data}”", place.Notice);
+        Assert.Contains("czekają na wysłanie: 1", place.Notice);
+        Assert.Contains("Przenieś cały folder", place.Notice);
+    }
+
     [Fact]
     public async Task Fallback_names_the_data_next_to_the_program()
     {
