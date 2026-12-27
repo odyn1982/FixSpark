@@ -30,13 +30,13 @@ public sealed class BackupSchedule(Backups backups, TimeProvider? time = null)
         }
     }, CancellationToken.None);
 
-    /// <summary>Robi kopię, gdy z dzisiaj nie ma jeszcze żadnej.</summary>
+    /// <summary>Robi kopię, gdy z dzisiaj nie ma jeszcze żadnej własnej.</summary>
     internal void MakeDaily()
     {
         string? problem = null;
         try
         {
-            if (!backups.HasData || Backups.List(backups.Folder).Any(file => file.CreatedAt.Date == _time.GetLocalNow().Date))
+            if (!backups.HasData || backups.ListOwn(backups.Folder).Any(file => file.CreatedAt.Date == _time.GetLocalNow().Date))
             {
                 return;
             }

@@ -19,13 +19,18 @@ public enum BackupReason
 
 /// <summary>Plik kopii w folderze.</summary>
 /// <param name="CreatedAt">Czas z nazwy pliku, według zegara tego komputera w chwili zapisu.</param>
-public sealed record BackupFile(string Path, DateTime CreatedAt, BackupReason Reason, long Size);
+/// <param name="Computer">Nazwa komputera w postaci z nazwy pliku.</param>
+/// <param name="Id">Znak folderu danych, z którego jest kopia.</param>
+public sealed record BackupFile(string Path, DateTime CreatedAt, BackupReason Reason, long Size, string Computer, string Id);
 
 /// <summary>Co jest w sprawdzonej kopii.</summary>
 /// <param name="Settings">Null, gdy kopia nie ma ustawień albo nie da się ich odczytać.</param>
 /// <param name="LostTokens">Ile tokenów zaszyfrowało inne konto Windows albo inny komputer.</param>
 /// <param name="Waiting">Identyfikatory zgłoszeń, które czekały na wysłanie.</param>
-public sealed record BackupContent(DateTime CreatedAt, AppConfig? Settings, int LostTokens, IReadOnlyList<string> Waiting, bool HasDraft);
+/// <param name="Computer">Komputer, na którym powstała.</param>
+/// <param name="IsFromHere">Czy z tego komputera.</param>
+/// <param name="IsOwn">Czy z tego samego folderu danych.</param>
+public sealed record BackupContent(DateTime CreatedAt, AppConfig? Settings, int LostTokens, IReadOnlyList<string> Waiting, bool HasDraft, string Computer, bool IsFromHere, bool IsOwn);
 
 /// <summary>Co osoba chce przywrócić.</summary>
 public sealed record RestoreChoice(bool Settings, bool Waiting = false, bool Draft = false);
@@ -42,7 +47,8 @@ public sealed record RestoreResult(string Copy, int Waiting, int AlreadyWaiting,
 /// Spis z sumami SHA-256 w środku pozwala poznać plik uszkodzony i obcy.
 /// </summary>
 /// <param name="data">Folder danych FixSparka.</param>
-public sealed partial class Backups(string data, AppSettings settings, ReportQueue queue, TimeProvider? time = null)
+/// <param name="computer">Nazwa tego komputera; null = z systemu.</param>
+public sealed partial class Backups(string data, AppSettings settings, ReportQueue queue, TimeProvider? time = null, string? computer = null)
 {
     internal const string ListName = "kopia.json";
     private const string Program = "FixSpark";
@@ -51,6 +57,9 @@ public sealed partial class Backups(string data, AppSettings settings, ReportQue
     private const string DraftName = "szkic/szkic.json";
     private const string ReportName = "/zgloszenie.json";
     private const long MaxTextBytes = 50 * 1024 * 1024;
+
+    /// <summary>Znak folderu danych. Przechodzi z danymi do nowego miejsca, a w kopii go nie ma.</summary>
+    private const string IdName = "identyfikator.txt";
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -61,6 +70,7 @@ public sealed partial class Backups(string data, AppSettings settings, ReportQue
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly Lock _making = new();
+    private readonly string _computer = computer ?? Environment.MachineName;
 
     public string DefaultFolder { get; } = Path.Combine(data, "kopie");
 
@@ -77,13 +87,38 @@ public sealed partial class Backups(string data, AppSettings settings, ReportQue
     /// <summary>Czy jest już co kopiować.</summary>
     public bool HasData => File.Exists(Path.Combine(data, SettingsName));
 
-    /// <summary>Kopie od najnowszej. Inne pliki w folderze są pominięte.</summary>
+    /// <summary>Kopie od najnowszej, także cudze: jeden folder może służyć kilku komputerom. Inne pliki w folderze są pominięte.</summary>
     /// <exception cref="IOException">Folderu nie da się odczytać.</exception>
     /// <exception cref="UnauthorizedAccessException">Brak dostępu.</exception>
     public static IReadOnlyList<BackupFile> List(string folder) =>
         Directory.Exists(folder)
             ? [.. new DirectoryInfo(folder).GetFiles("FixSpark-kopia-*.zip").Select(Read).OfType<BackupFile>().OrderByDescending(file => file.CreatedAt).ThenByDescending(file => file.Path, StringComparer.Ordinal)]
             : [];
+
+    /// <summary>Kopie tego folderu danych z tego komputera, od najnowszej.</summary>
+    /// <inheritdoc cref="List"/>
+    public IReadOnlyList<BackupFile> ListOwn(string folder) =>
+        ReadId() is { } id ? [.. List(folder).Where(file => IsOwn(file.Computer, file.Id, id))] : [];
+
+    private bool IsOwn(string computer, string id, string? own) => id == own && IsFromHere(computer);
+
+    private bool IsFromHere(string computer) => string.Equals(FileText(computer), FileText(_computer), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Nazwa komputera, która może być częścią nazwy pliku.</summary>
+    private static string FileText(string computer) => computer.Length == 0 ? "komputer" : ForbiddenInName().Replace(computer, "_");
+
+    private string? ReadId()
+    {
+        var path = Path.Combine(data, IdName);
+        return File.Exists(path) && File.ReadAllText(path) is var id && IdPattern().IsMatch(id) ? id : null;
+    }
+
+    private string NewId()
+    {
+        var id = Guid.NewGuid().ToString("N")[..8];
+        SafeFile.WriteText(Path.Combine(data, IdName), id);
+        return id;
+    }
 
     private static BackupFile? Read(FileInfo file) =>
         NamePattern().Match(file.Name) is { Success: true } name
@@ -93,7 +128,7 @@ public sealed partial class Backups(string data, AppSettings settings, ReportQue
                 "-przed-przywroceniem" => BackupReason.BeforeRestore,
                 "-przed-aktualizacja" => BackupReason.BeforeUpdate,
                 _ => BackupReason.Daily,
-            }, file.Length)
+            }, file.Length, name.Groups["computer"].Value, name.Groups["id"].Value)
             : null;
 
     /// <summary>Zapisuje kopię obecnego stanu, sprawdza ją i dopiero wtedy usuwa najstarsze ponad limit z ustawień.</summary>
@@ -101,6 +136,36 @@ public sealed partial class Backups(string data, AppSettings settings, ReportQue
     /// <returns>Ścieżka pliku.</returns>
     /// <exception cref="BackupException">Nie udało się; wcześniejsze kopie zostały.</exception>
     public string Make(BackupReason reason, string? folder = null) => Make(reason, folder ?? Folder, null, _ => { });
+
+    /// <summary>Kopia stanu przed zmianą. Gdy w folderze z ustawień nie da się zapisać, np. dysk jest odłączony, trafia do <see cref="DefaultFolder"/>.</summary>
+    /// <returns>Ścieżka pliku; o innym miejscu powiedz osobie, zobacz <see cref="Elsewhere"/>.</returns>
+    /// <inheritdoc cref="Make(BackupReason, string?)"/>
+    public string MakeAnywhere(BackupReason reason, string? needed = null)
+    {
+        var folder = Folder;
+        try
+        {
+            return Make(reason, folder, needed, _ => { });
+        }
+        catch (BackupException) when (!IsDefault(folder))
+        {
+            try
+            {
+                return Make(reason, DefaultFolder, needed, _ => { });
+            }
+            catch (BackupException)
+            {
+                // Osoba zna folder z ustawień, więc powód jest z niego.
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>Folder z ustawień, w którym nie dało się zapisać tej kopii; null, gdy jest tam, gdzie powinna.</summary>
+    public string? Elsewhere(string copy) => !IsDefault(Folder) && IsInData(copy) ? Folder : null;
+
+    private bool IsDefault(string folder) => string.Equals(folder, DefaultFolder, StringComparison.OrdinalIgnoreCase);
 
     /// <param name="needed">Kopia, której nie wolno teraz usunąć.</param>
     /// <param name="step">Wywoływane po każdym kroku; testy przerywają tu zapis.</param>
@@ -118,13 +183,14 @@ public sealed partial class Backups(string data, AppSettings settings, ReportQue
                 }
 
                 var now = _time.GetLocalNow();
-                var path = FreePath(folder, now, reason);
+                var id = ReadId() ?? NewId();
+                var path = FreePath(folder, now, FileText(_computer), id, reason);
                 temporary = SafeFile.TemporaryPath(path);
                 using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.ReadWrite))
                 {
                     using (var zip = new ZipArchive(file, ZipArchiveMode.Create, leaveOpen: true))
                     {
-                        Write(zip, now);
+                        Write(zip, now, id);
                     }
 
                     file.Flush(flushToDisk: true);
@@ -151,12 +217,13 @@ public sealed partial class Backups(string data, AppSettings settings, ReportQue
                     SafeFile.TryDelete(temporary);
                 }
 
-                throw new BackupException($"Nie udało się zrobić kopii zapasowej w „{folder}”: {ex.Message}", ex);
+                var advice = IsDefault(folder) ? "" : " Podłącz dysk albo zmień folder w Ustawienia → Kopie zapasowe.";
+                throw new BackupException($"Nie udało się zrobić kopii zapasowej w „{folder}”: {ex.Message}{advice}", ex);
             }
         }
     }
 
-    private static string FreePath(string folder, DateTimeOffset now, BackupReason reason)
+    private static string FreePath(string folder, DateTimeOffset now, string computer, string id, BackupReason reason)
     {
         var why = reason switch
         {
@@ -164,7 +231,7 @@ public sealed partial class Backups(string data, AppSettings settings, ReportQue
             BackupReason.BeforeUpdate => "-przed-aktualizacja",
             _ => "",
         };
-        var name = $"FixSpark-kopia-{now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}{why}";
+        var name = $"FixSpark-kopia-{now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}-{computer}-{id}{why}";
         var path = Path.Combine(folder, name + ".zip");
         for (var number = 2; File.Exists(path); number++)
         {
@@ -176,7 +243,7 @@ public sealed partial class Backups(string data, AppSettings settings, ReportQue
 
     private void RemoveOldest(string folder, string made, string? needed)
     {
-        foreach (var file in List(folder).Where(file => file.Path != made).Skip(settings.Current.BackupsKept - 1))
+        foreach (var file in ListOwn(folder).Where(file => file.Path != made).Skip(settings.Current.BackupsKept - 1))
         {
             if (needed is null || !string.Equals(Path.GetFullPath(file.Path), Path.GetFullPath(needed), StringComparison.OrdinalIgnoreCase))
             {
@@ -185,7 +252,7 @@ public sealed partial class Backups(string data, AppSettings settings, ReportQue
         }
     }
 
-    private void Write(ZipArchive zip, DateTimeOffset now)
+    private void Write(ZipArchive zip, DateTimeOffset now, string id)
     {
         var files = new List<Entry>();
         AddFile(SettingsName);
@@ -203,7 +270,7 @@ public sealed partial class Backups(string data, AppSettings settings, ReportQue
             AddWhole(name, name + ReportName);
         }
 
-        var contents = new Contents(Program, Format, typeof(Backups).Assembly.GetName().Version?.ToString(3) ?? "", now, files);
+        var contents = new Contents(Program, Format, typeof(Backups).Assembly.GetName().Version?.ToString(3) ?? "", now, _computer, id, files);
         Add(ListName, JsonSerializer.SerializeToUtf8Bytes(contents, Json));
 
         IEnumerable<string> Files(string folder, string pattern) =>
@@ -336,7 +403,7 @@ public sealed partial class Backups(string data, AppSettings settings, ReportQue
             var (config, lost) = zip.GetEntry(SettingsName) is null ? (null, 0) : settings.Read(Text(zip, SettingsName)) ?? throw Damaged();
             var waiting = Reports(zip).Where(id => ReportQueue.FilesOf(Text(zip, $"kolejka/{id}{ReportName}"), isDraft: false) is not null).ToList();
             var hasDraft = zip.GetEntry(DraftName) is not null && ReportQueue.FilesOf(Text(zip, DraftName), isDraft: true) is not null;
-            return new BackupContent(list.CreatedAt.DateTime, config, lost, waiting, hasDraft);
+            return new BackupContent(list.CreatedAt.DateTime, config, lost, waiting, hasDraft, list.Computer, IsFromHere(list.Computer), IsOwn(list.Computer, list.Id, ReadId()));
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or NotSupportedException)
         {
@@ -436,7 +503,7 @@ public sealed partial class Backups(string data, AppSettings settings, ReportQue
         {
             try
             {
-                return Make(BackupReason.BeforeRestore, Folder, path, _ => { });
+                return MakeAnywhere(BackupReason.BeforeRestore, path);
             }
             catch (BackupException ex)
             {
@@ -497,14 +564,21 @@ public sealed partial class Backups(string data, AppSettings settings, ReportQue
         Stream? Attachment(string folder, string file) => zip.GetEntry($"{folder}/pliki/{file}")?.Open();
     }
 
-    [GeneratedRegex(@"^FixSpark-kopia-(?<at>[0-9]{8}-[0-9]{6})(?<why>-przed-przywroceniem|-przed-aktualizacja)?(-[0-9]{1,3})?\.zip\z")]
+    [GeneratedRegex(@"^FixSpark-kopia-(?<at>[0-9]{8}-[0-9]{6})-(?<computer>.+)-(?<id>[0-9a-f]{8})(?<why>-przed-przywroceniem|-przed-aktualizacja)?(-[0-9]{1,3})?\.zip\z")]
     private static partial Regex NamePattern();
+
+    [GeneratedRegex(@"[^\p{L}\p{Nd}-]")]
+    private static partial Regex ForbiddenInName();
+
+    [GeneratedRegex(@"^[0-9a-f]{8}\z")]
+    private static partial Regex IdPattern();
 
     [GeneratedRegex(@"^(ustawienia\.json|powiadomienia\.json|zgloszenia/[^/\\:]+\.json|szkic/szkic\.json|szkic/pliki/[0-9a-f]{32}\.dat|kolejka/[A-Za-z0-9-]{1,64}/(zgloszenie\.json|pliki/[^/\\:]+))\z")]
     private static partial Regex AllowedPattern();
 
     /// <summary>Spis treści kopii.</summary>
-    internal sealed record Contents(string Program, int Format, string Version, DateTimeOffset CreatedAt, IReadOnlyList<Entry> Files);
+    /// <param name="Id">Znak folderu danych, zobacz <see cref="IdName"/>.</param>
+    internal sealed record Contents(string Program, int Format, string Version, DateTimeOffset CreatedAt, string Computer, string Id, IReadOnlyList<Entry> Files);
 
     internal sealed record Entry(string Name, long Size, string Sha256);
 }

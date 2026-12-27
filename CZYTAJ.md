@@ -100,6 +100,7 @@ W folderze `dane` obok `FixSpark.exe`:
 | `zgloszenia` | lista na czas bez internetu |
 | `powiadomienia.json` | które zgłoszenia już widać było na karcie |
 | `kopie` | kopie zapasowe |
+| `identyfikator.txt` | znak, po którym FixSpark poznaje swoje kopie zapasowe |
 | `aktualizacja` | pobierana nowa wersja; znika sama |
 
 - Wersja 1.0 trzymała dane w `%AppData%\FixSpark`. Pierwsze uruchomienie nowszej przenosi je do `dane`, razem z tokenami i czekającymi zgłoszeniami. Stary folder zostaje jako zapas pod nazwą `FixSpark-przeniesione-…` i nie jest już używany.
@@ -113,9 +114,11 @@ W folderze `dane` obok `FixSpark.exe`:
 
 FixSpark robi kopię raz dziennie i przed każdą aktualizacją. W Ustawienia → Kopie zapasowe możesz zrobić ją od razu, zmienić folder i liczbę kopii. Lepszy jest folder na innym dysku.
 
-„Przywróć…” pokazuje kopie z datami. Kopię z innego miejsca wskażesz przez „Inny plik…”.
+„Przywróć…” pokazuje kopie z datami. Kopię z innego miejsca albo komputera wskażesz przez „Inny plik…”.
 
 - Przed przywróceniem FixSpark robi kopię obecnego stanu.
+- Kilka komputerów może mieć wspólny folder kopii. W nazwie pliku jest nazwa komputera i znak folderu danych, więc każdy FixSpark pokazuje i usuwa tylko swoje kopie.
+- Gdy w wybranym folderze nie da się zapisać, np. dysk jest odłączony, kopia sprzed przywrócenia albo aktualizacji trafia do `dane\kopie`, a FixSpark o tym mówi.
 - Same wracają tylko ustawienia. Czekające zgłoszenia trzeba zaznaczyć, bo mogły już wyjść. FixSpark szuka ich przed wysłaniem na GitHubie, więc nie powstaną drugi raz. Nie znajdzie tylko tych, które ktoś stamtąd usunął.
 - Zapisanej listy zgłoszeń nie przywraca, bo i tak pobiera ją z GitHuba.
 - Tokeny są zaszyfrowane dla Twojego konta Windows. Na innym komputerze wklej je ponownie.

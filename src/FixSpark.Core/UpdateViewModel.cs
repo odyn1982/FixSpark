@@ -161,8 +161,17 @@ public sealed partial class UpdateViewModel(
             Progress = "Czekam na koniec wysyłki…";
             await WaitForSending(stop.Token);
             Progress = "Robię kopię zapasową…";
-            await Task.Run(() => backups.Make(BackupReason.BeforeUpdate), stop.Token);
+            var copy = await Task.Run(() => backups.MakeAnywhere(BackupReason.BeforeUpdate), stop.Token);
             stop.Token.ThrowIfCancellationRequested();
+            if (backups.Elsewhere(copy) is { } gone && dialogs.Ask(
+                "Kopia jest w innym miejscu",
+                $"W „{gone}” nie da się teraz zapisać, więc kopia sprzed aktualizacji jest w „{copy}”.",
+                "Aktualizuj",
+                "Nie teraz") != 0)
+            {
+                return;
+            }
+
             _stop = null;
             Progress = $"Uruchamiam wersję {version}…";
             await Install(program, release.Version);

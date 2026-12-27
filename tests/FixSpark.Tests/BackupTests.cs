@@ -10,7 +10,7 @@ public sealed class BackupTests : IDisposable
     private readonly TempFolder _other = new();
     private readonly Backups _backups;
 
-    public BackupTests() => _backups = new Backups(_desk.Folder.Path, _desk.Settings, _desk.Queue, _desk.Time);
+    public BackupTests() => _backups = new Backups(_desk.Folder.Path, _desk.Settings, _desk.Queue, _desk.Time, "KOMPUTER-A");
 
     public void Dispose()
     {
@@ -53,7 +53,7 @@ public sealed class BackupTests : IDisposable
         _desk.Time.Now += TimeSpan.FromSeconds(1);
         var path = Make();
 
-        Assert.Equal(Path.Combine(_backups.DefaultFolder, "FixSpark-kopia-20261226-141001.zip"), path);
+        Assert.Matches(@"^FixSpark-kopia-20261226-141001-KOMPUTER-A-[0-9a-f]{8}\.zip$", Path.GetFileName(path));
         var names = Names(path);
         Assert.Contains("ustawienia.json", names);
         Assert.Contains("kolejka/a1/zgloszenie.json", names);
@@ -328,12 +328,105 @@ public sealed class BackupTests : IDisposable
         var file = _other.File("plik");
         File.WriteAllText(file, "to nie folder");
         await _desk.Settings.UpdateAsync(config => config with { Person = "Ola", BackupFolder = Path.Combine(file, "kopie") });
+        BlockDefault();
         var before = State();
 
         var error = await Assert.ThrowsAsync<BackupException>(() => _backups.RestoreAsync(path, new(true)));
 
         Assert.Contains("nic nie zostało zmienione", error.Message);
+        Assert.Contains("Podłącz dysk albo zmień folder w Ustawienia → Kopie zapasowe.", error.Message);
         Assert.Equal(before, State());
+    }
+
+    /// <summary>Bez dysku z kopiami ratunek nie może czekać: poprzedni stan trafia obok danych.</summary>
+    [Fact]
+    public async Task Missing_folder_does_not_block_restoring_from_a_file()
+    {
+        var path = _other.File("kopia.zip");
+        File.Move(Make(), path);
+        var gone = Path.Combine(path, "odłączony");
+        await _desk.Settings.UpdateAsync(config => config with { Person = "Ola", BackupFolder = gone });
+        var message = Assert.Throws<BackupException>(Make).Message;
+        Assert.Contains("Podłącz dysk albo zmień folder w Ustawienia → Kopie zapasowe.", message);
+
+        var result = await _backups.RestoreAsync(path, new(true));
+
+        Assert.Equal(("Jan", gone), (_desk.Settings.Current.Person, _desk.Settings.Current.BackupFolder));
+        Assert.Equal(_backups.DefaultFolder, Path.GetDirectoryName(result.Copy));
+        Assert.Equal("Ola", _backups.Check(result.Copy).Settings!.Person);
+    }
+
+    /// <summary>Dwa komputery z jednym folderem kopii w sieci albo na dysku wspólnym: każdy liczy, usuwa i pokazuje tylko swoje.</summary>
+    [Theory]
+    [InlineData("KOMPUTER-B", false)]
+    [InlineData("KOMPUTER-A", false)]
+    [InlineData("KOMPUTER-B", true)]
+    public async Task Copies_of_others_in_the_same_folder_are_left_alone(string computer, bool isSameData)
+    {
+        using var second = new Desk(Desk.Program());
+        second.Time.Now = _desk.Time.Now;
+        await _desk.Settings.UpdateAsync(config => config with { BackupFolder = _other.Path, BackupsKept = 3 });
+        await second.Settings.UpdateAsync(config => config with { BackupFolder = _other.Path, BackupsKept = 3 });
+        var first = Make();
+        if (isSameData)
+        {
+            // Skopiowany cały folder „dane”.
+            foreach (var file in Directory.GetFiles(_desk.Folder.Path).Where(file => !File.Exists(second.Folder.File(Path.GetFileName(file)))))
+            {
+                File.Copy(file, second.Folder.File(Path.GetFileName(file)));
+            }
+        }
+
+        var others = new Backups(second.Folder.Path, second.Settings, second.Queue, second.Time, computer);
+        Assert.Empty(others.ListOwn(_other.Path));
+        new BackupSchedule(others, second.Time).MakeDaily();
+        var their = Assert.Single(others.ListOwn(_other.Path));
+        Assert.Equal(computer, their.Computer);
+
+        for (var number = 0; number < 5; number++)
+        {
+            second.Time.Now += TimeSpan.FromDays(1);
+            others.Make(BackupReason.Daily);
+        }
+
+        Assert.True(File.Exists(first));
+        Assert.Equal(3, others.ListOwn(_other.Path).Count);
+        Assert.Equal(first, Assert.Single(_backups.ListOwn(_other.Path)).Path);
+
+        var content = others.Check(first);
+        Assert.Equal(("KOMPUTER-A", computer == "KOMPUTER-A", false), (content.Computer, content.IsFromHere, content.IsOwn));
+        Assert.True(_backups.Check(first).IsOwn);
+    }
+
+    /// <summary>Po przeniesieniu danych do nowego folderu programu kopie są dalej swoje.</summary>
+    [Fact]
+    public void Copies_stay_own_after_the_data_move()
+    {
+        using var place = new TempFolder();
+        var made = Path.GetFileName(Make());
+        var (program, old) = (place.File("program"), place.File("FixSpark"));
+        Directory.CreateDirectory(program);
+        Directory.Move(_desk.Folder.Path, old);
+
+        var data = DataFolder.Choose(program, old).Path!;
+
+        var settings = new AppSettings(new ConfigStore(data, new FakeSecretBox()));
+        var moved = new Backups(data, settings, new ReportQueue(data), _desk.Time, "KOMPUTER-A");
+        Assert.Equal(made, Path.GetFileName(Assert.Single(moved.ListOwn(moved.DefaultFolder)).Path));
+        Directory.CreateDirectory(_desk.Folder.Path);
+    }
+
+    [Theory]
+    [InlineData("PC-12345678", "PC-12345678")]
+    [InlineData("Żółty/kąt:1", "Żółty_kąt_1")]
+    [InlineData("", "komputer")]
+    public void Any_computer_name_fits_in_the_file_name(string computer, string name)
+    {
+        var backups = new Backups(_desk.Folder.Path, _desk.Settings, _desk.Queue, _desk.Time, computer);
+        backups.Make(BackupReason.BeforeUpdate);
+        backups.Make(BackupReason.BeforeUpdate);
+        Assert.Equal(2, backups.ListOwn(backups.DefaultFolder).Count);
+        Assert.All(backups.ListOwn(backups.DefaultFolder), file => Assert.Equal((name, BackupReason.BeforeUpdate), (file.Computer, file.Reason)));
     }
 
     [Fact]
@@ -530,6 +623,17 @@ public sealed class BackupTests : IDisposable
         var backups = new Backups(empty.Folder.Path, empty.Settings, empty.Queue, empty.Time);
         new BackupSchedule(backups, empty.Time).MakeDaily();
         Assert.False(Directory.Exists(backups.DefaultFolder));
+    }
+
+    /// <summary>Na miejscu folderu „kopie” leży plik.</summary>
+    private void BlockDefault()
+    {
+        if (Directory.Exists(_backups.DefaultFolder))
+        {
+            Directory.Delete(_backups.DefaultFolder, recursive: true);
+        }
+
+        File.WriteAllText(_backups.DefaultFolder, "");
     }
 
     private sealed class KilledException : Exception;

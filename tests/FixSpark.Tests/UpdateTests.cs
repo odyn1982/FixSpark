@@ -702,6 +702,7 @@ public sealed class UpdateViewModelTests : IDisposable
         if (kind == "brak kopii")
         {
             await _desk.Settings.UpdateAsync(config => config with { BackupFolder = Path.Combine(_place.File("FixSpark.exe"), "x") });
+            File.WriteAllText(_desk.Backups.DefaultFolder, "");
         }
 
         var update = New(kind != "kopia z archiwum", kind == "bez prawa zapisu" ? Path.Combine(_place.File("FixSpark.exe"), "x.exe") : null);
@@ -715,6 +716,25 @@ public sealed class UpdateViewModelTests : IDisposable
         Assert.Equal(["https://github.com/odyn1982/FixSpark/releases/tag/v1.2.0"], _desk.Dialogs.Opened);
         Assert.DoesNotContain(_log, line => line.StartsWith("podmiana", StringComparison.Ordinal));
         Assert.Equal("1.1.0", File.ReadAllText(_place.File("FixSpark.exe")));
+        Assert.True(update.UpdateCommand.CanExecute(null));
+    }
+
+    /// <summary>Odłączony dysk z kopiami nie wstrzymuje aktualizacji, ale osoba wie, gdzie jest kopia.</summary>
+    [Theory]
+    [InlineData("Aktualizuj", true)]
+    [InlineData("Nie teraz", false)]
+    public async Task Copy_made_in_another_place_is_told_before_the_change(string answer, bool isInstalled)
+    {
+        Publish();
+        var gone = Path.Combine(_place.File("FixSpark.exe"), "x");
+        await _desk.Settings.UpdateAsync(config => config with { BackupFolder = gone });
+        var update = await CheckedAsync();
+        _desk.Dialogs.Answers.Enqueue(answer);
+        await update.UpdateCommand.ExecuteAsync(null);
+
+        var copy = Assert.Single(Backups.List(_desk.Backups.DefaultFolder)).Path;
+        Assert.Equal($"Kopia jest w innym miejscu\nW „{gone}” nie da się teraz zapisać, więc kopia sprzed aktualizacji jest w „{copy}”.\nAktualizuj|Nie teraz", Assert.Single(_desk.Dialogs.Questions));
+        Assert.Equal(isInstalled, _log.Contains("podmiana 1.2.0, kopie 1, obok True"));
         Assert.True(update.UpdateCommand.CanExecute(null));
     }
 

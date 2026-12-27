@@ -48,14 +48,14 @@ public sealed partial class BackupsViewModel : ObservableObject
 
     private string Place => FolderSetting ?? _backups.DefaultFolder;
 
-    /// <summary>Odczytuje datę ostatniej kopii.</summary>
+    /// <summary>Odczytuje datę ostatniej własnej kopii.</summary>
     public async Task RefreshAsync()
     {
         var folder = Place;
         try
         {
-            var last = (await Task.Run(() => Backups.List(folder))).FirstOrDefault();
-            Say(last is null ? "Nie ma jeszcze żadnej kopii." : $"Ostatnia kopia: {RestoreViewModel.Date(last.CreatedAt)}.");
+            var (last, hasOther) = await Task.Run(() => (_backups.ListOwn(folder).FirstOrDefault(), Backups.List(folder).Count > 0));
+            Say(last is null ? hasOther ? "Nie ma jeszcze żadnej kopii tego FixSparka." : "Nie ma jeszcze żadnej kopii." : $"Ostatnia kopia: {RestoreViewModel.Date(last.CreatedAt)}.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

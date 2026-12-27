@@ -43,6 +43,7 @@
           <TextBlock Style="{StaticResource WarningText}" Text="{Binding Error}" local:LiveRegion.Setting="Assertive" />
         </Border>
         <StackPanel Margin="0,14,0,0" Visibility="{Binding HasContent, Converter={StaticResource Shown}}">
+          <TextBlock Margin="0,0,0,12" Style="{StaticResource InfoText}" Text="{Binding OriginText}" Visibility="{Binding OriginText, Converter={StaticResource Shown}}" local:LiveRegion.Setting="Polite" />
           <TextBlock Style="{StaticResource FieldName}" Text="Co przywrócić" />
           <CheckBox Margin="0,8,0,0" IsChecked="{Binding WithSettings}" Visibility="{Binding HasSettings, Converter={StaticResource Shown}}">
             <TextBlock Text="{Binding SettingsText}" TextWrapping="Wrap" />

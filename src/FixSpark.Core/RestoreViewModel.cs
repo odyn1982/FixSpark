@@ -23,7 +23,7 @@ public sealed partial class RestoreViewModel(Backups backups, IDialogs dialogs, 
 
     /// <summary>Sprawdzona zawartość wybranej kopii.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasContent), nameof(SettingsText), nameof(WaitingText), nameof(HasSettings), nameof(HasWaiting), nameof(HasDraft), nameof(TokensText))]
+    [NotifyPropertyChangedFor(nameof(HasContent), nameof(SettingsText), nameof(WaitingText), nameof(HasSettings), nameof(HasWaiting), nameof(HasDraft), nameof(TokensText), nameof(OriginText))]
     [NotifyCanExecuteChangedFor(nameof(RestoreCommand))]
     public partial BackupContent? Content { get; private set; }
 
@@ -42,6 +42,11 @@ public sealed partial class RestoreViewModel(Backups backups, IDialogs dialogs, 
     public string? TokensText => Content?.LostTokens > 0
         ? "Tokeny w tej kopii są z innego komputera albo konta Windows. Po przywróceniu wklej je ponownie w Ustawieniach."
         : null;
+
+    /// <summary>Skąd jest cudza kopia; null dla własnej.</summary>
+    public string? OriginText => Content is not { IsOwn: false } other ? null
+        : other.IsFromHere ? "Ta kopia jest z innego folderu FixSparka na tym komputerze."
+        : $"Ta kopia jest z komputera „{other.Computer}”.";
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RestoreCommand))]
@@ -77,12 +82,14 @@ public sealed partial class RestoreViewModel(Backups backups, IDialogs dialogs, 
 
     internal static string Date(DateTime date) => date.ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture);
 
-    /// <summary>Wczytuje listę kopii i zaznacza najnowszą.</summary>
+    /// <summary>Wczytuje listę własnych kopii i zaznacza najnowszą. Cudze wskazuje się plikiem.</summary>
     public async Task StartAsync()
     {
+        var hasOther = false;
         try
         {
-            foreach (var file in await Task.Run(() => Backups.List(folder)))
+            (var own, hasOther) = await Task.Run(() => (backups.ListOwn(folder), Backups.List(folder).Count > 0));
+            foreach (var file in own)
             {
                 var reason = file.Reason switch
                 {
@@ -101,7 +108,8 @@ public sealed partial class RestoreViewModel(Backups backups, IDialogs dialogs, 
 
         if (Rows.Count == 0)
         {
-            Status = $"W „{folder}” nie ma jeszcze kopii. Jeśli masz ją gdzie indziej, wybierz „Inny plik…”.";
+            Status = hasOther ? "W tym folderze są tylko kopie innych komputerów albo innego FixSparka. Wskażesz je przez „Inny plik…”."
+                : $"W „{folder}” nie ma jeszcze kopii. Jeśli masz ją gdzie indziej, wybierz „Inny plik…”.";
         }
 
         Selected ??= Rows.FirstOrDefault();
@@ -191,7 +199,9 @@ public sealed partial class RestoreViewModel(Backups backups, IDialogs dialogs, 
                 false => "Szkic nie wrócił, bo masz już nowszy.",
                 null => null,
             },
-            $"\nPoprzedni stan jest w kopii „{Path.GetFileName(result.Copy)}”.",
+            backups.Elsewhere(result.Copy) is { } gone
+                ? $"\nW „{gone}” nie da się teraz zapisać, więc poprzedni stan jest w kopii „{result.Copy}”."
+                : $"\nPoprzedni stan jest w kopii „{Path.GetFileName(result.Copy)}”.",
         ];
         dialogs.Ask("Przywrócono z kopii", string.Join('\n', lines.OfType<string>()), "Zamknij");
         CloseRequested?.Invoke();

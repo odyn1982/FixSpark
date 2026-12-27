@@ -180,6 +180,72 @@ public sealed class BackupWindowTests : IDisposable
         Assert.Single(restore.Rows);
     }
 
+    /// <summary>W jednym folderze mogą być kopie kilku komputerów. Cudza wraca tylko przez „Inny plik…”, i widać, czyja jest.</summary>
+    [Theory]
+    [InlineData("KOMPUTER-B", "Ta kopia jest z komputera „KOMPUTER-B”.")]
+    [InlineData(null, "Ta kopia jest z innego folderu FixSparka na tym komputerze.")]
+    public async Task Copy_of_someone_else_is_picked_by_hand_and_named(string? computer, string origin)
+    {
+        await _desk.Ui;
+        using var second = new Desk(Desk.Program());
+        var settings = new AppSettings(new ConfigStore(second.Folder.Path, new FakeSecretBox("B")));
+        await settings.UpdateAsync(_ => second.Settings.Current with { Person = "Ola" });
+        var path = new Backups(second.Folder.Path, settings, second.Queue, second.Time, computer).Make(BackupReason.Daily, _other.Path);
+
+        var restore = await OpenAsync(_other.Path);
+        Assert.Empty(restore.Rows);
+        Assert.Equal("W tym folderze są tylko kopie innych komputerów albo innego FixSparka. Wskażesz je przez „Inny plik…”.", restore.Status);
+
+        _desk.Dialogs.Files = [path];
+        restore.PickFileCommand.Execute(null);
+        await restore.Checking;
+
+        Assert.Equal(origin, restore.OriginText);
+        Assert.StartsWith("Tokeny w tej kopii są z innego komputera albo konta Windows.", restore.TokensText);
+        await restore.RestoreCommand.ExecuteAsync(null);
+        Assert.Equal("Ola", _desk.Settings.Current.Person);
+
+        restore.Selected = null;
+        Assert.Null(restore.OriginText);
+    }
+
+    [Fact]
+    public async Task Own_copy_needs_no_explanation_and_the_others_do_not_count_as_the_last()
+    {
+        await _desk.Ui;
+        using var second = new Desk(Desk.Program());
+        second.Backups.Make(BackupReason.Daily, _other.Path);
+        var backup = _desk.NewSettings().Backup;
+        backup.Folder = _other.Path;
+        await backup.RefreshAsync();
+        Assert.Equal("Nie ma jeszcze żadnej kopii tego FixSparka.", backup.Status);
+
+        _desk.Time.Now += TimeSpan.FromDays(1);
+        await backup.MakeCommand.ExecuteAsync(null);
+        Assert.Equal("Ostatnia kopia: 27.12.2026 14:10.", backup.Status);
+        var restore = await OpenAsync(_other.Path);
+        Assert.Single(restore.Rows);
+        Assert.Null(restore.OriginText);
+    }
+
+    [Fact]
+    public async Task Place_of_the_previous_state_is_told_when_the_folder_is_gone()
+    {
+        await _desk.Ui;
+        var path = _other.File("kopia.zip");
+        File.Move(Make(), path);
+        await _desk.Settings.UpdateAsync(config => config with { BackupFolder = Path.Combine(path, "x") });
+        var restore = await OpenAsync();
+        _desk.Dialogs.Files = [path];
+        restore.PickFileCommand.Execute(null);
+        await restore.Checking;
+
+        await restore.RestoreCommand.ExecuteAsync(null);
+
+        var question = Assert.Single(_desk.Dialogs.Questions);
+        Assert.Contains($"W „{Path.Combine(path, "x")}” nie da się teraz zapisać, więc poprzedni stan jest w kopii „{Assert.Single(_desk.Backups.ListOwn(_desk.Backups.DefaultFolder)).Path}”.", question);
+    }
+
     [Fact]
     public async Task Restoring_closes_the_settings_which_show_the_old_state()
     {
@@ -241,6 +307,8 @@ public sealed class BackupWindowTests : IDisposable
         var path = _other.File("kopia.zip");
         File.Move(Make(), path);
         await _desk.Settings.UpdateAsync(config => config with { BackupFolder = Path.Combine(path, "x") });
+        Directory.Delete(_desk.Backups.DefaultFolder);
+        File.WriteAllText(_desk.Backups.DefaultFolder, "");
         var restore = await OpenAsync();
         _desk.Dialogs.Files = [path];
         restore.PickFileCommand.Execute(null);
