@@ -239,6 +239,13 @@
               <TextBlock Text="Zamykaj do zasobnika (✕ nie kończy programu)" TextWrapping="Wrap" />
             </CheckBox>
             <TextBlock Margin="0,8,0,0" Style="{StaticResource Hint}" Text="Schowany FixSpark dalej odświeża listę i wysyła zgłoszenia. Kliknięcie ikony przywraca okno, a „Zakończ” jest pod prawym przyciskiem." />
+            <TextBlock Margin="0,24,0,0" Style="{StaticResource FieldName}" Text="Nowe zgłoszenia" />
+            <CheckBox Margin="0,8,0,0" IsChecked="{Binding Notify}">
+              <TextBlock Text="Powiadamiaj o nowych zgłoszeniach" TextWrapping="Wrap" />
+            </CheckBox>
+            <TextBlock Margin="0,8,0,0" Style="{StaticResource Hint}" Text="Karta nad zegarem pokazuje zgłoszenia innych osób. Podczas pełnego ekranu i prezentacji czeka." />
+            <Label Content="O_dświeżaj listę co" Target="{Binding ElementName=RefreshBox}" />
+            <ComboBox x:Name="RefreshBox" Width="160" HorizontalAlignment="Left" ItemsSource="{Binding RefreshChoices}" SelectedItem="{Binding RefreshEvery}" />
           </StackPanel>
         </ScrollViewer>
       </TabItem>

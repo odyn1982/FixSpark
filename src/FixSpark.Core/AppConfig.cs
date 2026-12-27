@@ -11,6 +11,8 @@ namespace FixSpark.Core;
 /// <param name="SaveAiModel">Czy model wybrany w oknie „Prompt AI” zapisuje się przy zgłoszeniu.</param>
 /// <param name="MinimizeToTray">Zminimalizowane okno znika z paska zadań i zostaje tylko ikona przy zegarze.</param>
 /// <param name="CloseToTray">Przycisk ✕ chowa okno zamiast kończyć program.</param>
+/// <param name="Notify">Pokazuj kartę o nowych zgłoszeniach.</param>
+/// <param name="RefreshMinutes">Co ile minut odświeża się lista; jedna z <see cref="AppConfig.RefreshChoices"/>.</param>
 public sealed record AppConfig(
     string Person,
     IReadOnlyList<ProgramProfile> Programs,
@@ -25,9 +27,14 @@ public sealed record AppConfig(
     double DetailsShare = AppConfig.DefaultDetailsShare,
     bool SaveAiModel = true,
     bool MinimizeToTray = false,
-    bool CloseToTray = false)
+    bool CloseToTray = false,
+    bool Notify = true,
+    int RefreshMinutes = AppConfig.DefaultRefreshMinutes)
 {
     public const double DefaultDetailsShare = 0.4;
+    public const int DefaultRefreshMinutes = 5;
+
+    public static IReadOnlyList<int> RefreshChoices { get; } = [1, 5, 15, 30];
 
     private static readonly string[] BugSkills =
         ["systematic-debugging", "test-driven-development", "verification-before-completion", "requesting-code-review"];

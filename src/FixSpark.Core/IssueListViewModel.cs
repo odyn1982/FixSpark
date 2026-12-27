@@ -31,7 +31,11 @@ public sealed partial class IssueListViewModel : ObservableObject
     // Do tylu zgłoszeń w repozytorium całość to najwyżej 3 strony, więc nie ma na czym oszczędzać.
     private const int MaxWhole = 300;
 
-    private static readonly TimeSpan RefreshEvery = TimeSpan.FromMinutes(5);
+    // Tyle razy na godzinę FixSpark pyta najwyżej o same zmiany; GitHub pozwala na 5000 zapytań.
+    private const int MaxAsksPerHour = 1500;
+
+    // Całą krótką listę wczytuje co 5 minut; pół minuty zapasu na samo wczytywanie. Częstsze odświeżanie bierze tylko zmiany.
+    private static readonly TimeSpan ShortListEvery = TimeSpan.FromMinutes(4.5);
 
     // Bez internetu przy uruchomieniu lista ma się pojawić zaraz po jego powrocie.
     private static readonly TimeSpan[] OfflineEvery = [TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(1)];
@@ -53,6 +57,7 @@ public sealed partial class IssueListViewModel : ObservableObject
     private readonly AppSettings _settings;
     private readonly GitHubIssues _issues;
     private readonly IssueCache _cache;
+    private readonly NewIssueWatch _watch;
     private readonly IClipboardFiles _clipboard;
     private readonly IClipboardText _clipboardText;
     private readonly IDialogs _dialogs;
@@ -79,15 +84,18 @@ public sealed partial class IssueListViewModel : ObservableObject
     private bool _hasLoaded;
     private bool _isOffline;
     private EditIssueViewModel? _editing;
+    private CancellationTokenSource? _refreshWait;
+    private IReadOnlyList<IssueRow> _toShow = [];
     private Task _changing = Task.CompletedTask;
     private long _change;
     private double _detailsShare;
+    private int _refreshMinutes;
 
     public IssueListViewModel(
-        AppSettings settings, GitHubIssues issues, IssueCache cache, SendingViewModel sending, IClipboardFiles clipboard, IClipboardText clipboardText,
+        AppSettings settings, GitHubIssues issues, IssueCache cache, NewIssueWatch watch, SendingViewModel sending, IClipboardFiles clipboard, IClipboardText clipboardText,
         IDialogs dialogs, Func<byte[], object?> picture, TimeProvider? time = null)
     {
-        (_settings, _issues, _cache, _clipboard, _clipboardText, _dialogs, _picture) = (settings, issues, cache, clipboard, clipboardText, dialogs, picture);
+        (_settings, _issues, _cache, _watch, _clipboard, _clipboardText, _dialogs, _picture) = (settings, issues, cache, watch, clipboard, clipboardText, dialogs, picture);
         _time = time ?? TimeProvider.System;
         Sending = sending;
         ProgramFilter = new FilterMenu("Program", OnFilterChanged, "Wszystkie");
@@ -106,6 +114,72 @@ public sealed partial class IssueListViewModel : ObservableObject
         settings.Changed += OnSettingsChanged;
         sending.Items.CollectionChanged += OnSendingChanged;
         OnSendingChanged(null, null);
+    }
+
+    /// <summary>Przyszły nowe zgłoszenia, o których osoba jeszcze nie wie.</summary>
+    public event Action<IReadOnlyList<IssueRow>>? Arrived;
+
+    /// <summary>Osoba dowiedziała się o tych zgłoszeniach.</summary>
+    public void MarkShown(IReadOnlyList<IssueRow> rows)
+    {
+        foreach (var row in rows)
+        {
+            _watch.MarkShown(row.Issue.Repository, row.Issue.Number);
+        }
+
+        InCache(_watch.Save());
+    }
+
+    /// <summary>Czy zgłoszenie dalej jest na GitHubie i nikt go nie zamknął.</summary>
+    public bool IsCurrent(IssueRow row) => !row.Issue.IsClosed && AllRows().Contains(row);
+
+    /// <summary>Zaznacza jedno zgłoszenie, a gdy ukrywają je filtry, mówi o tym.</summary>
+    public void ShowIssues(IReadOnlyList<IssueRow> rows)
+    {
+        _toShow = [.. rows.Where(AllRows().Contains)];
+        if (_toShow is [var only] && Rows.Contains(only))
+        {
+            SetSelection([only]);
+            ShowDetails();
+        }
+
+        ShowHiddenText();
+    }
+
+    /// <summary>Nowe zgłoszenia, których nie widać przez filtry albo zakładkę; null, gdy widać wszystkie.</summary>
+    [ObservableProperty]
+    public partial string? HiddenText { get; private set; }
+
+    [RelayCommand]
+    private void ShowHidden()
+    {
+        var rows = _toShow;
+        var tab = new[] { IssueTab.Open, IssueTab.Active, IssueTab.Closed }.FirstOrDefault(tab => rows.Any(row => IssueFilter.IsIn(row.Issue, tab)));
+        Restore(new IssueFilter { Tab = tab, Sort = _filter.Sort, Column = _filter.Column, IsDescending = _filter.IsDescending });
+        OnFilterChanged();
+        ShowIssues(rows);
+    }
+
+    [RelayCommand]
+    private void HideHidden()
+    {
+        _toShow = [];
+        ShowHiddenText();
+    }
+
+    private void ShowHiddenText()
+    {
+        var hidden = _toShow.Except(Rows).ToList();
+        HiddenText = hidden switch
+        {
+            [] => null,
+            [var only] => $"Zgłoszenie {only.Number} ukrywają filtry albo wybrana zakładka.",
+            _ => $"Nowe zgłoszenia, które ukrywają filtry albo wybrana zakładka: {hidden.Count}.",
+        };
+        if (hidden.Count == 0)
+        {
+            _toShow = [];
+        }
     }
 
     /// <summary>Zgłoszenia, które czekają albo właśnie wyszły; są nad listą.</summary>
@@ -287,6 +361,8 @@ public sealed partial class IssueListViewModel : ObservableObject
             {
                 loaded.Rows[issue.Number] = NewRow(issue);
             }
+
+            _watch.Begin(copy.Repository, copy.Issues.Select(issue => issue.Number));
         }
 
         ShowData();
@@ -298,7 +374,7 @@ public sealed partial class IssueListViewModel : ObservableObject
         await RefreshAsync(whole: true);
     }
 
-    /// <summary>Odświeża co 5 minut, a bez połączenia z GitHubem częściej, aż do przerwania.</summary>
+    /// <summary>Odświeża tak często, jak jest w ustawieniach, a bez połączenia z GitHubem częściej, aż do przerwania.</summary>
     public async Task KeepRefreshingAsync(CancellationToken cancellationToken)
     {
         var tries = 0;
@@ -307,7 +383,7 @@ public sealed partial class IssueListViewModel : ObservableObject
             while (true)
             {
                 tries = _isOffline ? tries + 1 : 0;
-                await Task.Delay(tries == 0 ? RefreshEvery : OfflineEvery[Math.Min(tries, OfflineEvery.Length) - 1], _time, cancellationToken);
+                await WaitAsync();
                 await RefreshAsync();
             }
         }
@@ -315,6 +391,38 @@ public sealed partial class IssueListViewModel : ObservableObject
         {
             // Zamykanie okna.
         }
+
+        // Zmiana w ustawieniach działa od razu, a nie dopiero po starym odstępie.
+        async Task WaitAsync()
+        {
+            while (true)
+            {
+                using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                _refreshWait = wait;
+                try
+                {
+                    await Task.Delay(tries == 0 ? RefreshEvery() : OfflineEvery[Math.Min(tries, OfflineEvery.Length) - 1], _time, wait.Token);
+                    return;
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // Nowy odstęp.
+                }
+                finally
+                {
+                    _refreshWait = null;
+                }
+            }
+        }
+    }
+
+    /// <summary>Przy bardzo wielu repozytoriach odświeża rzadziej, żeby nie przekroczyć limitu GitHuba.</summary>
+    private TimeSpan RefreshEvery()
+    {
+        _refreshMinutes = _settings.Current.RefreshMinutes;
+        var allowed = TimeSpan.FromHours((double)Repositories(_settings.Current).Count() / MaxAsksPerHour);
+        var chosen = TimeSpan.FromMinutes(_refreshMinutes);
+        return chosen > allowed ? chosen : allowed;
     }
 
     /// <summary>Wczytuje listę z GitHuba. W czasie wczytywania ustawia się w kolejce, bo trwające mogło już ominąć nową zmianę.</summary>
@@ -533,6 +641,7 @@ public sealed partial class IssueListViewModel : ObservableObject
         }
 
         ShowData();
+        TellAboutNew();
 
         async Task<(string, string)?> LoadAsync(IGrouping<string, ProgramProfile> programs)
         {
@@ -540,7 +649,7 @@ public sealed partial class IssueListViewModel : ObservableObject
             try
             {
                 _loaded.TryGetValue(programs.Key, out var known);
-                var since = whole || known is not { IsLoaded: true } || known.Rows.Count <= MaxWhole || known.LoadedAt - known.FullAt > WholeEvery ? (DateTimeOffset?)null : known.LoadedAt - Overlap;
+                var since = whole || known is not { IsLoaded: true } || IsWholeDue(known) ? (DateTimeOffset?)null : known.LoadedAt - Overlap;
                 var started = _change;
                 var (batch, program) = await Task.Run(() => LoadWithAnyTokenAsync([.. programs], since));
                 if (ReferenceEquals(config.Programs, _settings.Current.Programs) || Repositories(_settings.Current).Any(group => IssueItem.IsSame(group.Key, programs.Key)))
@@ -569,6 +678,28 @@ public sealed partial class IssueListViewModel : ObservableObject
                 + (stale.Count == 0 ? "" : $" Widać stan z {Dates.Full(stale.Min(), _time.LocalTimeZone)}.");
         }
     }
+
+    private bool IsWholeDue(Loaded loaded) => loaded.Rows.Count > MaxWhole
+        ? loaded.LoadedAt - loaded.FullAt > WholeEvery
+        : (_time.GetUtcNow() - loaded.FullHere).Duration() >= ShortListEvery;
+
+    private void TellAboutNew()
+    {
+        var arrived = _loaded.Values.SelectMany(loaded => loaded.Arrived.Select(loaded.Rows.GetValueOrDefault).OfType<IssueRow>())
+            .OrderByDescending(row => row.Issue.CreatedAt).ThenByDescending(row => row.Issue.Number).ToList();
+        foreach (var loaded in _loaded.Values)
+        {
+            loaded.Arrived = [];
+        }
+
+        if (arrived.Count > 0 && !_isClosing)
+        {
+            Arrived?.Invoke(arrived);
+        }
+    }
+
+    /// <summary>Wysłane z tego programu, także gdy GitHub już je pokazuje, a jego odpowiedź jeszcze nie dotarła.</summary>
+    private bool IsOwn(IssueData issue) => Sending.Items.Any(item => issue.Body.Contains(ReportText.Marker(item.Id), StringComparison.Ordinal));
 
     /// <summary>Kilka programów może mieć to samo repozytorium; wystarczy, że jeden token działa.</summary>
     private async Task<(IssueBatch Batch, ProgramProfile Program)> LoadWithAnyTokenAsync(IReadOnlyList<ProgramProfile> programs, DateTimeOffset? since)
@@ -663,9 +794,11 @@ public sealed partial class IssueListViewModel : ObservableObject
         }
 
         loaded.LoadedAt = batch.ServerTime ?? _time.GetUtcNow();
-        loaded.FullAt = whole ? loaded.LoadedAt : loaded.FullAt;
+        (loaded.FullAt, loaded.FullHere) = whole ? (loaded.LoadedAt, _time.GetUtcNow()) : (loaded.FullAt, loaded.FullHere);
         loaded.Labels = batch.Labels ?? loaded.Labels;
         SaveCache(loaded);
+        loaded.Arrived = _watch.Find(repository, [.. batch.Issues.Concat(kept)], IsOwn);
+        InCache(_watch.Save());
     }
 
     /// <summary>Kopia na dysku zapisuje się w tle, po kolei. To tylko kopia, więc nieudany zapis niczego nie psuje.</summary>
@@ -701,6 +834,11 @@ public sealed partial class IssueListViewModel : ObservableObject
     private void OnSettingsChanged()
     {
         var config = _settings.Current;
+        if (config.RefreshMinutes != _refreshMinutes)
+        {
+            _refreshWait?.Cancel();
+        }
+
         if (_loadedPrograms is null)
         {
             return; // Lista dopiero się otwiera i zaraz sama weźmie aktualne ustawienia.
@@ -724,6 +862,8 @@ public sealed partial class IssueListViewModel : ObservableObject
         }
 
         InCache(() => _cache.KeepOnly(kept));
+        _watch.KeepOnly(kept);
+        InCache(_watch.Save());
         if (!isLoaded)
         {
             _ = RefreshAsync(); // Przed pokazaniem, żeby pusta lista od razu mówiła, że się wczytuje.
@@ -750,6 +890,13 @@ public sealed partial class IssueListViewModel : ObservableObject
     {
         if (e.PropertyName == nameof(SendingItem.IsDone) && sender is SendingItem { IsDone: true } item)
         {
+            if (item.Result?.Number is { } number && _settings.Current.Programs.FirstOrDefault(program => program.Id == item.Report.ProgramId) is { } program
+                && ProgramProfile.ParseRepository(program.IssuesRepository) is { } repository)
+            {
+                _watch.MarkOwn(repository, number);
+                InCache(_watch.Save());
+            }
+
             _ = ShowSentAsync(item);
         }
     }
@@ -1029,6 +1176,7 @@ public sealed partial class IssueListViewModel : ObservableObject
         OnPropertyChanged(nameof(IsActiveTab));
         OnPropertyChanged(nameof(IsClosedTab));
         ClearFiltersCommand.NotifyCanExecuteChanged();
+        ShowHiddenText();
     }
 
     partial void OnIsLoadingChanged(bool value) => ShowEmptyText();
@@ -1561,6 +1709,12 @@ public sealed partial class IssueListViewModel : ObservableObject
         public DateTimeOffset LoadedAt { get; set; }
 
         public DateTimeOffset FullAt { get; set; }
+
+        /// <summary>To samo według zegara tego komputera; puste po uruchomieniu.</summary>
+        public DateTimeOffset FullHere { get; set; }
+
+        /// <summary>Numery nowych, o których trzeba powiedzieć.</summary>
+        public IReadOnlyList<int> Arrived { get; set; } = [];
 
         /// <summary>Czy całość była już kiedyś wczytana; bez tego są tu najwyżej zgłoszenia wysłane przed chwilą.</summary>
         public bool IsLoaded => FullAt != default;

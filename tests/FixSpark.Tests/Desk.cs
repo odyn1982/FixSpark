@@ -168,7 +168,7 @@ internal sealed class Desk : IDisposable
     {
         var gitHub = new GitHubClient(handler is null ? Http : new HttpClient(handler), Time);
         return new(
-            Settings, new GitHubIssues(gitHub, () => Settings.Current, Time), new IssueCache(Folder.Path), Sending, Clipboard, Clipboard, Dialogs,
+            Settings, new GitHubIssues(gitHub, () => Settings.Current, Time), new IssueCache(Folder.Path), new NewIssueWatch(Folder.Path), Sending, Clipboard, Clipboard, Dialogs,
             bytes => "obraz " + System.Text.Encoding.UTF8.GetString(bytes), Time);
     }
 

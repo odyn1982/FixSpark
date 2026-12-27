@@ -246,6 +246,13 @@
                 <TextBlock VerticalAlignment="Center" Style="{StaticResource InfoText}" Text="{Binding Notice}" />
               </DockPanel>
             </Border>
+            <Border Margin="0,0,0,6" Padding="12,6" Style="{StaticResource InfoBox}" Visibility="{Binding HiddenText, Converter={StaticResource Shown}}">
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource CloseIconButton}" AutomationProperties.Name="Ukryj wiadomość o ukrytych zgłoszeniach" ToolTip="Ukryj" Command="{Binding HideHiddenCommand}" />
+                <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" Content="Wyczyść filtry i pokaż" Command="{Binding ShowHiddenCommand}" />
+                <TextBlock VerticalAlignment="Center" Style="{StaticResource InfoText}" Text="{Binding HiddenText}" local:LiveRegion.Setting="Polite" />
+              </DockPanel>
+            </Border>
             <ItemsControl ItemsSource="{Binding Problems}" Focusable="False">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>

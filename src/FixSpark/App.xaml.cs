@@ -41,6 +41,9 @@ public partial class App : Application
     // Potwierdzone uruchomienia, których danych nie ma jeszcze w oknie.
     private readonly TaskLine _starts = new();
 
+    /// <summary>Okna programu, bez karty nad zegarem: tamta sama znika i nie może trzymać programu ani pytań.</summary>
+    internal static IEnumerable<Window> OpenWindows => Current.Windows.OfType<Window>().Where(window => window is not NotificationWindow);
+
     private string Folder => _place.Path!;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -105,7 +108,7 @@ public partial class App : Application
     private void ShowList()
     {
         var list = new IssueListViewModel(
-            _settings!, new GitHubIssues(_gitHub!, () => _settings!.Current), new IssueCache(Folder), _sending!,
+            _settings!, new GitHubIssues(_gitHub!, () => _settings!.Current), new IssueCache(Folder), new NewIssueWatch(Folder), _sending!,
             new WpfClipboardFiles(), new WpfClipboardText(), _dialogs!, Thumbnails.Picture)
         {
             Notice = _place.Notice,
@@ -113,7 +116,18 @@ public partial class App : Application
         _place = _place with { Notice = null };
         var window = new MainWindow(list, _tray!);
         _tray!.Window = window;
-        window.Closed += (_, _) => _tray.Window = null;
+        var notifications = new NotificationsViewModel(list, _settings!, new ScreenState(), _dialogs!);
+        notifications.ListRequested += () =>
+        {
+            RestoreList();
+            window.FocusList();
+        };
+        NotificationWindow.Follow(notifications);
+        window.Closed += (_, _) =>
+        {
+            _tray.Window = null;
+            notifications.Dispose();
+        };
         window.Show();
     }
 
@@ -127,6 +141,10 @@ public partial class App : Application
         else
         {
             _tray.Restore();
+            if (OpenWindows.LastOrDefault(window => window.IsVisible) is { } top && top is not FixSpark.MainWindow && ComponentDispatcher.IsThreadModal)
+            {
+                SingleInstance.BringToFront(top); // Najpierw trzeba odpowiedzieć na to, co jest nad listą.
+            }
         }
     }
 
@@ -158,7 +176,7 @@ public partial class App : Application
         _tray.IsQuitting = true;
         try
         {
-            foreach (var window in Windows.OfType<Window>().Reverse().ToList())
+            foreach (var window in OpenWindows.Reverse().ToList())
             {
                 if (window is MainWindow { IsHidden: true, AsksBeforeClosing: true })
                 {
@@ -190,7 +208,7 @@ public partial class App : Application
             _tray.IsQuitting = false;
         }
 
-        bool IsOpen(Window window) => Windows.OfType<Window>().Contains(window);
+        bool IsOpen(Window window) => OpenWindows.Contains(window);
     }
 
     /// <summary>Otwiera okno zgłoszenia albo pokazuje już otwarte, bo szkic jest jeden.</summary>
@@ -212,7 +230,7 @@ public partial class App : Application
     /// <exception cref="InvalidOperationException">Program się kończy; bez potwierdzenia tamto uruchomienie samo zajmie folder.</exception>
     private void Accept(StartArguments start)
     {
-        if (_waiting is null && _starts.IsEmpty && Windows.Count == 0)
+        if (_waiting is null && _starts.IsEmpty && !OpenWindows.Any())
         {
             throw new InvalidOperationException("FixSpark właśnie się zamyka.");
         }
@@ -229,8 +247,8 @@ public partial class App : Application
         }
 
         // Lista mogła zostać zamknięta, gdy okno zgłoszenia było jeszcze otwarte.
-        var top = Windows.OfType<Window>().LastOrDefault(window => window.IsVisible);
-        if (start.IsEmpty && top is null or ReportWindow && !Windows.OfType<MainWindow>().Any())
+        var top = OpenWindows.LastOrDefault(window => window.IsVisible);
+        if (start.IsEmpty && top is null or ReportWindow && !OpenWindows.OfType<MainWindow>().Any())
         {
             ShowList();
         }
@@ -269,7 +287,7 @@ public partial class App : Application
             if (_starts.IsEmpty)
             {
                 ShutdownMode = ShutdownMode.OnLastWindowClose;
-                if (Windows.Count == 0)
+                if (!OpenWindows.Any())
                 {
                     Shutdown();
                 }
@@ -386,7 +404,7 @@ public partial class App : Application
             "FixSpark",
             MessageBoxButton.OK,
             MessageBoxImage.Error);
-        if (Windows.Count == 0)
+        if (!OpenWindows.Any())
         {
             Shutdown();
         }

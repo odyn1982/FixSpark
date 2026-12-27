@@ -52,6 +52,25 @@ public sealed class SettingsViewModelTests
         Assert.False(desk.Store.Load().CloseToTray);
     }
 
+    [Fact]
+    public async Task Notifications_and_the_interval_are_saved()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        var settings = desk.NewSettings();
+        Assert.True(settings.Notify);
+        Assert.Equal("5 minut", settings.RefreshEvery.ToString());
+        Assert.Equal(["1 minutę", "5 minut", "15 minut", "30 minut"], settings.RefreshChoices.Select(choice => choice.ToString()));
+
+        settings.Notify = false;
+        settings.RefreshEvery = settings.RefreshChoices[2];
+        Assert.True(settings.HasChanges);
+        await settings.SaveCommand.ExecuteAsync(null);
+
+        Assert.False(desk.Store.Load().Notify);
+        Assert.Equal(15, desk.NewSettings().RefreshEvery.Minutes);
+    }
+
     [Theory]
     [InlineData("", "ktos/repo", "nazwę")]
     [InlineData("Drugi", "repo", "właściciel/nazwa")]

@@ -155,6 +155,9 @@ public partial class MainWindow : Window, ITrayWindow
         }
     }
 
+    /// <summary>Przewija listę do zaznaczonego zgłoszenia, które zmieni się zaraz po tym wywołaniu.</summary>
+    public void FocusList() => Dispatcher.BeginInvoke(FocusSelected, DispatcherPriority.Input);
+
     private void FocusSelected()
     {
         if (IssueList.SelectedItem is { } row)

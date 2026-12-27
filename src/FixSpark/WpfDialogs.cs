@@ -94,8 +94,7 @@ public sealed class WpfDialogs(Func<SettingsViewModel> settings, Action showRepo
     }
 
     private static Window? Active =>
-        Application.Current.Windows.OfType<Window>().FirstOrDefault(window => window.IsActive)
-        ?? Application.Current.Windows.OfType<Window>().LastOrDefault(window => window.IsVisible);
+        App.OpenWindows.FirstOrDefault(window => window.IsActive) ?? App.OpenWindows.LastOrDefault(window => window.IsVisible);
 
     private static bool Show(CommonDialog dialog) => (Active is { } owner ? dialog.ShowDialog(owner) : dialog.ShowDialog()) == true;
 

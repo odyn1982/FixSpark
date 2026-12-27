@@ -89,7 +89,9 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
             Math.Clamp(file.DetailsShare ?? AppConfig.DefaultDetailsShare, 0.1, 0.9),
             file.SaveAiModel ?? true,
             file.MinimizeToTray ?? false,
-            file.CloseToTray ?? false);
+            file.CloseToTray ?? false,
+            file.Notify ?? true,
+            file.RefreshMinutes is { } minutes && AppConfig.RefreshChoices.Contains(minutes) ? minutes : AppConfig.DefaultRefreshMinutes);
     }
 
     /// <summary>Zapisuje ustawienia. Gdy zapis się nie uda, zostaje poprzedni plik.</summary>
@@ -117,6 +119,8 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
             SaveAiModel = config.SaveAiModel,
             MinimizeToTray = config.MinimizeToTray,
             CloseToTray = config.CloseToTray,
+            Notify = config.Notify,
+            RefreshMinutes = config.RefreshMinutes,
             AiChoices = config.AiChoices is null ? null : JsonSerializer.SerializeToElement(config.AiChoices, PartJson),
         };
         var text = JsonSerializer.Serialize(file, Json);
@@ -221,6 +225,8 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
         public bool? SaveAiModel { get; set; }
         public bool? MinimizeToTray { get; set; }
         public bool? CloseToTray { get; set; }
+        public bool? Notify { get; set; }
+        public int? RefreshMinutes { get; set; }
         public JsonElement? AiChoices { get; set; }
         public double? DetailsShare { get; set; }
     }

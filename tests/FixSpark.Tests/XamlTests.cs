@@ -23,7 +23,7 @@ public sealed partial class XamlTests
 
     [Fact]
     public void All_windows_are_checked() =>
-        Assert.Superset(new HashSet<string> { "AddRepositoriesWindow", "AiPromptWindow", "EditIssueWindow", "MainWindow", "MessageWindow", "PreviewWindow", "ReportWindow", "SettingsWindow" }, WindowNames().ToHashSet());
+        Assert.Superset(new HashSet<string> { "AddRepositoriesWindow", "AiPromptWindow", "EditIssueWindow", "MainWindow", "MessageWindow", "NotificationWindow", "PreviewWindow", "ReportWindow", "SettingsWindow" }, WindowNames().ToHashSet());
 
     [Theory]
     [MemberData(nameof(Windows))]
@@ -213,6 +213,9 @@ public sealed partial class XamlTests
     [InlineData("SettingsWindow", "HasWaitingData")]
     [InlineData("SettingsWindow", "MinimizeToTray")]
     [InlineData("SettingsWindow", "CloseToTray")]
+    [InlineData("SettingsWindow", "Notify")]
+    [InlineData("SettingsWindow", "RefreshEvery")]
+    [InlineData("MainWindow", "HiddenText")]
     [InlineData("ReportWindow", "PublicNote")]
     [InlineData("MainWindow", "CanStop")]
     public void Window_shows(string name, string property) =>
@@ -253,7 +256,11 @@ public sealed partial class XamlTests
             Assert.Contains("FitToScreen()", File.ReadAllText(Folder(name + ".xaml.cs")));
         }
 
-        Assert.NotEmpty(root.Descendants(Ui + "ScrollViewer"));
+        if (name != "NotificationWindow") // Karta ma najwyżej trzy krótkie wiersze i rośnie z nimi.
+        {
+            Assert.NotEmpty(root.Descendants(Ui + "ScrollViewer"));
+        }
+
         Assert.All(
             root.Descendants().Where(e => e.Name.LocalName is "TextBox" or "ComboBox" or "Button" or "TextBlock" or "Label" or "CheckBox" or "RadioButton"),
             element => Assert.Null(element.Attribute("Height")));
@@ -419,6 +426,22 @@ public sealed partial class XamlTests
         var code = Regex.Replace(File.ReadAllText(Folder("MainWindow.xaml.cs")), @"//.*|\s+", " ");
         Assert.Matches(@"Activated \+= [^;]*Keyboard\.FocusedElement is null or MainWindow\W+FocusSelected\(\);", code);
         Assert.Matches(@"void FocusSelected\(\).*line\.Focus\(\).*IssueList\.Focus\(\);", code);
+    }
+
+    /// <summary>Karta nie może zabrać kursora komuś, kto pisze w innym programie.</summary>
+    [Fact]
+    public void Notification_card_does_not_take_the_focus()
+    {
+        var root = Load("NotificationWindow");
+        Assert.Equal(("False", "False", "True"), ((string?)root.Attribute("ShowActivated"), (string?)root.Attribute("ShowInTaskbar"), (string?)root.Attribute("Topmost")));
+        var code = File.ReadAllText(Folder("NotificationWindow.xaml.cs"));
+        Assert.Contains("NoActivate | ToolWindow", code);
+        Assert.Contains("SystemParameters.ClientAreaAnimation", code);
+        Assert.Contains("SHQueryUserNotificationState", File.ReadAllText(Folder("ScreenState.cs")));
+
+        // Nie jest też oknem, które przywołuje „Zgłoś”, ani właścicielem pytań.
+        Assert.Single(Regex.Matches(File.ReadAllText(Folder("App.xaml.cs")), @"Windows\.OfType<Window>\(\)"));
+        Assert.DoesNotContain("Current.Windows", File.ReadAllText(Folder("WpfDialogs.cs")));
     }
 
     /// <summary>Schowane okno żyje dalej, a „Zakończ” i zamykanie Windows idą zwykłą drogą.</summary>

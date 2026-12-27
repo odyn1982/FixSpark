@@ -292,6 +292,12 @@ public sealed partial class ModelEditor : ObservableObject
     internal AiModel Build() => new(Name.Trim(), Thinking.Trim(), TextLines.Split(BugSkills), TextLines.Split(IdeaSkills), ChatLink.Trim());
 }
 
+/// <summary>Co ile odświeża się lista.</summary>
+public sealed record RefreshChoice(int Minutes)
+{
+    public override string ToString() => Minutes == 1 ? "1 minutę" : $"{Minutes} minut";
+}
+
 /// <summary>Okno ustawień. Nic się nie zapisuje przed „Zapisz”.</summary>
 public sealed partial class SettingsViewModel : ObservableObject
 {
@@ -313,6 +319,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         AddComputer = config.AddComputer;
         MinimizeToTray = config.MinimizeToTray;
         CloseToTray = config.CloseToTray;
+        Notify = config.Notify;
+        RefreshEvery = new(config.RefreshMinutes);
         Programs = [.. config.Programs.Select(program => new ProgramEditor(program, settings))];
         Selected = Programs.FirstOrDefault(program => program.Id == config.LastProgramId) ?? Programs.FirstOrDefault();
         Models = [.. config.AiModels.Select(model => new ModelEditor(model))];
@@ -342,6 +350,14 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     public partial bool CloseToTray { get; set; }
+
+    [ObservableProperty]
+    public partial bool Notify { get; set; }
+
+    public IReadOnlyList<RefreshChoice> RefreshChoices { get; } = [.. AppConfig.RefreshChoices.Select(minutes => new RefreshChoice(minutes))];
+
+    [ObservableProperty]
+    public partial RefreshChoice RefreshEvery { get; set; }
 
     public ObservableCollection<ProgramEditor> Programs { get; }
 
@@ -550,7 +566,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         var programs = Programs.Where(program => !program.IsBlank).Select(program => program.Build()).ToList();
         var models = Models.Select(model => model.Build()).ToList();
-        var (toTray, closeToTray) = (MinimizeToTray, CloseToTray);
+        var (toTray, closeToTray, notify, minutes) = (MinimizeToTray, CloseToTray, Notify, RefreshEvery.Minutes);
         var (person, addComputer, bug, idea) = (Person.Trim(), AddComputer, Prompt(BugPrompt, DefaultPrompts.Bug), Prompt(IdeaPrompt, DefaultPrompts.Idea));
         try
         {
@@ -564,6 +580,8 @@ public sealed partial class SettingsViewModel : ObservableObject
                 IdeaPrompt = idea,
                 MinimizeToTray = toTray,
                 CloseToTray = closeToTray,
+                Notify = notify,
+                RefreshMinutes = minutes,
             });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException)
@@ -649,6 +667,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         AddComputer,
         MinimizeToTray,
         CloseToTray,
+        Notify,
+        RefreshEvery.Minutes,
         Programs = Programs.Select(program => program.Build()),
         Models = Models.Select(model => model.Build()),
         Bug = BugPrompt.ReplaceLineEndings("\n"),

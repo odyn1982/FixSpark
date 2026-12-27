@@ -29,6 +29,11 @@
     <GradientStop Offset="0.6" Color="#2F2872" />
     <GradientStop Offset="1" Color="#4B2470" />
   </LinearGradientBrush>
+  <LinearGradientBrush x:Key="SkyBrush" StartPoint="0,0" EndPoint="1,0">
+    <GradientStop Offset="0" Color="#BFE3FA" />
+    <GradientStop Offset="1" Color="#DDF1FD" />
+  </LinearGradientBrush>
+  <SolidColorBrush x:Key="SkyLineBrush" Color="#A5D3F0" />
 
   <Geometry x:Key="CloseIcon">M1,1 L9,9 M9,1 L1,9</Geometry>
   <Geometry x:Key="ArrowIcon">M0,0 L4,4 L8,0</Geometry>
@@ -228,6 +233,38 @@
       </Setter.Value>
     </Setter>
   </Style>
+
+  <!-- Krzyżyk bez kółka, na kolorowym pasku. -->
+  <Style x:Key="PlainCloseButton" TargetType="Button" BasedOn="{StaticResource CloseIconButton}">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Frame" Background="Transparent" CornerRadius="4">
+            <Path Width="10" Height="10" Data="{StaticResource CloseIcon}" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.6" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Frame" Property="Background" Value="{StaticResource DangerSoftBrush}" />
+              <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Pigułka z rodzajem zgłoszenia. -->
+  <DataTemplate x:Key="KindPill">
+    <Border x:Name="Pill" Padding="9,2" HorizontalAlignment="Left" VerticalAlignment="Center" Background="{StaticResource AccentSoftBrush}" CornerRadius="10" Visibility="{Binding Converter={StaticResource Shown}}">
+      <TextBlock x:Name="Kind" Foreground="{StaticResource AccentDarkBrush}" FontSize="12" FontWeight="SemiBold" Text="{Binding}" />
+    </Border>
+    <DataTemplate.Triggers>
+      <DataTrigger Binding="{Binding}" Value="Błąd">
+        <Setter TargetName="Pill" Property="Background" Value="{StaticResource DangerSoftBrush}" />
+        <Setter TargetName="Kind" Property="Foreground" Value="{StaticResource DangerBrush}" />
+      </DataTrigger>
+    </DataTemplate.Triggers>
+  </DataTemplate>
 
   <!-- Pola -->
   <ControlTemplate x:Key="InputTemplate" TargetType="Control">

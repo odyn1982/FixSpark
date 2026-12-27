@@ -31,6 +31,7 @@ public sealed class DeletedIssueTests
         await list.CacheSaving;
         desk.GitHub.Issues.Remove(gone);
 
+        desk.Time.Now += TimeSpan.FromMinutes(5);
         await list.RefreshAsync();
         var next = desk.NewList();
         await next.StartAsync();
