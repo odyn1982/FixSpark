@@ -13,6 +13,8 @@ namespace FixSpark.Core;
 /// <param name="CloseToTray">Przycisk ✕ chowa okno zamiast kończyć program.</param>
 /// <param name="Notify">Pokazuj kartę o nowych zgłoszeniach.</param>
 /// <param name="RefreshMinutes">Co ile minut odświeża się lista; jedna z <see cref="AppConfig.RefreshChoices"/>.</param>
+/// <param name="BackupFolder">Folder na kopie zapasowe; null = „kopie” w folderze danych.</param>
+/// <param name="BackupsKept">Ile kopii trzymać; jedna z <see cref="AppConfig.BackupChoices"/>.</param>
 public sealed record AppConfig(
     string Person,
     IReadOnlyList<ProgramProfile> Programs,
@@ -29,12 +31,18 @@ public sealed record AppConfig(
     bool MinimizeToTray = false,
     bool CloseToTray = false,
     bool Notify = true,
-    int RefreshMinutes = AppConfig.DefaultRefreshMinutes)
+    int RefreshMinutes = AppConfig.DefaultRefreshMinutes,
+    string? BackupFolder = null,
+    int BackupsKept = AppConfig.DefaultBackupsKept)
 {
     public const double DefaultDetailsShare = 0.4;
     public const int DefaultRefreshMinutes = 5;
 
     public static IReadOnlyList<int> RefreshChoices { get; } = [1, 5, 15, 30];
+
+    public const int DefaultBackupsKept = 14;
+
+    public static IReadOnlyList<int> BackupChoices { get; } = [3, 7, 14, 30, 90];
 
     private static readonly string[] BugSkills =
         ["systematic-debugging", "test-driven-development", "verification-before-completion", "requesting-code-review"];

@@ -130,6 +130,23 @@ public sealed partial class SendingViewModel(ReportQueue queue, ReportSender sen
         _started = true;
         _stop = cancellationToken;
         sender.CurrentChanged += () => _onUi(Refresh);
+        await LoadAsync();
+        Refresh();
+
+        // Koniec nie wraca do wątku okna, bo ten może już czekać na zamknięcie programu.
+        await sender.KeepSendingAsync(result => _onUi(() => FinishInBackground(result)), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Do kolejki wróciły zgłoszenia z kopii zapasowej: pokazuje je i od razu próbuje wysłać.</summary>
+    public async Task SendRestoredAsync()
+    {
+        var known = Items.ToList();
+        await LoadAsync();
+        await Task.WhenAll(Items.Except(known).ToList().Select(item => SendAsync(item.Report)));
+    }
+
+    private async Task LoadAsync()
+    {
         try
         {
             var (waiting, unreadable) = await Task.Run(() => (queue.Waiting(), queue.Unreadable()), CancellationToken.None);
@@ -148,11 +165,6 @@ public sealed partial class SendingViewModel(ReportQueue queue, ReportSender sen
         {
             Problem = $"Nie udało się odczytać czekających zgłoszeń: {ex.Message}";
         }
-
-        Refresh();
-
-        // Koniec nie wraca do wątku okna, bo ten może już czekać na zamknięcie programu.
-        await sender.KeepSendingAsync(result => _onUi(() => FinishInBackground(result)), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Wysyła zgłoszenie, które jest już w kolejce. Wynik pokazuje pozycja na liście.</summary>

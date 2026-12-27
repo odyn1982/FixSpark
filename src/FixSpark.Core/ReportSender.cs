@@ -241,6 +241,10 @@ public sealed class ReportSender(HttpClient http, ReportQueue queue, Func<AppCon
 
             WaitAfter(report.Id, attempt);
         }
+        else if (queued.IsRestored && await FindIssueAsync(issues, report, issuesInfo.ServerTime, cancellationToken).ConfigureAwait(false) is { } sent)
+        {
+            return sent;
+        }
 
         if (!issuesInfo.HasIssues)
         {

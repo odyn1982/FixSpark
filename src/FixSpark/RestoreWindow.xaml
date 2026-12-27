@@ -1,0 +1,67 @@
+<Window x:Class="FixSpark.RestoreWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:local="clr-namespace:FixSpark"
+        xmlns:core="clr-namespace:FixSpark.Core;assembly=FixSpark.Core"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance core:RestoreViewModel}"
+        Style="{StaticResource AppWindow}"
+        Title="FixSpark – przywróć z kopii"
+        Width="720"
+        Height="640"
+        MinWidth="560"
+        MinHeight="440"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" Style="{StaticResource Footer}">
+      <DockPanel>
+        <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Bottom">
+          <Button Margin="0,3,8,3" Content="_Anuluj" IsCancel="True" IsEnabled="{Binding IsReady}" />
+          <Button Margin="0,3" Style="{StaticResource PrimaryButton}" Content="_Przywróć" Command="{Binding RestoreCommand}" />
+        </WrapPanel>
+        <TextBlock Margin="0,0,16,0" VerticalAlignment="Center" Style="{StaticResource Hint}" Text="FixSpark najpierw zrobi kopię obecnego stanu." />
+      </DockPanel>
+    </Border>
+    <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="20,14,20,16" IsEnabled="{Binding IsReady}">
+        <DockPanel Margin="0,0,0,8">
+          <Button DockPanel.Dock="Right" Margin="8,0,0,0" Content="_Inny plik…" ToolTip="Kopia z innego folderu albo komputera" Command="{Binding PickFileCommand}" />
+          <Label Margin="0" VerticalAlignment="Center" Content="_Kopie od najnowszej" Target="{Binding ElementName=CopiesBox}" />
+        </DockPanel>
+        <ListBox x:Name="CopiesBox" MinHeight="120" MaxHeight="220" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <TextBlock Margin="8,5" Text="{Binding Text}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}" />
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock Margin="0,10,0,0" Style="{StaticResource InfoText}" Text="{Binding Status}" Visibility="{Binding Status, Converter={StaticResource Shown}}" local:LiveRegion.Setting="Polite" />
+        <Border Margin="0,10,0,0" Style="{StaticResource WarningBox}" Visibility="{Binding Error, Converter={StaticResource Shown}}">
+          <TextBlock Style="{StaticResource WarningText}" Text="{Binding Error}" local:LiveRegion.Setting="Assertive" />
+        </Border>
+        <StackPanel Margin="0,14,0,0" Visibility="{Binding HasContent, Converter={StaticResource Shown}}">
+          <TextBlock Style="{StaticResource FieldName}" Text="Co przywrócić" />
+          <CheckBox Margin="0,8,0,0" IsChecked="{Binding WithSettings}" Visibility="{Binding HasSettings, Converter={StaticResource Shown}}">
+            <TextBlock Text="{Binding SettingsText}" TextWrapping="Wrap" />
+          </CheckBox>
+          <TextBlock Margin="0,6,0,0" Style="{StaticResource WarningText}" Text="{Binding TokensText}" Visibility="{Binding TokensText, Converter={StaticResource Shown}}" />
+          <StackPanel Visibility="{Binding HasWaiting, Converter={StaticResource Shown}}">
+            <CheckBox Margin="0,12,0,0" IsChecked="{Binding WithWaiting}">
+              <TextBlock Text="{Binding WaitingText}" TextWrapping="Wrap" />
+            </CheckBox>
+            <TextBlock Margin="0,6,0,0" Style="{StaticResource Hint}" Text="Mogły już wyjść po zrobieniu kopii. Przed wysłaniem FixSpark poszuka ich na GitHubie. Nie znajdzie tylko tych, które ktoś stamtąd usunął." />
+          </StackPanel>
+          <StackPanel Visibility="{Binding HasDraft, Converter={StaticResource Shown}}">
+            <CheckBox Margin="0,12,0,0" IsChecked="{Binding WithDraft}">
+              <TextBlock Text="Szkic zgłoszenia" TextWrapping="Wrap" />
+            </CheckBox>
+            <TextBlock Margin="0,6,0,0" Style="{StaticResource Hint}" Text="Wróci tylko wtedy, gdy nie masz teraz innego. Przed wysłaniem sprawdź, czy tego zgłoszenia nie ma już na liście." />
+          </StackPanel>
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</Window>

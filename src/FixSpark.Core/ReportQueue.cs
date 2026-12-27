@@ -10,7 +10,8 @@ namespace FixSpark.Core;
 /// <param name="Uncertain">Próba, która mogła utworzyć Issue, choć odpowiedź nie dotarła; null, gdy takiej nie było.</param>
 /// <param name="LastError">Powód, dla którego zgłoszenie czeka.</param>
 /// <param name="NeedsConsent">Czeka na zgodę osoby, więc samo nie wyjdzie.</param>
-public sealed record QueuedReport(Report Report, IReadOnlyList<SentAttachment> Sent, UncertainIssue? Uncertain, string? LastError, bool NeedsConsent = false);
+/// <param name="IsRestored">Wróciło z kopii zapasowej, więc mogło już kiedyś wyjść. Wysyłka najpierw szuka go na GitHubie.</param>
+public sealed record QueuedReport(Report Report, IReadOnlyList<SentAttachment> Sent, UncertainIssue? Uncertain, string? LastError, bool NeedsConsent = false, bool IsRestored = false);
 
 /// <summary>Gdzie i kiedy mogło powstać Issue, którego numeru nie znamy.</summary>
 public sealed record UncertainIssue(string Repository, long RepositoryId, DateTimeOffset At);
@@ -353,6 +354,99 @@ public sealed partial class ReportQueue
         {
             // Sprzątanie nie może zatrzymać programu; następna próba jest przy kolejnym starcie.
         }
+    }
+
+    /// <returns>Nazwy plików, bez których zgłoszenie albo szkic nie jest całe; null, gdy tekst jest uszkodzony.</returns>
+    internal static IReadOnlyList<string>? FilesOf(string text, bool isDraft) => isDraft
+        ? ParseDraft(text)?.Files.Select(file => file.StoredName).OfType<string>().ToList()
+        : ParseReport(text)?.Report.Attachments.Select(file => file.FileName).ToList();
+
+    /// <summary>Wkłada do kolejki zgłoszenie z kopii zapasowej. Najpierw pliki, na końcu „zgloszenie.json”.</summary>
+    /// <param name="open">Otwiera plik z kopii; null, gdy go tam nie ma.</param>
+    /// <returns>Fałsz, gdy to zgłoszenie już czeka; null, gdy w kopii jest niepełne albo uszkodzone.</returns>
+    internal bool? Restore(string id, string text, Func<string, Stream?> open, Action<string> step)
+    {
+        var target = ReportFolder(id);
+        _adding.Wait();
+        try
+        {
+            if (File.Exists(Path.Combine(target, ReportName)))
+            {
+                return false;
+            }
+
+            if (ParseReport(text) is not { } queued || queued.Report.Id != id)
+            {
+                return null;
+            }
+
+            if (Directory.Exists(target))
+            {
+                Directory.Delete(target, recursive: true);
+            }
+
+            if (!CopyFiles(Path.Combine(target, "pliki"), queued.Report.Attachments.Select(file => file.FileName), open))
+            {
+                SafeFile.TryDeleteFolder(target);
+                return null;
+            }
+
+            step($"pliki zgłoszenia {id}");
+            Write(queued with { IsRestored = true });
+            step($"zgłoszenie {id}");
+            return true;
+        }
+        finally
+        {
+            _adding.Release();
+        }
+    }
+
+    /// <summary>Przywraca szkic z kopii zapasowej, gdy nie ma innego.</summary>
+    /// <returns>Fałsz, gdy jest już szkic albo ten z kopii jest uszkodzony.</returns>
+    internal bool RestoreDraft(string text, Func<string, Stream?> open, Action<string> step)
+    {
+        lock (_drafting)
+        {
+            if (File.Exists(DraftJson) || ParseDraft(text) is not { } draft)
+            {
+                return false;
+            }
+
+            _draftFiles.Clear();
+            if (Directory.Exists(_draft))
+            {
+                Directory.Delete(_draft, recursive: true);
+            }
+
+            CopyFiles(DraftFilesFolder, draft.Files.Select(file => file.StoredName).OfType<string>(), open);
+            step("pliki szkicu");
+            SafeFile.WriteText(DraftJson, text);
+            step("szkic");
+            return true;
+        }
+    }
+
+    /// <returns>Fałsz, gdy któregoś pliku nie ma w kopii.</returns>
+    private static bool CopyFiles(string folder, IEnumerable<string> names, Func<string, Stream?> open)
+    {
+        Directory.CreateDirectory(folder);
+        var isWhole = true;
+        foreach (var name in names)
+        {
+            using var source = AttachmentFiles.SafeName(name) == name ? open(name) : null;
+            if (source is null)
+            {
+                isWhole = false;
+                continue;
+            }
+
+            using var target = new FileStream(Path.Combine(folder, name), FileMode.CreateNew, FileAccess.Write);
+            source.CopyTo(target);
+            target.Flush(flushToDisk: true);
+        }
+
+        return isWhole;
     }
 
     private IEnumerable<string> Ids() =>

@@ -307,6 +307,13 @@ public sealed partial class IssueListViewModel : ObservableObject
     [ObservableProperty]
     public partial string? Notice { get; set; }
 
+    /// <summary>Dlaczego dzisiejsza kopia zapasowa się nie udała.</summary>
+    [ObservableProperty]
+    public partial string? BackupProblem { get; set; }
+
+    [RelayCommand]
+    private void HideBackupProblem() => BackupProblem = null;
+
     /// <summary>Z kiedy jest lista i ile z niej widać.</summary>
     [ObservableProperty]
     public partial string? Note { get; private set; }

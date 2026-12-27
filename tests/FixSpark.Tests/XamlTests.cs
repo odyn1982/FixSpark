@@ -23,7 +23,7 @@ public sealed partial class XamlTests
 
     [Fact]
     public void All_windows_are_checked() =>
-        Assert.Superset(new HashSet<string> { "AddRepositoriesWindow", "AiPromptWindow", "EditIssueWindow", "MainWindow", "MessageWindow", "NotificationWindow", "PreviewWindow", "ReportWindow", "SettingsWindow" }, WindowNames().ToHashSet());
+        Assert.Superset(new HashSet<string> { "AddRepositoriesWindow", "AiPromptWindow", "EditIssueWindow", "MainWindow", "MessageWindow", "NotificationWindow", "PreviewWindow", "ReportWindow", "RestoreWindow", "SettingsWindow" }, WindowNames().ToHashSet());
 
     [Theory]
     [MemberData(nameof(Windows))]

@@ -268,6 +268,12 @@
                 <TextBlock VerticalAlignment="Center" Style="{StaticResource WarningText}" Text="{Binding Sending.Problem}" />
               </DockPanel>
             </Border>
+            <Border Margin="0,0,0,6" Padding="12,6" Style="{StaticResource WarningBox}" Visibility="{Binding BackupProblem, Converter={StaticResource Shown}}">
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Top" Style="{StaticResource CloseIconButton}" AutomationProperties.Name="Ukryj wiadomość o kopii zapasowej" ToolTip="Ukryj" Command="{Binding HideBackupProblemCommand}" />
+                <TextBlock VerticalAlignment="Center" Style="{StaticResource WarningText}" Text="{Binding BackupProblem}" local:LiveRegion.Setting="Polite" />
+              </DockPanel>
+            </Border>
             <!-- Wysłane i czekające -->
             <ItemsControl ItemsSource="{Binding Sending.Items}" Focusable="False" AutomationProperties.Name="Wysłane i czekające zgłoszenia">
               <ItemsControl.ItemTemplate>

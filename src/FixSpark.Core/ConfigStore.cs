@@ -55,17 +55,7 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
             return AppConfig.Default;
         }
 
-        ConfigFile? file;
-        try
-        {
-            file = JsonSerializer.Deserialize<ConfigFile>(File.ReadAllText(_path), Json);
-        }
-        catch (JsonException)
-        {
-            file = null;
-        }
-
-        if (file is null)
+        if (Parse(File.ReadAllText(_path)) is not { } config)
         {
             var aside = $"ustawienia-uszkodzone-{SafeFile.Stamp()}.json";
             File.Move(_path, Path.Combine(folder, aside));
@@ -73,7 +63,50 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
             return AppConfig.Default;
         }
 
-        return new AppConfig(
+        return config;
+    }
+
+    /// <inheritdoc cref="AppSettings.Read"/>
+    internal (AppConfig Config, int LostTokens)? Read(string text)
+    {
+        var store = new ConfigStore(folder, secrets);
+        return store.Parse(text) is { } config ? (config, store._unreadableTokens.Count) : null;
+    }
+
+    /// <summary>Zapisuje ustawienia z kopii w miejsce obecnych, razem z tokenami, których nie da się tu odczytać.</summary>
+    /// <exception cref="InvalidDataException">Tekst jest uszkodzony.</exception>
+    internal AppConfig Replace(string text, Func<AppConfig, AppConfig> change)
+    {
+        var before = _unreadableTokens.ToList();
+        try
+        {
+            _unreadableTokens.Clear();
+            var config = change(Parse(text) ?? throw new InvalidDataException("Ustawienia w kopii są uszkodzone."));
+            Save(config);
+            return config;
+        }
+        catch
+        {
+            _unreadableTokens.Clear();
+            before.ForEach(token => _unreadableTokens.Add(token.Key, token.Value));
+            throw;
+        }
+    }
+
+    /// <returns>Null, gdy tekst jest uszkodzony.</returns>
+    private AppConfig? Parse(string text)
+    {
+        ConfigFile? file;
+        try
+        {
+            file = JsonSerializer.Deserialize<ConfigFile>(text, Json);
+        }
+        catch (JsonException)
+        {
+            file = null;
+        }
+
+        return file is null ? null : new AppConfig(
             file.Person ?? AppConfig.Default.Person,
             [.. (file.Programs ?? []).OfType<ProgramEntry>().Select(Read)],
             file.AiModels is null
@@ -91,7 +124,9 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
             file.MinimizeToTray ?? false,
             file.CloseToTray ?? false,
             file.Notify ?? true,
-            file.RefreshMinutes is { } minutes && AppConfig.RefreshChoices.Contains(minutes) ? minutes : AppConfig.DefaultRefreshMinutes);
+            file.RefreshMinutes is { } minutes && AppConfig.RefreshChoices.Contains(minutes) ? minutes : AppConfig.DefaultRefreshMinutes,
+            string.IsNullOrWhiteSpace(file.BackupFolder) ? null : file.BackupFolder,
+            file.BackupsKept is { } kept && AppConfig.BackupChoices.Contains(kept) ? kept : AppConfig.DefaultBackupsKept);
     }
 
     /// <summary>Zapisuje ustawienia. Gdy zapis się nie uda, zostaje poprzedni plik.</summary>
@@ -121,6 +156,8 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
             CloseToTray = config.CloseToTray,
             Notify = config.Notify,
             RefreshMinutes = config.RefreshMinutes,
+            BackupFolder = config.BackupFolder,
+            BackupsKept = config.BackupsKept,
             AiChoices = config.AiChoices is null ? null : JsonSerializer.SerializeToElement(config.AiChoices, PartJson),
         };
         var text = JsonSerializer.Serialize(file, Json);
@@ -227,6 +264,8 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
         public bool? CloseToTray { get; set; }
         public bool? Notify { get; set; }
         public int? RefreshMinutes { get; set; }
+        public string? BackupFolder { get; set; }
+        public int? BackupsKept { get; set; }
         public JsonElement? AiChoices { get; set; }
         public double? DetailsShare { get; set; }
     }

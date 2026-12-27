@@ -47,6 +47,23 @@ internal sealed class FakeDialogs : IDialogs
 
     public string? PickFile(string title, string filter) => Files.FirstOrDefault();
 
+    public string? PickedFolder { get; set; }
+
+    public string? PickFolder(string title, string start) => PickedFolder;
+
+    public void OpenFolder(string path) => Opened.Add(path);
+
+    /// <summary>Co osoba robi w oknie „Przywróć z kopii”, zanim je zamknie.</summary>
+    public Action<RestoreViewModel>? OnRestore { get; set; }
+
+    public RestoreViewModel? Restore { get; private set; }
+
+    public void ShowRestore(RestoreViewModel restore)
+    {
+        Restore = restore;
+        OnRestore?.Invoke(restore);
+    }
+
     public string? PickSaveFile(string fileName)
     {
         SuggestedName = fileName;
@@ -130,6 +147,7 @@ internal sealed class Desk : IDisposable
         Settings = new AppSettings(Store);
         Queue = new ReportQueue(Folder.Path);
         Http = new HttpClient(GitHub);
+        Backups = new Backups(Folder.Path, Settings, Queue, Time);
         Sender = new ReportSender(Http, Queue, () => Settings.Current, Time);
         Sending = new SendingViewModel(Queue, Sender, Dialogs, action => Ui.Post(_ => action(), null));
         Report = NewReport();
@@ -153,6 +171,8 @@ internal sealed class Desk : IDisposable
     public AppSettings Settings { get; }
 
     public ReportQueue Queue { get; }
+
+    public Backups Backups { get; }
 
     public HttpClient Http { get; }
 
@@ -184,7 +204,7 @@ internal sealed class Desk : IDisposable
         };
     }
 
-    public SettingsViewModel NewSettings() => new(Settings, Queue, new GitHubClient(Http, Time), Dialogs);
+    public SettingsViewModel NewSettings() => new(Settings, Queue, new GitHubClient(Http, Time), Dialogs, Backups);
 
     /// <summary>Otwiera okno i wpisuje poprawne zgłoszenie.</summary>
     public async Task<ReportViewModel> TypedAsync()

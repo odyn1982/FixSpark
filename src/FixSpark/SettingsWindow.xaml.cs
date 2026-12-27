@@ -27,6 +27,7 @@ public partial class SettingsWindow : Window
         settings.PropertyChanged += OnSettingsChanged;
         Loaded += (_, _) =>
         {
+            _ = _settings.Backup.RefreshAsync();
             NameBox.Focus();
 
             // Dopiero gdy to okno już widać, bo następne otwiera się na nim.

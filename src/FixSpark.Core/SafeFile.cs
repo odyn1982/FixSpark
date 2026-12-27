@@ -16,7 +16,19 @@ internal static class SafeFile
                 stream.Flush(flushToDisk: true);
             }
 
-            File.Move(temporary, path, overwrite: true);
+            // Antywirus albo kopia zapasowa mogą trzymać stary plik przez ułamek sekundy.
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    File.Move(temporary, path, overwrite: true);
+                    break;
+                }
+                catch (Exception ex) when (attempt < 5 && ex is IOException or UnauthorizedAccessException && File.Exists(path))
+                {
+                    Thread.Sleep(20);
+                }
+            }
         }
         catch
         {

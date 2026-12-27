@@ -308,12 +308,17 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly string _opened;
     private readonly bool _isFirst;
 
-    public SettingsViewModel(AppSettings settings, ReportQueue queue, GitHubClient gitHub, IDialogs dialogs)
+    public SettingsViewModel(AppSettings settings, ReportQueue queue, GitHubClient gitHub, IDialogs dialogs, Backups backups)
     {
         _settings = settings;
         _queue = queue;
         _gitHub = gitHub;
         _dialogs = dialogs;
+        Backup = new BackupsViewModel(backups, settings, dialogs)
+        {
+            HasUnsaved = () => HasChanges,
+            Restored = () => CloseRequested?.Invoke(),
+        };
         var config = settings.Current;
         Person = config.Person;
         AddComputer = config.AddComputer;
@@ -391,7 +396,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     public partial bool HasWaitingData { get; internal set; }
 
-    /// <summary>Zakładka: 0 programy, 1 modele AI, 2 prompty, 3 ogólne.</summary>
+    public BackupsViewModel Backup { get; }
+
+    /// <summary>Zakładka: 0 programy, 1 modele AI, 2 prompty, 3 kopie zapasowe, 4 ogólne.</summary>
     [ObservableProperty]
     public partial int Tab { get; set; }
 
@@ -564,6 +571,13 @@ public sealed partial class SettingsViewModel : ObservableObject
             return;
         }
 
+        if (await Backup.FindMistakeAsync() is { } backupMistake)
+        {
+            (Tab, Error) = (3, backupMistake);
+            return;
+        }
+
+        var (backupFolder, backupsKept) = (Backup.FolderSetting, Backup.Kept);
         var programs = Programs.Where(program => !program.IsBlank).Select(program => program.Build()).ToList();
         var models = Models.Select(model => model.Build()).ToList();
         var (toTray, closeToTray, notify, minutes) = (MinimizeToTray, CloseToTray, Notify, RefreshEvery.Minutes);
@@ -582,6 +596,8 @@ public sealed partial class SettingsViewModel : ObservableObject
                 CloseToTray = closeToTray,
                 Notify = notify,
                 RefreshMinutes = minutes,
+                BackupFolder = backupFolder,
+                BackupsKept = backupsKept,
             });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException)
@@ -669,6 +685,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         CloseToTray,
         Notify,
         RefreshEvery.Minutes,
+        Backup.FolderSetting,
+        Backup.Kept,
         Programs = Programs.Select(program => program.Build()),
         Models = Models.Select(model => model.Build()),
         Bug = BugPrompt.ReplaceLineEndings("\n"),

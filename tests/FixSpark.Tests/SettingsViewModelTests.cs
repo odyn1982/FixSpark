@@ -178,7 +178,7 @@ public sealed class SettingsViewModelTests
         using var desk = new Desk(Desk.Program());
         var elsewhere = new AppSettings(new ConfigStore(desk.Folder.Path, new FakeSecretBox("B")));
 
-        var settings = new SettingsViewModel(elsewhere, desk.Queue, new GitHubClient(desk.Http), desk.Dialogs);
+        var settings = new SettingsViewModel(elsewhere, desk.Queue, new GitHubClient(desk.Http), desk.Dialogs, desk.Backups);
 
         Assert.False(settings.Programs[0].IssuesToken.HasToken);
         Assert.Contains("innego komputera", settings.Programs[0].IssuesToken.Status);

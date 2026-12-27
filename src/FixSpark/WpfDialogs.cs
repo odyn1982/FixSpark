@@ -80,6 +80,26 @@ public sealed class WpfDialogs(Func<SettingsViewModel> settings, Action showRepo
 
     public void ShowEditIssue(EditIssueViewModel edit) => Owned(new EditIssueWindow(edit)).ShowDialog();
 
+    public string? PickFolder(string title, string start)
+    {
+        var dialog = new OpenFolderDialog { Title = title, InitialDirectory = Directory.Exists(start) ? start : "" };
+        return Show(dialog) ? dialog.FolderName : null;
+    }
+
+    public void OpenFolder(string path)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Verb = "open" })?.Dispose();
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        {
+            Owned(new MessageWindow("Nie udało się otworzyć folderu", "Skopiuj ścieżkę (Ctrl+C) i otwórz ją w Eksploratorze:", ["Zamknij"], path)).ShowDialog();
+        }
+    }
+
+    public void ShowRestore(RestoreViewModel restore) => Owned(new RestoreWindow(restore)).ShowDialog();
+
     public void OpenAddress(string url)
     {
         if (ReportText.Address(url) is not { } address)

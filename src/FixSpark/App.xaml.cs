@@ -26,6 +26,9 @@ public partial class App : Application
     private SendingViewModel? _sending;
     private GitHubClient? _gitHub;
     private WpfDialogs? _dialogs;
+    private Backups? _backups;
+    private BackupSchedule? _backupSchedule;
+    private IssueListViewModel? _list;
     private ReportWindow? _report;
     private ReportViewModel? _reportContent;
     private TrayIcon? _trayIcon;
@@ -76,8 +79,9 @@ public partial class App : Application
         RememberPlace();
         _settings!.Changed += RememberPlace;
         _gitHub = new GitHubClient(_http);
-        _dialogs = new WpfDialogs(() => new SettingsViewModel(_settings!, _queue!, _gitHub, _dialogs!), ShowReport);
+        _dialogs = new WpfDialogs(() => new SettingsViewModel(_settings!, _queue!, _gitHub, _dialogs!, _backups!), ShowReport);
         _queue = new ReportQueue(Folder);
+        _backups = new Backups(Folder, _settings, _queue);
         _sender = new ReportSender(_http, _queue, () => _settings!.Current, gitHub: _gitHub);
         _sending = new SendingViewModel(_queue, _sender, _dialogs, action => Dispatcher.BeginInvoke(action));
 
@@ -85,7 +89,12 @@ public partial class App : Application
         _trayIcon.Clicked += RestoreList;
         _tray = new Tray(_settings!, _trayIcon);
 
+        _backups.WaitingRestored += () => _ = _sending.SendRestoredAsync();
+        _backupSchedule = new BackupSchedule(_backups);
+        _backupSchedule.ProblemChanged += () => Dispatcher.BeginInvoke(ShowBackupProblem);
+
         ShowList();
+        _ = _backupSchedule.RunAsync(_stop.Token);
         _keepSending = _sending.StartAsync(_stop.Token);
 
         var waiting = _waiting!;
@@ -117,6 +126,8 @@ public partial class App : Application
             Notice = place.Notice,
             NoticeHidden = () => DataFolder.HideNotice(place),
         };
+        _list = list;
+        ShowBackupProblem();
         _place = _place with { Notice = null };
         var window = new MainWindow(list, _tray!);
         _tray!.Window = window;
@@ -151,6 +162,8 @@ public partial class App : Application
             }
         }
     }
+
+    private void ShowBackupProblem() => _list!.BackupProblem = _backupSchedule!.Problem;
 
     private ContextMenu TrayMenu()
     {

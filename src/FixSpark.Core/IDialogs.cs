@@ -36,6 +36,16 @@ public interface IDialogs
     /// <summary>Okno „Edytuj zgłoszenie”; wraca po zamknięciu.</summary>
     void ShowEditIssue(EditIssueViewModel edit);
 
+    /// <param name="start">Folder, od którego zaczyna się wybór.</param>
+    /// <returns>Null = rezygnacja.</returns>
+    string? PickFolder(string title, string start);
+
+    /// <summary>Pokazuje folder w Eksploratorze.</summary>
+    void OpenFolder(string path);
+
+    /// <summary>Okno „Przywróć z kopii”; wraca po zamknięciu.</summary>
+    void ShowRestore(RestoreViewModel restore);
+
     /// <summary>Otwiera stronę w przeglądarce.</summary>
     void OpenAddress(string url);
 }
