@@ -577,6 +577,15 @@ public sealed partial class XamlTests
         Assert.Equal("Odpowiedz", Load("MainWindow").Descendants(Ui + "Button").Single(button => button.Attribute("Content")?.Value == "Odpowie_dz…").Attributes().Single(attribute => attribute.Name.LocalName == "AutomationProperties.Name").Value);
 
     [Fact]
+    public void Card_does_not_cover_the_window_the_person_works_in()
+    {
+        var code = File.ReadAllText(Folder("App.xaml.cs"));
+        Assert.Contains("EnterThreadModal += (_, _) => _notifications?.Pause(true)", code);
+        Assert.Contains("_report.Activated += (_, _) => PauseNotifications()", code);
+        Assert.Contains("_report.Deactivated += (_, _) => PauseNotifications()", code);
+    }
+
+    [Fact]
     public void Main_window_asks_the_tray_before_closing()
     {
         var code = File.ReadAllText(Folder("MainWindow.xaml.cs"));

@@ -303,8 +303,11 @@ public partial class App : Application
             }
         }
 
-        _notifications?.Pause(false);
+        PauseNotifications();
     }
+
+    /// <summary>Karta nie zasłania okna z pytaniem ani zgłoszenia, które osoba właśnie pisze.</summary>
+    private void PauseNotifications() => _notifications?.Pause(ComponentDispatcher.IsThreadModal || _report is { IsActive: true });
 
     private void ShowBackupProblem() => _list!.BackupProblem = _backupSchedule!.Problem;
 
@@ -388,7 +391,13 @@ public partial class App : Application
 
         _reportContent = new ReportViewModel(_settings!, _queue!, _sending!, _gitHub!, new WpfClipboardFiles(), _dialogs!, Thumbnails.Create);
         _report = new ReportWindow(_reportContent);
-        _report.Closed += (_, _) => (_report, _reportContent) = (null, null);
+        _report.Closed += (_, _) =>
+        {
+            (_report, _reportContent) = (null, null);
+            PauseNotifications();
+        };
+        _report.Activated += (_, _) => PauseNotifications();
+        _report.Deactivated += (_, _) => PauseNotifications();
         _report.Show();
     }
 
