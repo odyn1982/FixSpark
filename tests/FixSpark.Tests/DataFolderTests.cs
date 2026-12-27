@@ -376,6 +376,96 @@ public sealed class DataFolderTests : IDisposable
         Assert.False(DataFolder.HasData(OtherData));
     }
 
+    /// <summary>Nową wersję łatwo wypakować do folderu starej. Bez pytania program byłby pusty, a zgłoszenie dalej by czekało.</summary>
+    [Fact]
+    public async Task Data_of_the_other_copy_are_found_from_its_subfolder()
+    {
+        await FillAsync(OtherData);
+        var before = Content(OtherData);
+        var inside = Path.Combine(Other, "FixSpark-1.1.1");
+        Directory.CreateDirectory(inside);
+
+        Assert.Equal(new DataPlace(null, null, OtherData), DataFolder.Choose(inside, Old, false, Registered));
+
+        var place = DataFolder.Choose(inside, Old, false, Registered, DataChoice.Move);
+        Assert.Equal(Path.Combine(inside, "dane"), place.Path);
+        Assert.Equal(before, Content(place.Path!).Where(file => file.Item1 != "przeniesione.txt"));
+        Assert.False(Directory.Exists(OtherData));
+
+        // Ta sama kopia, także zapisana inaczej, i program wewnątrz jej danych o nic nie pytają.
+        await FillAsync(OtherData);
+        Assert.Null(DataFolder.FindOther(Other + Path.DirectorySeparatorChar, Registered));
+        Assert.Null(DataFolder.FindOther(OtherData, Registered));
+        Assert.Null(DataFolder.FindOther(Path.Combine(OtherData, "kopie"), Registered));
+    }
+
+    /// <summary>Druga kopia programu kończy przenoszenie w chwili, gdy ta już wybrała ten sam odłożony folder, i nie zdążyła usunąć znaku.</summary>
+    [Fact]
+    public async Task Move_finished_meanwhile_is_not_repeated()
+    {
+        await FillOldAsync();
+        Directory.CreateDirectory(Other);
+        Assert.Throws<IOException>(() => DataFolder.Choose(Other, Old, step => StopAt(step, "miejsce na kopię")));
+
+        var isFinished = false;
+        var place = DataFolder.Choose(Program, Old, step =>
+        {
+            if (step == "blokada odłożonego folderu" && !isFinished)
+            {
+                isFinished = true;
+                Assert.Throws<EndOfStreamException>(() => DataFolder.Choose(Other, Old, inner => StopAt(inner, "koniec")));
+            }
+        });
+
+        Assert.True(isFinished);
+        Assert.Equal(new DataPlace(null, null), place);
+        Assert.Single(new ReportQueue(OtherData).Waiting());
+        Assert.False(DataFolder.HasData(Data));
+
+        static void StopAt(string step, string last)
+        {
+            if (step == last)
+            {
+                throw new EndOfStreamException(step);
+            }
+        }
+    }
+
+    /// <summary>Skaner antywirusowy i znikająca blokada przeszkadzają chwilę, więc jedno uruchomienie musi wystarczyć.</summary>
+    [Theory]
+    [InlineData("plik blokady", true)]
+    [InlineData("odłożenie poprzedniego folderu", true)]
+    [InlineData("odłożenie poprzedniego folderu", false)]
+    [InlineData("usunięcie pustego folderu", false)]
+    [InlineData("nowy folder", true)]
+    [InlineData("nowy folder", false)]
+    public async Task Short_trouble_is_waited_out_in_the_same_start(string where, bool isForbidden)
+    {
+        await FillOldAsync();
+        var left = 3;
+
+        var place = DataFolder.Choose(Program, Old, step =>
+        {
+            if (step == where && left-- > 0)
+            {
+                throw isForbidden ? new UnauthorizedAccessException(step) : new IOException(step);
+            }
+        });
+
+        Assert.Equal(Data, place.Path);
+        Assert.True(left < 0);
+        Check();
+    }
+
+    /// <summary>Folder innego konta Windows: nie wiadomo, co w nim jest, więc nie wolno go uznać za pusty i usunąć.</summary>
+    [Fact]
+    public void Unreadable_folder_counts_as_data()
+    {
+        Directory.CreateDirectory(Data);
+        Assert.False(DataFolder.HasData(Data));
+        Assert.True(DataFolder.HasData(Data, _ => throw new UnauthorizedAccessException()));
+    }
+
     [Fact]
     public async Task Fresh_start_is_asked_about_only_once()
     {

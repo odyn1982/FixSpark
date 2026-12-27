@@ -78,16 +78,22 @@ public static class DataFolder
     }
 
     /// <summary>Dane kopii programu z rejestru, także odłożone przez przerwane przenoszenie; null, gdy ich nie ma albo to ta sama kopia.</summary>
+    /// <remarks>Podfolder tamtej kopii to osobna kopia: tam łatwo wypakować nową wersję.</remarks>
     public static string? FindOther(string programFolder, string? registered)
     {
         try
         {
-            if (registered is null || Path.GetDirectoryName(Path.GetFullPath(registered)) is not { } folder || IsInside(folder, programFolder))
+            if (registered is null || Path.GetDirectoryName(Path.GetFullPath(registered)) is not { } folder)
             {
                 return null;
             }
 
             var data = Path.Combine(folder, Name);
+            if (IsInside(data, programFolder) || (IsInside(folder, programFolder) && IsInside(programFolder, folder)))
+            {
+                return null;
+            }
+
             return HasData(data) ? data : FindRetired(data);
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException or UnauthorizedAccessException)
@@ -258,7 +264,7 @@ public static class DataFolder
                     return new(null, null); // Kończy to właśnie druga kopia programu.
                 }
 
-                if (Read(Path.Combine(source, Claim)) is not { } mover)
+                if (Read(Path.Combine(source, Claim)) is not { } mover || IsMoved(source, mover))
                 {
                     return new(null, null); // Druga kopia skończyła przed chwilą; następna próba zobaczy to od początku.
                 }
@@ -327,22 +333,20 @@ public static class DataFolder
         var parent = Path.GetDirectoryName(source)!;
         foreach (var folder in Directory.Exists(parent) ? Directory.GetDirectories(parent, Path.GetFileName(source) + Retired + "*") : [])
         {
-            if (Read(Path.Combine(folder, Claim)) is not { } mover)
+            if (Read(Path.Combine(folder, Claim)) is { } mover && !IsMoved(folder, mover))
             {
-                continue;
+                return folder;
             }
-
-            // Tamta kopia zginęła zaraz po ostatniej zmianie nazwy, więc dane są już u niej.
-            var target = Path.Combine(mover, Name);
-            if (HasData(target) && Read(Path.Combine(target, Marker)) == folder)
-            {
-                continue;
-            }
-
-            return folder;
         }
 
         return null;
+    }
+
+    /// <summary>Tamta kopia zginęła zaraz po ostatniej zmianie nazwy, więc dane są już u niej, choć znak został.</summary>
+    private static bool IsMoved(string retired, string mover)
+    {
+        var target = Path.Combine(mover, Name);
+        return HasData(target) && Read(Path.Combine(target, Marker)) == retired;
     }
 
     private static void TryDeleteClaim(string folder)
@@ -379,11 +383,12 @@ public static class DataFolder
     }
 
     /// <summary>Czy jest tam coś oprócz blokady, notatek o samym folderze i resztek przerwanego zapisu.</summary>
-    internal static bool HasData(string folder)
+    /// <param name="list">Zawartość folderu; testy podstawiają tu brak dostępu.</param>
+    internal static bool HasData(string folder, Func<string, IEnumerable<string>>? list = null)
     {
         try
         {
-            return Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any(path => !OwnFiles.Contains(Path.GetFileName(path)) && !path.EndsWith(".tmp", StringComparison.Ordinal));
+            return Directory.Exists(folder) && (list ?? Directory.EnumerateFileSystemEntries)(folder).Any(path => !OwnFiles.Contains(Path.GetFileName(path)) && !path.EndsWith(".tmp", StringComparison.Ordinal));
         }
         catch (UnauthorizedAccessException)
         {
