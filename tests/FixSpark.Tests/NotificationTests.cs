@@ -128,6 +128,48 @@ public sealed class NotificationTests : IDisposable
         Assert.Equal(["Drugie", "Pierwsze"], _card.Items.Select(item => item.Title));
     }
 
+    /// <summary>Okno z pytaniem albo Ustawienia wyłączają inne okna programu, a karta zasłaniałaby ich przyciski.</summary>
+    [Fact]
+    public async Task Card_waits_until_the_open_dialog_is_closed()
+    {
+        await StartAsync();
+        _desk.GitHub.Add("Pierwsze");
+        await RefreshAsync();
+
+        _card.Pause(true);
+        Assert.False(_card.IsVisible);
+        _desk.GitHub.Add("Drugie");
+        await RefreshAsync();
+        Assert.False(_card.IsVisible);
+
+        _card.Pause(false);
+        await Desk.UntilAsync(() => _card.IsVisible);
+        Assert.Equal(["Drugie", "Pierwsze"], _card.Items.Select(item => item.Title));
+
+        // Zamknięta przez osobę już nie wraca.
+        _card.CloseCommand.Execute(null);
+        _card.Pause(true);
+        _card.Pause(false);
+        Assert.False(_card.IsVisible);
+    }
+
+    [Fact]
+    public async Task Dialog_during_a_presentation_does_not_lose_the_card()
+    {
+        await StartAsync();
+        _screen.AcceptsNotifications = false;
+        _desk.GitHub.Add("Nowe");
+        await RefreshAsync();
+        _card.Pause(true);
+        _screen.AcceptsNotifications = true;
+        await Task.Delay(50);
+        Assert.False(_card.IsVisible);
+
+        _card.Pause(false);
+        await Desk.UntilAsync(() => _card.IsVisible);
+        Assert.Equal("Nowe", _card.Single?.Title);
+    }
+
     [Fact]
     public async Task Turned_off_notifications_do_not_come_back_later()
     {

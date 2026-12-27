@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
 using FixSpark.Core;
 
 namespace FixSpark;
@@ -22,6 +23,12 @@ public partial class RestoreWindow : Window
     {
         CopiesBox.Focus();
         await _restore.StartAsync();
+        if (CopiesBox.IsKeyboardFocused && _restore.Selected is { } newest)
+        {
+            // Kursor na samej liście nie reaguje na pierwsze naciśnięcie strzałki.
+            CopiesBox.UpdateLayout();
+            (CopiesBox.ItemContainerGenerator.ContainerFromItem(newest) as ListBoxItem)?.Focus();
+        }
     }
 
     /// <summary>W czasie przywracania okno czeka na koniec.</summary>

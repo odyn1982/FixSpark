@@ -65,6 +65,8 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
     private IReadOnlyList<IssueRow> _rows = [];
     private bool _isAsking;
     private bool _isHeld;
+    private bool _isPaused;
+    private IReadOnlyList<IssueRow> _returning = [];
 
     public NotificationsViewModel(IssueListViewModel list, AppSettings settings, IScreenState screen, IDialogs dialogs, TimeProvider? time = null)
     {
@@ -105,6 +107,24 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
     {
         _isHeld = isHeld;
         HideLater();
+    }
+
+    /// <summary>
+    /// Nad programem otworzyło się okno, które wyłącza inne jego okna. Karta zasłaniałaby jego przyciski, a sama by nie działała,
+    /// więc chowa się i wraca po jego zamknięciu.
+    /// </summary>
+    public void Pause(bool isPaused)
+    {
+        _isPaused = isPaused;
+        if (isPaused && IsVisible)
+        {
+            _returning = _rows;
+            Close();
+        }
+        else if (!isPaused && _returning.Count + _waiting.Count > 0 && !_isAsking)
+        {
+            _ = ShowWhenAllowedAsync();
+        }
     }
 
     public void Dispose()
@@ -185,13 +205,20 @@ public sealed partial class NotificationsViewModel : ObservableObject, IDisposab
             _isAsking = false;
         }
 
+        if (_isPaused)
+        {
+            return; // Reszta po zamknięciu tamtego okna.
+        }
+
         var arrived = _waiting.ToList();
         _waiting.Clear();
         _list.MarkShown(arrived);
         if (_settings.Current.Notify)
         {
-            Show([.. arrived.Concat(IsVisible ? _rows : []).Where(_list.IsCurrent)]);
+            Show([.. arrived.Concat(IsVisible ? _rows : _returning).Where(_list.IsCurrent)]);
         }
+
+        _returning = [];
     }
 
     private void Show(IReadOnlyList<IssueRow> rows)

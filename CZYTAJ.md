@@ -76,7 +76,7 @@ Główne okno pokazuje zgłoszenia ze wszystkich programów, także te dodane wp
 Wszystko włączysz albo wyłączysz w Ustawienia → Ogólne.
 
 - FixSpark może się chować do ikony przy zegarze: po zminimalizowaniu albo po ✕. Kliknięcie ikony przywraca okno, a „Zakończ” jest pod prawym przyciskiem myszy.
-- O nowym zgłoszeniu innej osoby mówi karta nad zegarem. Podczas pełnego ekranu i prezentacji czeka.
+- O nowym zgłoszeniu innej osoby mówi karta nad zegarem. Podczas pełnego ekranu, prezentacji i przy otwartych Ustawieniach albo pytaniu czeka.
 
 ## Prompt AI
 

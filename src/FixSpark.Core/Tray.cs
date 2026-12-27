@@ -7,6 +7,10 @@ public interface ITrayIcon
     bool Show();
 
     void Hide();
+
+    /// <summary>Pasek zadań uruchomił się od nowa, więc ikonę trzeba dodać jeszcze raz.</summary>
+    /// <returns>Fałsz, gdy Windows jej teraz nie przyjął; prawda także wtedy, gdy ikony ma nie być.</returns>
+    bool Renew();
 }
 
 /// <summary>Okno, które można schować do ikony przy zegarze.</summary>
@@ -25,6 +29,8 @@ public interface ITrayWindow
 /// <summary>Kiedy okno chowa się do zasobnika i kiedy widać w nim ikonę. Schowanego okna bez ikony nie dałoby się przywrócić.</summary>
 public sealed class Tray
 {
+    private const int RenewTries = 20;
+
     private readonly AppSettings _settings;
     private readonly ITrayIcon _icon;
 
@@ -69,6 +75,28 @@ public sealed class Tray
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Pasek zadań uruchomił się od nowa. Zaraz po starcie potrafi odmówić, więc są kolejne próby,
+    /// a gdy żadna się nie uda, wraca schowane okno, bo bez ikony nie byłoby go widać.
+    /// </summary>
+    public async Task RenewIconAsync(TimeProvider? time = null)
+    {
+        for (var left = RenewTries; !_icon.Renew(); left--)
+        {
+            if (left == 0)
+            {
+                if (Window is { IsHidden: true } hidden)
+                {
+                    hidden.Restore();
+                }
+
+                return;
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(1), time ?? TimeProvider.System);
+        }
     }
 
     public void Restore()

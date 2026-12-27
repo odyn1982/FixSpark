@@ -1270,8 +1270,34 @@ public sealed class IssueListViewModelTests
         Assert.True(list.IsError);
 
         list.Select([first]);
-        list.Details!.ReplyText = "";
+        desk.Dialogs.Answers.Enqueue("Usuń odpowiedź");
+        list.Details!.CancelReplyCommand.Execute(null);
+        Assert.Null(list.Message);
         Assert.False(list.HoldsWindows());
+    }
+
+    [Fact]
+    public async Task Message_about_closing_Windows_names_only_the_replies_that_are_left()
+    {
+        using var desk = new Desk(Desk.Program());
+        await desk.Ui;
+        desk.GitHub.Add("a");
+        desk.GitHub.Add("b");
+        var list = await Started(desk);
+        var (first, second) = (list.Rows[0], list.Rows[1]);
+        list.Select([first]);
+        list.Details!.ReplyText = "Tekst";
+        list.Select([second]);
+        list.Details!.ReplyText = "Drugi";
+        Assert.True(list.HoldsWindows());
+        Assert.Contains(first.Number, list.Message);
+
+        list.Select([first]);
+        desk.Dialogs.Answers.Enqueue("Usuń odpowiedź");
+        list.Details!.CancelReplyCommand.Execute(null);
+        Assert.StartsWith("Windows chce się zamknąć.", list.Message);
+        Assert.DoesNotContain(first.Number, list.Message);
+        Assert.Contains(second.Number, list.Message);
     }
 
     /// <summary>Wysyłanej odpowiedzi nie da się już anulować, więc okno prosi tylko o chwilę.</summary>

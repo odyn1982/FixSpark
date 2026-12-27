@@ -308,6 +308,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly string _opened;
     private readonly bool _isFirst;
 
+    /// <summary>Błąd o folderze kopii pokazany po „Zapisz”; znika razem z tym folderem.</summary>
+    private string? _backupMistake;
+
     public SettingsViewModel(AppSettings settings, ReportQueue queue, GitHubClient gitHub, IDialogs dialogs, Backups backups)
     {
         _settings = settings;
@@ -319,6 +322,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             HasUnsaved = () => HasChanges,
             Restored = () => CloseRequested?.Invoke(),
         };
+        Backup.FolderChanged += () => Error = Error == _backupMistake ? null : Error;
         var config = settings.Current;
         Person = config.Person;
         AddComputer = config.AddComputer;
@@ -579,7 +583,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         if (await Backup.FindMistakeAsync() is { } backupMistake)
         {
-            (Tab, Error) = (3, backupMistake);
+            (Tab, Error) = (3, _backupMistake = backupMistake);
             return;
         }
 

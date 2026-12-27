@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
 using System.Windows;
+using System.Windows.Interop;
 using FixSpark.Core;
 using Microsoft.Win32;
 
@@ -66,7 +67,7 @@ internal static class SingleInstance
     {
         if (window.WindowState == WindowState.Minimized)
         {
-            SystemCommands.RestoreWindow(window); // Zmaksymalizowane wraca zmaksymalizowane.
+            ShowWindow(new WindowInteropHelper(window).Handle, 9); // SW_RESTORE działa także pod otwartym pytaniem, a zmaksymalizowane wraca zmaksymalizowane.
         }
 
         window.Activate();
@@ -117,6 +118,10 @@ internal static class SingleInstance
             AllowSetForegroundWindow(id);
         }
     }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShowWindow(nint window, int command);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

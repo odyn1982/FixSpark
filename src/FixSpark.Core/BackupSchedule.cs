@@ -45,7 +45,7 @@ public sealed class BackupSchedule(Backups backups, TimeProvider? time = null)
         }
         catch (Exception ex) when (ex is BackupException or IOException or UnauthorizedAccessException)
         {
-            problem = ex is BackupException ? ex.Message : $"Nie udało się zrobić kopii zapasowej: {ex.Message}";
+            problem = ex is BackupException ? ex.Message : $"Nie udało się zrobić kopii zapasowej: {DiskError.Text(ex)}";
         }
 
         if (problem != Problem)

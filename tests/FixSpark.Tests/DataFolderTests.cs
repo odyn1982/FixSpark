@@ -489,6 +489,7 @@ public sealed class DataFolderTests : IDisposable
             Assert.Null(place.Path);
             Assert.Contains(Other, place.Notice);
             Assert.Contains("jest jeszcze otwart", place.Notice);
+            Assert.Contains("ikona przy zegarze", place.Notice);
         }
 
         Assert.Equal(before, Content(OtherData));

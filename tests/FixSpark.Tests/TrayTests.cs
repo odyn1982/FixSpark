@@ -89,6 +89,23 @@ public sealed class TrayTests : IDisposable
         Assert.False(_icon.IsShown);
     }
 
+    /// <summary>Uruchamiający się pasek zadań potrafi chwilę nie przyjmować ikon, a schowanego okna bez niej nie widać.</summary>
+    [Theory]
+    [InlineData(3, true)]
+    [InlineData(1000, false)]
+    public async Task Refused_icon_is_added_again_or_the_window_returns(int refusals, bool isHidden)
+    {
+        await Set(close: true);
+        Assert.True(_tray.HoldsClosing());
+        _icon.Refusals = refusals;
+
+        await _tray.RenewIconAsync(_desk.Time);
+
+        Assert.Equal(isHidden, _icon.IsShown);
+        Assert.Equal(isHidden, _window.IsHidden);
+        Assert.Contains(TimeSpan.FromSeconds(1), _desk.Time.Waits);
+    }
+
     [Fact]
     public async Task Icon_goes_away_when_the_option_is_turned_off()
     {
@@ -149,6 +166,11 @@ internal sealed class FakeTrayIcon : ITrayIcon
     public bool IsBroken { get; set; }
 
     public bool Show() => IsShown = !IsBroken;
+
+    /// <summary>Ile razy pasek zadań jeszcze odmówi.</summary>
+    public int Refusals { get; set; }
+
+    public bool Renew() => IsShown = Refusals-- <= 0;
 
     public void Hide() => IsShown = false;
 }

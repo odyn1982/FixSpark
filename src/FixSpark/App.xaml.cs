@@ -40,6 +40,10 @@ public partial class App : Application
     private ReportViewModel? _reportContent;
     private TrayIcon? _trayIcon;
     private Tray? _tray;
+    private NotificationsViewModel? _notifications;
+
+    // „Nowe zgłoszenie” z zasobnika czeka, aż osoba zamknie okno, w którym pracuje.
+    private bool _wantsReport;
 
     private DataPlace _place = new(null, null);
 
@@ -52,8 +56,8 @@ public partial class App : Application
     // Potwierdzone uruchomienia, których danych nie ma jeszcze w oknie.
     private readonly TaskLine _starts = new();
 
-    /// <summary>Okna programu, bez karty nad zegarem: tamta sama znika i nie może trzymać programu ani pytań.</summary>
-    internal static IEnumerable<Window> OpenWindows => Current.Windows.OfType<Window>().Where(window => window is not NotificationWindow);
+    /// <summary>Okna programu, bez karty nad zegarem i bez okna aktualizacji: tamte same znikają i nie mogą trzymać programu ani pytań.</summary>
+    internal static IEnumerable<Window> OpenWindows => Current.Windows.OfType<Window>().Where(window => window is not (NotificationWindow or UpdatingWindow));
 
     private string Folder => _place.Path!;
 
@@ -97,6 +101,9 @@ public partial class App : Application
         _trayIcon = new TrayIcon(TrayMenu());
         _trayIcon.Clicked += RestoreList;
         _tray = new Tray(_settings!, _trayIcon);
+        _trayIcon.TaskbarCreated += () => _ = _tray.RenewIconAsync();
+        ComponentDispatcher.EnterThreadModal += (_, _) => _notifications?.Pause(true);
+        ComponentDispatcher.LeaveThreadModal += (_, _) => Dispatcher.BeginInvoke(OnDialogClosed, DispatcherPriority.Background);
 
         _backups.WaitingRestored += () => _ = _sending.SendRestoredAsync();
         _backupSchedule = new BackupSchedule(_backups);
@@ -174,26 +181,34 @@ public partial class App : Application
             return false;
         }
 
+        // Kliknięta ikona otworzyłaby okno w programie, który się właśnie kończy.
+        _trayIcon!.Hide();
+        var updating = new UpdatingWindow();
+        updating.Show();
         try
         {
             await Task.Run(program.Swap);
         }
         catch (UpdateException)
         {
+            updating.Finish();
             ShowList();
+            _tray!.Restore();
             ShutdownMode = ShutdownMode.OnLastWindowClose;
             throw;
         }
 
         await _stop.CancelAsync();
-        _trayIcon!.Dispose();
+        _trayIcon.Dispose();
         for (var clock = Stopwatch.StartNew(); !IsSendingOver && clock.Elapsed < TimeSpan.FromSeconds(30);)
         {
             await Task.Delay(50);
         }
 
         _folderLock!.Dispose();
-        if (await Task.Run(() => program.StartAsync(version)) is { } problem)
+        var problem = await Task.Run(() => program.StartAsync(version));
+        updating.Finish();
+        if (problem is not null)
         {
             MessageBox.Show(problem, "FixSpark", MessageBoxButton.OK, MessageBoxImage.Error);
         }
@@ -219,7 +234,7 @@ public partial class App : Application
         _place = _place with { Notice = null };
         var window = new MainWindow(list, _tray!);
         _tray!.Window = window;
-        var notifications = new NotificationsViewModel(list, _settings!, new ScreenState(), _dialogs!);
+        var notifications = _notifications = new NotificationsViewModel(list, _settings!, new ScreenState(), _dialogs!);
         notifications.ListRequested += () =>
         {
             RestoreList();
@@ -230,6 +245,7 @@ public partial class App : Application
         {
             _tray.Window = null;
             notifications.Dispose();
+            _notifications = null;
         };
         window.Show();
     }
@@ -237,18 +253,57 @@ public partial class App : Application
     /// <summary>Pokazuje okno główne: schowane, zminimalizowane albo od nowa, gdy zostało zamknięte przy otwartym zgłoszeniu.</summary>
     private void RestoreList()
     {
-        if (_tray!.Window is null)
+        var isBlocked = ComponentDispatcher.IsThreadModal;
+        if (_tray!.Window is not null)
+        {
+            _tray.Restore();
+        }
+        else if (!isBlocked)
         {
             ShowList();
         }
-        else
+
+        if (isBlocked && OpenWindows.LastOrDefault(window => window.IsVisible) is { } top)
         {
-            _tray.Restore();
-            if (OpenWindows.LastOrDefault(window => window.IsVisible) is { } top && top is not FixSpark.MainWindow && ComponentDispatcher.IsThreadModal)
+            SingleInstance.BringToFront(top); // Najpierw trzeba odpowiedzieć na to, co jest nad listą.
+        }
+    }
+
+    /// <summary>„Nowe zgłoszenie” w menu ikony. Pod otwartym pytaniem albo Ustawieniami nie dałoby się go wypełnić, więc czeka.</summary>
+    private void ShowReportWhenFree()
+    {
+        if (!ComponentDispatcher.IsThreadModal)
+        {
+            ShowReport();
+            return;
+        }
+
+        RestoreList();
+        if (!_wantsReport)
+        {
+            _wantsReport = true;
+            _dialogs!.Ask("Najpierw zamknij otwarte okno", "Nowe zgłoszenie otworzy się, gdy zamkniesz okno, w którym teraz pracujesz.", "Dobrze");
+        }
+    }
+
+    /// <summary>Zamknęło się okno, które wyłączało pozostałe.</summary>
+    private void OnDialogClosed()
+    {
+        if (ComponentDispatcher.IsThreadModal)
+        {
+            return; // Otworzyło się już następne.
+        }
+
+        if (_wantsReport)
+        {
+            _wantsReport = false;
+            if (!_tray!.IsQuitting && OpenWindows.Any())
             {
-                SingleInstance.BringToFront(top); // Najpierw trzeba odpowiedzieć na to, co jest nad listą.
+                ShowReport();
             }
         }
+
+        _notifications?.Pause(false);
     }
 
     private void ShowBackupProblem() => _list!.BackupProblem = _backupSchedule!.Problem;
@@ -258,7 +313,7 @@ public partial class App : Application
         var menu = new ContextMenu();
         TextOptions.SetTextFormattingMode(menu, TextFormattingMode.Display);
         Add("_Pokaż FixSpark", RestoreList);
-        Add("_Nowe zgłoszenie", ShowReport);
+        Add("_Nowe zgłoszenie", ShowReportWhenFree);
         menu.Items.Add(new Separator());
         Add("_Zakończ", Quit);
         return menu;
@@ -352,14 +407,15 @@ public partial class App : Application
             return;
         }
 
-        if (_tray!.Window is { IsHidden: true })
+        var isBlocked = ComponentDispatcher.IsThreadModal;
+        if (isBlocked || _tray!.Window is { IsHidden: true })
         {
-            _tray.Restore();
+            RestoreList();
         }
 
         // Lista mogła zostać zamknięta, gdy okno zgłoszenia było jeszcze otwarte.
         var top = OpenWindows.LastOrDefault(window => window.IsVisible);
-        if (start.IsEmpty && top is null or ReportWindow && !OpenWindows.OfType<MainWindow>().Any())
+        if (!isBlocked && start.IsEmpty && top is null or ReportWindow && !OpenWindows.OfType<MainWindow>().Any())
         {
             ShowList();
         }

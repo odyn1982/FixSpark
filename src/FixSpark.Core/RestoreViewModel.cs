@@ -102,7 +102,7 @@ public sealed partial class RestoreViewModel(Backups backups, IDialogs dialogs, 
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Error = $"Nie da się odczytać folderu z kopiami: {ex.Message}";
+            Error = $"Nie da się odczytać folderu z kopiami: {DiskError.Text(ex)}";
             return;
         }
 

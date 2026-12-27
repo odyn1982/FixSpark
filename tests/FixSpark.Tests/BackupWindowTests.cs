@@ -53,6 +53,26 @@ public sealed class BackupWindowTests : IDisposable
         await backup.MakeCommand.ExecuteAsync(null);
         Assert.True(backup.IsError);
         Assert.StartsWith("Nie udało się zrobić kopii zapasowej", backup.Status);
+
+        // Błąd dotyczył tamtego folderu, więc znika już w czasie pisania następnego.
+        backup.Folder += "2";
+        Assert.False(backup.IsError);
+        Assert.Null(backup.Status);
+        backup.UseDefaultCommand.Execute(null);
+        await Desk.UntilAsync(() => !backup.IsError && backup.Status == "Nie ma jeszcze żadnej kopii.");
+    }
+
+    [Fact]
+    public async Task Error_about_the_folder_goes_away_with_the_folder()
+    {
+        await _desk.Ui;
+        var settings = _desk.NewSettings();
+        settings.Backup.Folder = Path.Combine(_desk.Folder.File("ustawienia.json"), "x");
+        await settings.SaveCommand.ExecuteAsync(null);
+        Assert.StartsWith("Kopie zapasowe: ", settings.Error);
+
+        settings.Backup.UseDefaultCommand.Execute(null);
+        Assert.Null(settings.Error);
     }
 
     [Fact]

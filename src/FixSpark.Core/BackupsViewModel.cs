@@ -41,6 +41,8 @@ public sealed partial class BackupsViewModel : ObservableObject
     /// <summary>Ustawienia wróciły z kopii, więc okno pokazuje stare.</summary>
     internal Action? Restored { get; init; }
 
+    internal event Action? FolderChanged;
+
     /// <summary>Wartość do ustawień: null = domyślny folder.</summary>
     internal string? FolderSetting => IsDefault ? null : Folder.Trim();
 
@@ -59,7 +61,7 @@ public sealed partial class BackupsViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Say($"Nie da się odczytać folderu z kopiami: {ex.Message}", isError: true);
+            Say($"Nie da się odczytać folderu z kopiami: {DiskError.Text(ex)}", isError: true);
         }
     }
 
@@ -93,7 +95,7 @@ public sealed partial class BackupsViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            return $"Kopie zapasowe: w tym folderze nie da się zapisać. {ex.Message}";
+            return $"Kopie zapasowe: w tym folderze nie da się zapisać. {DiskError.Text(ex)}";
         }
     }
 
@@ -116,18 +118,34 @@ public sealed partial class BackupsViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void PickFolder()
+    private async Task PickFolderAsync()
     {
         if (_dialogs.PickFolder("Folder na kopie zapasowe", Place) is { } folder)
         {
             Folder = folder;
+            await RefreshAsync();
         }
     }
 
     private bool CanUseDefault => !IsDefault;
 
     [RelayCommand(CanExecute = nameof(CanUseDefault))]
-    private void UseDefault() => Folder = _backups.DefaultFolder;
+    private Task UseDefaultAsync()
+    {
+        Folder = _backups.DefaultFolder;
+        return RefreshAsync();
+    }
+
+    /// <summary>Wcześniejszy błąd dotyczył poprzedniego folderu.</summary>
+    partial void OnFolderChanged(string value)
+    {
+        if (IsError)
+        {
+            (IsError, Status) = (false, null);
+        }
+
+        FolderChanged?.Invoke();
+    }
 
     [RelayCommand]
     private async Task OpenFolderAsync()
@@ -139,7 +157,7 @@ public sealed partial class BackupsViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            Say($"Nie da się otworzyć folderu: {ex.Message}", isError: true);
+            Say($"Nie da się otworzyć folderu: {DiskError.Text(ex)}", isError: true);
             return;
         }
 

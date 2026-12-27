@@ -91,6 +91,7 @@ public sealed partial class IssueListViewModel : ObservableObject
     private Task _savingModel = Task.CompletedTask;
     private bool _hasUnsavedModel;
     private string? _lostMessage;
+    private string? _heldMessage;
     private long _change;
     private double _detailsShare;
     private int _refreshMinutes;
@@ -548,6 +549,12 @@ public sealed partial class IssueListViewModel : ObservableObject
             return true;
         }
 
+        return SayHeld();
+    }
+
+    /// <returns>Fałsz, gdy nie ma już niewysłanych odpowiedzi.</returns>
+    private bool SayHeld()
+    {
         if (Unsent() is not { Count: > 0 } replies)
         {
             return false;
@@ -565,7 +572,7 @@ public sealed partial class IssueListViewModel : ObservableObject
             message += $" Odpowiedź do {unsent} nie jest wysłana i zniknęłaby. Wyślij ją albo usuń przyciskiem „Anuluj” pod jej polem.";
         }
 
-        Say(message, isError: true);
+        Say(_heldMessage = message, isError: true);
         return true;
 
         string Numbers(bool isSending) => string.Join(", ", replies.Where(details => details.IsSending == isSending).Select(details => details.Row.Number));
@@ -857,6 +864,10 @@ public sealed partial class IssueListViewModel : ObservableObject
         if (Message is not null && Message == _lostMessage)
         {
             SayLost();
+        }
+        else if (Message is not null && Message == _heldMessage && !SayHeld())
+        {
+            (IsError, Message) = (false, null);
         }
 
         if (!HasSelection)

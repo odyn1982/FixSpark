@@ -23,7 +23,7 @@ public sealed partial class XamlTests
 
     [Fact]
     public void All_windows_are_checked() =>
-        Assert.Superset(new HashSet<string> { "AddRepositoriesWindow", "AiPromptWindow", "EditIssueWindow", "MainWindow", "MessageWindow", "NotificationWindow", "PreviewWindow", "ReportWindow", "RestoreWindow", "SettingsWindow" }, WindowNames().ToHashSet());
+        Assert.Superset(new HashSet<string> { "AddRepositoriesWindow", "AiPromptWindow", "EditIssueWindow", "MainWindow", "MessageWindow", "NotificationWindow", "PreviewWindow", "ReportWindow", "RestoreWindow", "SettingsWindow", "UpdatingWindow" }, WindowNames().ToHashSet());
 
     [Theory]
     [MemberData(nameof(Windows))]
@@ -256,7 +256,7 @@ public sealed partial class XamlTests
             Assert.Contains("FitToScreen()", File.ReadAllText(Folder(name + ".xaml.cs")));
         }
 
-        if (name != "NotificationWindow") // Karta ma najwyżej trzy krótkie wiersze i rośnie z nimi.
+        if (name is not ("NotificationWindow" or "UpdatingWindow")) // Mają kilka krótkich wierszy i rosną z nimi.
         {
             Assert.NotEmpty(root.Descendants(Ui + "ScrollViewer"));
         }
@@ -542,10 +542,39 @@ public sealed partial class XamlTests
 
     [Theory]
     [InlineData("MainWindow", "{Binding Notice}")]
+    [InlineData("MainWindow", "{Binding Sending.Problem}")]
     [InlineData("AiPromptWindow", "{Binding ChatProblem}")]
     [InlineData("EditIssueWindow", "{Binding SavingText}")]
     public void Late_messages_are_read_out(string name, string text) =>
         Assert.Contains(Load(name).Descendants(Ui + "TextBlock"), block => block.Attribute("Text")?.Value == text && block.Attributes().Any(attribute => attribute.Name.LocalName == "LiveRegion.Setting"));
+
+    /// <summary>„Anuluj” jest wszędzie po lewej stronie głównego przycisku.</summary>
+    [Fact]
+    public void Main_button_is_the_last_one()
+    {
+        var bars = WindowNames().SelectMany(name => Load(name).Descendants(Ui + "Button"))
+            .Where(button => button.Attribute("IsCancel") is not null && button.Attribute("Content")?.Value.Replace("_", "", StringComparison.Ordinal) == "Anuluj")
+            .Select(button => button.Parent!.Elements(Ui + "Button").Select(other => other.Attribute("Style")?.Value == "{StaticResource PrimaryButton}").ToList())
+            .Where(bar => bar.Contains(true)).ToList();
+        Assert.True(bars.Count >= 4, $"Tylko {bars.Count}");
+        Assert.All(bars, bar => Assert.True(bar[^1]));
+    }
+
+    /// <summary>Szablon Windows sam podmienia ramkę kursora, gdy pole ma opis. Mocniejszy jest od niego tylko wyzwalacz stylu.</summary>
+    [Theory]
+    [InlineData("CheckBox")]
+    [InlineData("RadioButton")]
+    public void Boxes_have_the_same_focus_frame_as_the_rest(string type)
+    {
+        var style = Load("Theme").Elements(Ui + "Style").Single(style => style.Attribute("TargetType")?.Value == type && style.Attribute(X + "Key") is null);
+        var trigger = style.Descendants(Ui + "Trigger").Single(trigger => trigger.Attribute("Property")?.Value == "HasContent");
+        Assert.Equal(("FocusVisualStyle", "{StaticResource FocusFrame}"), (trigger.Elements().Single().Attribute("Property")?.Value, trigger.Elements().Single().Attribute("Value")?.Value));
+    }
+
+    /// <summary>Czytnik ekranu mówi to samo, co widać na przycisku.</summary>
+    [Fact]
+    public void Reply_button_is_called_as_it_looks() =>
+        Assert.Equal("Odpowiedz", Load("MainWindow").Descendants(Ui + "Button").Single(button => button.Attribute("Content")?.Value == "Odpowie_dz…").Attributes().Single(attribute => attribute.Name.LocalName == "AutomationProperties.Name").Value);
 
     [Fact]
     public void Main_window_asks_the_tray_before_closing()

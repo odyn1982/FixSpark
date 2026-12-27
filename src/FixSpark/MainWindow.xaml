@@ -167,7 +167,7 @@
               <MenuItem Style="{StaticResource BarItem}" Header="{Binding LabelMenu.Header}" HeaderStringFormat="{}{0} ▾" ItemsSource="{Binding LabelMenu.Choices}" ItemContainerStyle="{StaticResource ActionChoice}" IsEnabled="{Binding CanChange}" />
           </Menu>
           <Button Margin="0,3,8,3" Content="Ed_ytuj…" AutomationProperties.Name="Edytuj zgłoszenie" ToolTip="F2" Command="{Binding EditCommand}" />
-          <Button Margin="0,3,8,3" Content="Odpowie_dz…" AutomationProperties.Name="Dodaj odpowiedź" Command="{Binding ReplyCommand}" Click="OnReply" />
+          <Button Margin="0,3,8,3" Content="Odpowie_dz…" AutomationProperties.Name="Odpowiedz" Command="{Binding ReplyCommand}" Click="OnReply" />
           <Button Margin="0,3,8,3" Content="Gene_ruj prompt AI…" Command="{Binding PromptCommand}" />
           <Button Margin="0,3" Content="Otwórz na _GitHubie" ToolTip="Enter albo dwa kliknięcia" Command="{Binding OpenCommand}" />
         </WrapPanel>
@@ -272,7 +272,7 @@
             <Border Margin="0,0,0,6" Padding="12,6" Style="{StaticResource WarningBox}" Visibility="{Binding Sending.Problem, Converter={StaticResource Shown}}">
               <DockPanel>
                 <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Top" Style="{StaticResource CloseIconButton}" AutomationProperties.Name="Ukryj tę wiadomość" ToolTip="Ukryj" Command="{Binding Sending.HideProblemCommand}" />
-                <TextBlock VerticalAlignment="Center" Style="{StaticResource WarningText}" Text="{Binding Sending.Problem}" />
+                <TextBlock VerticalAlignment="Center" Style="{StaticResource WarningText}" Text="{Binding Sending.Problem}" local:LiveRegion.Setting="Polite" />
               </DockPanel>
             </Border>
             <Border Margin="0,0,0,6" Padding="12,6" Style="{StaticResource WarningBox}" Visibility="{Binding BackupProblem, Converter={StaticResource Shown}}">

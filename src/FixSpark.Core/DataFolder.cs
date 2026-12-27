@@ -185,7 +185,7 @@ public static class DataFolder
                 return choice != DataChoice.Move ? new(null, null, other)
                     : File.Exists(Path.Combine(other, Claim)) && other.Contains(Retired) ? Finish(other)
                     : PutAway(other) is { } moved ? Finish(moved)
-                    : new(null, $"FixSpark z folderu „{Path.GetDirectoryName(other)}” jest jeszcze otwarty. Zamknij go, a potem naciśnij „Spróbuj ponownie”. Ten FixSpark przeniesie wtedy Twoje dane do swojego folderu.");
+                    : new(null, $"FixSpark z folderu „{Path.GetDirectoryName(other)}” jest jeszcze otwarty. Zamknij go, a jeśli jest tylko jego ikona przy zegarze, kliknij ją prawym przyciskiem i wybierz „Zakończ”. Potem naciśnij „Spróbuj ponownie”. Ten FixSpark przeniesie wtedy Twoje dane do swojego folderu.");
             }
 
             return FindRetired(old) is { } abandoned ? Finish(abandoned)

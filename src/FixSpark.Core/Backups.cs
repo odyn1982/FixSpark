@@ -218,7 +218,7 @@ public sealed partial class Backups(string data, AppSettings settings, ReportQue
                 }
 
                 var advice = IsDefault(folder) ? "" : " Podłącz dysk albo zmień folder w Ustawienia → Kopie zapasowe.";
-                throw new BackupException($"Nie udało się zrobić kopii zapasowej w „{folder}”: {ex.Message}{advice}", ex);
+                throw new BackupException($"Nie udało się zrobić kopii zapasowej w „{folder}”: {DiskError.Text(ex)}{advice}", ex);
             }
         }
     }
@@ -391,7 +391,7 @@ public sealed partial class Backups(string data, AppSettings settings, ReportQue
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             file?.Dispose();
-            throw new BackupException($"Nie da się otworzyć kopii: {ex.Message}", ex);
+            throw new BackupException($"Nie da się otworzyć kopii: {DiskError.Text(ex)}", ex);
         }
     }
 
@@ -551,7 +551,7 @@ public sealed partial class Backups(string data, AppSettings settings, ReportQue
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or CryptographicException)
         {
             throw new BackupException(
-                $"Nie udało się przywrócić {(isChanged ? "wszystkiego" : "kopii")}: {ex.Message} {(isChanged ? "Część danych już wróciła. Spróbuj jeszcze raz, to dokończy." : "Nic nie zostało zmienione.")}", ex);
+                $"Nie udało się przywrócić {(isChanged ? "wszystkiego" : "kopii")}: {DiskError.Text(ex)} {(isChanged ? "Część danych już wróciła. Spróbuj jeszcze raz, to dokończy." : "Nic nie zostało zmienione.")}", ex);
         }
         finally
         {

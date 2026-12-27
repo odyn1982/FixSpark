@@ -7,7 +7,7 @@ using FixSpark.Core;
 
 namespace FixSpark;
 
-/// <summary>Ikona przy zegarze, wprost przez Shell_NotifyIcon. Wraca sama, gdy pasek zadań uruchomi się od nowa.</summary>
+/// <summary>Ikona przy zegarze, wprost przez Shell_NotifyIcon. O nowym uruchomieniu paska zadań mówi <see cref="TaskbarCreated"/>.</summary>
 internal sealed class TrayIcon : ITrayIcon, IDisposable
 {
     private const uint Id = 1;
@@ -26,15 +26,30 @@ internal sealed class TrayIcon : ITrayIcon, IDisposable
     {
         _menu = menu;
         _window.AddHook(OnMessage);
+        ChangeWindowMessageFilterEx(_window.Handle, _taskbarCreated, 1, 0); // Bez tego program uruchomiony jako administrator nie dostaje tej wiadomości.
     }
 
     /// <summary>Kliknięcie ikony albo Enter na niej.</summary>
     public event Action? Clicked;
 
+    /// <summary>Pasek zadań uruchomił się od nowa i nie ma na nim ikony.</summary>
+    public event Action? TaskbarCreated;
+
     public bool Show()
     {
         _isWanted = true;
         return _isShown = _isShown || Add();
+    }
+
+    public bool Renew()
+    {
+        if (!_isWanted)
+        {
+            return true;
+        }
+
+        Remove(); // Po samej zmianie powiększenia stara ikona jeszcze jest.
+        return _isShown = Add();
     }
 
     public void Hide()
@@ -90,10 +105,9 @@ internal sealed class TrayIcon : ITrayIcon, IDisposable
 
     private nint OnMessage(nint window, int message, nint wParam, nint lParam, ref bool handled)
     {
-        if (message == _taskbarCreated && _isWanted)
+        if (message == _taskbarCreated)
         {
-            Remove(); // Po samej zmianie powiększenia stara ikona jeszcze jest.
-            _isShown = Add();
+            TaskbarCreated?.Invoke();
         }
         else if (message == Callback)
         {
@@ -149,6 +163,10 @@ internal sealed class TrayIcon : ITrayIcon, IDisposable
 
     [DllImport("user32.dll", EntryPoint = "RegisterWindowMessageW", CharSet = CharSet.Unicode)]
     private static extern uint RegisterWindowMessage(string name);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ChangeWindowMessageFilterEx(nint window, uint message, uint action, nint result);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
