@@ -351,6 +351,28 @@ public sealed partial class XamlTests
             (string?)e.Attribute("Content") == "{Binding Status}" && (string?)e.Attribute("ContentTemplate") == "{StaticResource StatusPill}");
     }
 
+    /// <summary>Szara pigułka na szarym, zaznaczonym wierszu znikała.</summary>
+    [Fact]
+    public void Grey_status_pills_have_an_outline()
+    {
+        var pill = Load("Theme").Elements(Ui + "DataTemplate").Single(e => (string?)e.Attribute(X + "Key") == "StatusPill");
+        var frame = pill.Element(Ui + "Border")!;
+        Assert.Equal(("{StaticResource ButtonLineBrush}", "1"), ((string?)frame.Attribute("BorderBrush"), (string?)frame.Attribute("BorderThickness")));
+        Assert.Equal(
+            ["Do sprawdzenia", "W trakcie"],
+            pill.Descendants(Ui + "DataTrigger").Where(e => e.Elements(Ui + "Setter").Any(s => (string?)s.Attribute("Property") == "BorderBrush")).Select(e => (string)e.Attribute("Value")!).Order());
+    }
+
+    /// <summary>Pod myszą główny przycisk jest ciemniejszy, ale nadal niebieski.</summary>
+    [Fact]
+    public void Main_button_stays_blue_under_the_mouse()
+    {
+        var button = Load("Theme").Elements(Ui + "Style").Single(e => (string?)e.Attribute(X + "Key") == "PrimaryButton");
+        var hover = button.Descendants(Ui + "Trigger").Single(e => (string?)e.Attribute("Property") == "IsMouseOver");
+        Assert.Equal("{StaticResource AccentHoverBrush}", (string?)Assert.Single(hover.Elements(Ui + "Setter")).Attribute("Value"));
+        AssertContrast("OnAccentBrush", "AccentHoverBrush", 4.5);
+    }
+
     private static string[] Colours(string name)
     {
         var brush = Load("Theme").Elements().Single(e => (string?)e.Attribute(X + "Key") == name);
