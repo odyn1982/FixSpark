@@ -25,15 +25,31 @@ public sealed partial record StartArguments(string? Program, string? DataFile)
 {
     private const int MaxBytes = 1024 * 1024;
 
+    /// <summary>Pierwsze uruchomienie po aktualizacji.</summary>
+    public bool IsUpdated { get; init; }
+
+    /// <summary>Wersja, która się nie uruchomiła, więc wróciła poprzednia.</summary>
+    public string? FailedUpdate { get; init; }
+
     public bool IsEmpty => Program is null && DataFile is null;
 
     /// <summary>Nieznane argumenty pomija, żeby nowszy program mógł podać coś, czego ta wersja nie zna.</summary>
     public static StartArguments Parse(IReadOnlyList<string> arguments)
     {
-        string? program = null, file = null;
+        string? program = null, file = null, failed = null;
+        var isUpdated = false;
         for (var i = 0; i < arguments.Count; i++)
         {
             var parts = arguments[i].Split('=', 2);
+            if (parts[0] == ProgramUpdate.UpdatedArgument)
+            {
+                isUpdated = true;
+            }
+            else if (parts[0] == ProgramUpdate.FailedArgument && parts.Length == 2)
+            {
+                failed = parts[1];
+            }
+
             var isProgram = parts[0].Equals("--program", StringComparison.OrdinalIgnoreCase);
             if (!isProgram && !parts[0].Equals("--dane", StringComparison.OrdinalIgnoreCase))
             {
@@ -58,7 +74,7 @@ public sealed partial record StartArguments(string? Program, string? DataFile)
             }
         }
 
-        return new(program, file);
+        return new(program, file) { IsUpdated = isUpdated, FailedUpdate = failed };
     }
 
     /// <summary>Czyta plik z danymi. Każdy kłopot jest w wyniku, bo okno i tak ma się otworzyć.</summary>

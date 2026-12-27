@@ -69,7 +69,14 @@ Główne okno pokazuje zgłoszenia ze wszystkich programów, także te dodane wp
 - Status, model AI, rodzaj, „Dotyczy”, serwis i etykiety zmieniasz na dole okna albo pod prawym przyciskiem myszy, także dla kilku zaznaczonych zgłoszeń.
 - „Edytuj zgłoszenie…” (F2) zmienia tytuł, opis i pozostałe pola naraz. Opis to tylko część napisana przez osobę: zdjęcia, pliki i dane dopisane przez FixSpark zostają. Gdy ktoś w tym czasie zmienił ten sam tekst na GitHubie, FixSpark to pokaże i zapyta.
 - „Odpowiedz…” dopisuje komentarz na GitHubie, także ze zdjęciami. Niewysłana odpowiedź nie ma szkicu, więc FixSpark wstrzymuje wtedy zamykanie Windows.
-- Lista odświeża się przy uruchomieniu, co 5 minut i po „Odśwież” (F5). Zgłoszenia usunięte na GitHubie z niej znikają. Bez internetu widać ostatnio pobraną.
+- Lista odświeża się przy uruchomieniu, co 5 minut (w Ustawieniach może być 1, 15 albo 30) i po „Odśwież” (F5). Zgłoszenia usunięte na GitHubie z niej znikają. Bez internetu widać ostatnio pobraną.
+
+## Zasobnik i powiadomienia
+
+Wszystko włączysz albo wyłączysz w Ustawienia → Ogólne.
+
+- FixSpark może się chować do ikony przy zegarze: po zminimalizowaniu albo po ✕. Kliknięcie ikony przywraca okno, a „Zakończ” jest pod prawym przyciskiem myszy.
+- O nowym zgłoszeniu innej osoby mówi karta nad zegarem. Podczas pełnego ekranu i prezentacji czeka.
 
 ## Prompt AI
 
@@ -90,14 +97,36 @@ W folderze `dane` obok `FixSpark.exe`:
 | `ustawienia.json` | programy, modele i tokeny; tokeny są zaszyfrowane i działają tylko na tym koncie Windows |
 | `kolejka` | zgłoszenia, które czekają na wysłanie |
 | `szkic` | niedokończone zgłoszenie |
-| `zgloszenia` | kopia listy na czas bez internetu |
+| `zgloszenia` | lista na czas bez internetu |
+| `powiadomienia.json` | które zgłoszenia już widać było na karcie |
+| `kopie` | kopie zapasowe |
+| `aktualizacja` | pobierana nowa wersja; znika sama |
 
 - Wersja 1.0 trzymała dane w `%AppData%\FixSpark`. Pierwsze uruchomienie nowszej przenosi je do `dane`, razem z tokenami i czekającymi zgłoszeniami. Stary folder zostaje jako zapas pod nazwą `FixSpark-przeniesione-…` i nie jest już używany.
 - Program przenosisz razem z folderem `dane`. Na innym komputerze albo koncie Windows tokeny trzeba wkleić jeszcze raz.
 - W folderze, w którym nie możesz zapisywać plików, np. w Program Files, FixSpark powie o tym i użyje `%AppData%\FixSpark`.
 - Każde konto Windows powinno mieć własną kopię FixSparka. Inne konta na komputerze mogą zajrzeć do folderu `dane`, jeśli leży w miejscu dostępnym dla wszystkich. Tokenów i tak nie odczytają.
-- Nową wersję wypakuj w miejsce starej, a folder `dane` zostaw. Gdy uruchomisz ją z innego folderu, FixSpark znajdzie poprzednie ustawienia i zapyta, czy je przenieść.
+- Gdy wypakowujesz nową wersję ręcznie, zrób to w miejsce starej, a folder `dane` zostaw. Gdy uruchomisz ją z innego folderu, FixSpark znajdzie poprzednie ustawienia i zapyta, czy je przenieść.
 - Nie uruchamiaj FixSparka jako administrator. Taki start nie przenosi danych.
+
+## Kopie zapasowe
+
+FixSpark robi kopię raz dziennie i przed każdą aktualizacją. W Ustawienia → Kopie zapasowe możesz zrobić ją od razu, zmienić folder i liczbę kopii. Lepszy jest folder na innym dysku.
+
+„Przywróć…” pokazuje kopie z datami. Kopię z innego miejsca wskażesz przez „Inny plik…”.
+
+- Przed przywróceniem FixSpark robi kopię obecnego stanu.
+- Same wracają tylko ustawienia. Czekające zgłoszenia trzeba zaznaczyć, bo mogły już wyjść. FixSpark szuka ich przed wysłaniem na GitHubie, więc nie powstaną drugi raz. Nie znajdzie tylko tych, które ktoś stamtąd usunął.
+- Zapisanej listy zgłoszeń nie przywraca, bo i tak pobiera ją z GitHuba.
+- Tokeny są zaszyfrowane dla Twojego konta Windows. Na innym komputerze wklej je ponownie.
+- W kopii są treści zgłoszeń i załączniki, także z prywatnych repozytoriów. Nie trzymaj jej tam, gdzie zagląda ktoś obcy.
+
+## Nowe wersje
+
+FixSpark sprawdza na GitHubie przy uruchomieniu i raz na dobę, czy jest nowsza wersja. Możesz to wyłączyć w Ustawienia → Ogólne. Gdy jest, nad listą pojawia się pasek. „Aktualizuj” pobiera ją, sprawdza, robi kopię zapasową i uruchamia FixSpark ponownie. Bez kliknięcia nic się nie zmienia.
+
+- Gdy nowa wersja się nie uruchomi, wraca poprzednia. Do następnego uruchomienia leży obok jako `FixSpark.exe.stary`. Gdyby po awarii prądu zabrakło `FixSpark.exe`, usuń z tej nazwy końcówkę `.stary`.
+- W folderze, w którym nie możesz zapisywać plików, FixSpark poda tylko link do wydania.
 
 ## Usuwanie programu
 
@@ -197,6 +226,15 @@ dotnet test
 dotnet publish src/FixSpark -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o wydanie
 ```
 
-Gotowy plik to `wydanie/FixSpark.exe`. Na Linuksie `./paczka.sh` buduje program, robi archiwum zip i je sprawdza.
+Gotowy plik to `wydanie/FixSpark.exe`. Na Linuksie `./paczka.sh` buduje program, robi archiwum zip, sprawdza je i zapisuje obok `SHA256SUMS.txt`.
+
+## Wydanie nowej wersji
+
+1. Zmień numer w `Directory.Build.props`, zatwierdź zmianę i uruchom `./paczka.sh`.
+2. Na GitHubie wejdź w Releases → Draft a new release.
+3. Utwórz tag z tym samym numerem, na przykład `v1.2.0`. Tytuł jest dowolny, a opis zobaczą osoby, które nacisną „Co nowego”.
+4. Dołącz dwa pliki: `FixSpark-1.2.0.zip` i `SHA256SUMS.txt`. Naciśnij „Publish release”.
+
+FixSpark bierze numer z taga i porównuje go z wersją w pliku EXE. Gdy są różne albo nie zgadza się suma, odmawia. Wydania próbne (pre-release) pomija.
 
 W archiwum jest też `LICENCJE.txt` z licencjami składników, które są w środku programu: .NET, CommunityToolkit.Mvvm i ProtectedData.

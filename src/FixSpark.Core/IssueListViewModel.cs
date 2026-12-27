@@ -307,6 +307,9 @@ public sealed partial class IssueListViewModel : ObservableObject
     [ObservableProperty]
     public partial string? Notice { get; set; }
 
+    /// <summary>Pasek o nowej wersji programu.</summary>
+    public UpdateViewModel? NewVersion { get; init; }
+
     /// <summary>Dlaczego dzisiejsza kopia zapasowa się nie udała.</summary>
     [ObservableProperty]
     public partial string? BackupProblem { get; set; }

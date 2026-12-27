@@ -126,7 +126,8 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
             file.Notify ?? true,
             file.RefreshMinutes is { } minutes && AppConfig.RefreshChoices.Contains(minutes) ? minutes : AppConfig.DefaultRefreshMinutes,
             string.IsNullOrWhiteSpace(file.BackupFolder) ? null : file.BackupFolder,
-            file.BackupsKept is { } kept && AppConfig.BackupChoices.Contains(kept) ? kept : AppConfig.DefaultBackupsKept);
+            file.BackupsKept is { } kept && AppConfig.BackupChoices.Contains(kept) ? kept : AppConfig.DefaultBackupsKept,
+            file.CheckUpdates ?? true);
     }
 
     /// <summary>Zapisuje ustawienia. Gdy zapis się nie uda, zostaje poprzedni plik.</summary>
@@ -158,6 +159,7 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
             RefreshMinutes = config.RefreshMinutes,
             BackupFolder = config.BackupFolder,
             BackupsKept = config.BackupsKept,
+            CheckUpdates = config.CheckUpdates,
             AiChoices = config.AiChoices is null ? null : JsonSerializer.SerializeToElement(config.AiChoices, PartJson),
         };
         var text = JsonSerializer.Serialize(file, Json);
@@ -266,6 +268,7 @@ public sealed class ConfigStore(string folder, ISecretBox secrets)
         public int? RefreshMinutes { get; set; }
         public string? BackupFolder { get; set; }
         public int? BackupsKept { get; set; }
+        public bool? CheckUpdates { get; set; }
         public JsonElement? AiChoices { get; set; }
         public double? DetailsShare { get; set; }
     }

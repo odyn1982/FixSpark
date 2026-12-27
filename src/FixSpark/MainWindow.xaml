@@ -240,6 +240,15 @@
         </DockPanel>
         <ScrollViewer x:Name="NoticesScroll" Focusable="False" VerticalScrollBarVisibility="Auto">
           <StackPanel>
+            <Border Margin="0,0,0,6" Padding="12,4" Style="{StaticResource InfoBox}" Visibility="{Binding NewVersion.IsBarShown, Converter={StaticResource Shown}, FallbackValue=Collapsed}">
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource CloseIconButton}" AutomationProperties.Name="Ukryj wiadomość o nowej wersji" ToolTip="Ukryj" Command="{Binding NewVersion.HideBarCommand}" Visibility="{Binding NewVersion.IsWorking, Converter={StaticResource ShownWhenEmpty}}" />
+                <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" Content="Przerwij" AutomationProperties.Name="Przerwij aktualizację" Command="{Binding NewVersion.StopCommand}" Visibility="{Binding NewVersion.IsWorking, Converter={StaticResource Shown}}" />
+                <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" Content="Aktualizuj" ToolTip="FixSpark pobierze nową wersję, zrobi kopię zapasową i uruchomi się ponownie" Command="{Binding NewVersion.UpdateCommand}" Visibility="{Binding NewVersion.IsWorking, Converter={StaticResource ShownWhenEmpty}}" />
+                <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" Content="Co nowego" ToolTip="Otwiera stronę wydania w przeglądarce" Command="{Binding NewVersion.ShowNewsCommand}" />
+                <TextBlock VerticalAlignment="Center" Style="{StaticResource InfoText}" Text="{Binding NewVersion.BarText}" local:LiveRegion.Setting="Polite" />
+              </DockPanel>
+            </Border>
             <Border Margin="0,0,0,6" Padding="12,6" Style="{StaticResource InfoBox}" Visibility="{Binding Notice, Converter={StaticResource Shown}}">
               <DockPanel>
                 <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Top" Style="{StaticResource CloseIconButton}" AutomationProperties.Name="Ukryj tę wiadomość" ToolTip="Ukryj" Command="{Binding HideNoticeCommand}" />

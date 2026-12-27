@@ -325,6 +325,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         MinimizeToTray = config.MinimizeToTray;
         CloseToTray = config.CloseToTray;
         Notify = config.Notify;
+        CheckUpdates = config.CheckUpdates;
         RefreshEvery = new(config.RefreshMinutes);
         Programs = [.. config.Programs.Select(program => new ProgramEditor(program, settings))];
         Selected = Programs.FirstOrDefault(program => program.Id == config.LastProgramId) ?? Programs.FirstOrDefault();
@@ -358,6 +359,9 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     public partial bool Notify { get; set; }
+
+    [ObservableProperty]
+    public partial bool CheckUpdates { get; set; }
 
     public IReadOnlyList<RefreshChoice> RefreshChoices { get; } = [.. AppConfig.RefreshChoices.Select(minutes => new RefreshChoice(minutes))];
 
@@ -397,6 +401,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     public partial bool HasWaitingData { get; internal set; }
 
     public BackupsViewModel Backup { get; }
+
+    public UpdateViewModel? NewVersion { get; init; }
 
     /// <summary>Zakładka: 0 programy, 1 modele AI, 2 prompty, 3 kopie zapasowe, 4 ogólne.</summary>
     [ObservableProperty]
@@ -577,7 +583,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             return;
         }
 
-        var (backupFolder, backupsKept) = (Backup.FolderSetting, Backup.Kept);
+        var (backupFolder, backupsKept, checkUpdates) = (Backup.FolderSetting, Backup.Kept, CheckUpdates);
         var programs = Programs.Where(program => !program.IsBlank).Select(program => program.Build()).ToList();
         var models = Models.Select(model => model.Build()).ToList();
         var (toTray, closeToTray, notify, minutes) = (MinimizeToTray, CloseToTray, Notify, RefreshEvery.Minutes);
@@ -598,6 +604,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 RefreshMinutes = minutes,
                 BackupFolder = backupFolder,
                 BackupsKept = backupsKept,
+                CheckUpdates = checkUpdates,
             });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException)
@@ -687,6 +694,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         RefreshEvery.Minutes,
         Backup.FolderSetting,
         Backup.Kept,
+        CheckUpdates,
         Programs = Programs.Select(program => program.Build()),
         Models = Models.Select(model => model.Build()),
         Bug = BugPrompt.ReplaceLineEndings("\n"),

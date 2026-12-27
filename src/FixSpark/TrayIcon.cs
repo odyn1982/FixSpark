@@ -55,6 +55,7 @@ internal sealed class TrayIcon : ITrayIcon, IDisposable
         if (_icon != 0)
         {
             DestroyIcon(_icon);
+            _icon = 0;
         }
     }
 

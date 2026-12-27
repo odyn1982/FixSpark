@@ -29,6 +29,12 @@ public partial class App : Application
     private Backups? _backups;
     private BackupSchedule? _backupSchedule;
     private IssueListViewModel? _list;
+    private ProgramUpdate? _program;
+    private UpdateViewModel? _update;
+    private string? _updateNote;
+
+    // Poprzednia wersja czeka, aż ta pokaże okno. Do tego czasu każdy błąd oznacza powrót do poprzedniej.
+    private bool _isUnconfirmed;
     private ReportWindow? _report;
     private ReportViewModel? _reportContent;
     private TrayIcon? _trayIcon;
@@ -63,6 +69,7 @@ public partial class App : Application
         PlainLetters.Register();
 
         var arguments = StartArguments.Parse(e.Args);
+        _isUnconfirmed = arguments.IsUpdated;
         if (!TakeFolder(arguments))
         {
             Shutdown();
@@ -79,7 +86,7 @@ public partial class App : Application
         RememberPlace();
         _settings!.Changed += RememberPlace;
         _gitHub = new GitHubClient(_http);
-        _dialogs = new WpfDialogs(() => new SettingsViewModel(_settings!, _queue!, _gitHub, _dialogs!, _backups!), ShowReport);
+        _dialogs = new WpfDialogs(() => new SettingsViewModel(_settings!, _queue!, _gitHub, _dialogs!, _backups!) { NewVersion = _update }, ShowReport);
         _queue = new ReportQueue(Folder);
         _backups = new Backups(Folder, _settings, _queue);
         _sender = new ReportSender(_http, _queue, () => _settings!.Current, gitHub: _gitHub);
@@ -93,8 +100,23 @@ public partial class App : Application
         _backupSchedule = new BackupSchedule(_backups);
         _backupSchedule.ProblemChanged += () => Dispatcher.BeginInvoke(ShowBackupProblem);
 
+        var version = typeof(App).Assembly.GetName().Version!;
+        version = new Version(version.Major, version.Minor, version.Build);
+        _updateNote = arguments.IsUpdated ? $"FixSpark jest zaktualizowany do wersji {version}."
+            : arguments.FailedUpdate is { } failed ? $"Wersja {failed} się nie uruchomiła, więc wróciła {version}. Nic nie zginęło."
+            : null;
+        _program = StartArguments.IsInPlace(Environment.ProcessPath, AppContext.BaseDirectory, Path.GetTempPath())
+            ? new ProgramUpdate(Environment.ProcessPath!, Path.Combine(Folder, "aktualizacja"))
+            : null;
+        _update = new UpdateViewModel(version, new ReleaseSource(_http), _program, _settings, _backups, _dialogs)
+        {
+            WaitForSending = WaitForSendingAsync,
+            Install = InstallAsync,
+        };
+
         ShowList();
         _ = _backupSchedule.RunAsync(_stop.Token);
+        _ = Dispatcher.InvokeAsync(() => FinishStart(arguments.IsUpdated), DispatcherPriority.Background);
         _keepSending = _sending.StartAsync(_stop.Token);
 
         var waiting = _waiting!;
@@ -111,9 +133,71 @@ public partial class App : Application
         _trayIcon?.Dispose();
 
         // Przerwana wysyłka zapisuje jeszcze, czy zgłoszenie mogło już powstać.
-        SpinWait.SpinUntil(() => _sender?.CurrentId is null && _keepSending.IsCompleted, TimeSpan.FromSeconds(2));
+        SpinWait.SpinUntil(() => IsSendingOver, TimeSpan.FromSeconds(2));
         _http.Dispose();
         base.OnExit(e);
+    }
+
+    private bool IsSendingOver => _sender?.CurrentId is null && _keepSending.IsCompleted;
+
+    /// <summary>Okno już widać: poprzednia wersja może się skończyć, a po zwykłym starcie znikają pliki po aktualizacji.</summary>
+    private async void FinishStart(bool isUpdated)
+    {
+        if (_program is { } program)
+        {
+            await Task.Run(isUpdated ? program.Confirm : program.CleanUp);
+        }
+
+        _isUnconfirmed = false;
+        await _update!.RunAsync(_stop.Token);
+    }
+
+    private async Task WaitForSendingAsync(CancellationToken cancellationToken)
+    {
+        while (_sender!.CurrentId is not null)
+        {
+            await Task.Delay(200, cancellationToken);
+        }
+    }
+
+    /// <summary>Zamyka okna, podmienia plik programu, oddaje folder danych i uruchamia nową wersję.</summary>
+    /// <returns>Fałsz, gdy osoba wolała zostać.</returns>
+    /// <exception cref="UpdateException">Pliku nie udało się podmienić; okno jest znowu otwarte.</exception>
+    private async Task<bool> InstallAsync(ProgramUpdate program, Version version)
+    {
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        if (!await CloseWindowsAsync())
+        {
+            ShutdownMode = ShutdownMode.OnLastWindowClose;
+            return false;
+        }
+
+        try
+        {
+            await Task.Run(program.Swap);
+        }
+        catch (UpdateException)
+        {
+            ShowList();
+            ShutdownMode = ShutdownMode.OnLastWindowClose;
+            throw;
+        }
+
+        await _stop.CancelAsync();
+        _trayIcon!.Dispose();
+        for (var clock = Stopwatch.StartNew(); !IsSendingOver && clock.Elapsed < TimeSpan.FromSeconds(30);)
+        {
+            await Task.Delay(50);
+        }
+
+        _folderLock!.Dispose();
+        if (await Task.Run(() => program.StartAsync(version)) is { } problem)
+        {
+            MessageBox.Show(problem, "FixSpark", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+
+        Shutdown();
+        return true;
     }
 
     private void ShowList()
@@ -123,9 +207,11 @@ public partial class App : Application
             _settings!, new GitHubIssues(_gitHub!, () => _settings!.Current), new IssueCache(Folder), new NewIssueWatch(Folder), _sending!,
             new WpfClipboardFiles(), new WpfClipboardText(), _dialogs!, Thumbnails.Picture)
         {
-            Notice = place.Notice,
+            Notice = _updateNote is null || place.Notice is null ? _updateNote ?? place.Notice : $"{_updateNote}\n{place.Notice}",
             NoticeHidden = () => DataFolder.HideNotice(place),
+            NewVersion = _update,
         };
+        _updateNote = null;
         _list = list;
         ShowBackupProblem();
         _place = _place with { Notice = null };
@@ -183,12 +269,15 @@ public partial class App : Application
         }
     }
 
+    private async void Quit() => await CloseWindowsAsync();
+
     /// <summary>„Zakończ”: zamyka okna od najnowszego. Każde pyta o niewysłane i niezapisane jak zwykle, a „zostań” przerywa całość.</summary>
-    private async void Quit()
+    /// <returns>Czy wszystkie są zamknięte.</returns>
+    private async Task<bool> CloseWindowsAsync()
     {
         if (_tray!.IsQuitting)
         {
-            return;
+            return false;
         }
 
         _tray.IsQuitting = true;
@@ -217,9 +306,11 @@ public partial class App : Application
                 if (IsOpen(window))
                 {
                     SingleInstance.BringToFront(window);
-                    return;
+                    return false;
                 }
             }
+
+            return !OpenWindows.Any();
         }
         finally
         {
@@ -451,6 +542,12 @@ public partial class App : Application
     private void OnUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
         e.Handled = true;
+        if (_isUnconfirmed)
+        {
+            Shutdown(1); // Poprzednia wersja czeka i zaraz wróci.
+            return;
+        }
+
         var text = SecretRedactor.Text(e.Exception.Message);
         MessageBox.Show(
             $"Wystąpił nieoczekiwany błąd: {text}\n\nTreść nowego zgłoszenia zapisuje się w szkicu. Niewysłana odpowiedź i niezapisane zmiany w Ustawieniach nie mają szkicu, więc najpierw je wyślij albo zapisz. Jeśli okno nie działa, uruchom FixSpark ponownie.",
@@ -459,7 +556,7 @@ public partial class App : Application
             MessageBoxImage.Error);
         if (!OpenWindows.Any())
         {
-            Shutdown();
+            Shutdown(1);
         }
     }
 

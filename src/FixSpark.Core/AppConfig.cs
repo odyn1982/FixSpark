@@ -14,6 +14,7 @@ namespace FixSpark.Core;
 /// <param name="Notify">Pokazuj kartę o nowych zgłoszeniach.</param>
 /// <param name="RefreshMinutes">Co ile minut odświeża się lista; jedna z <see cref="AppConfig.RefreshChoices"/>.</param>
 /// <param name="BackupFolder">Folder na kopie zapasowe; null = „kopie” w folderze danych.</param>
+/// <param name="CheckUpdates">Sprawdzaj nowe wersje przy starcie i raz na dobę.</param>
 /// <param name="BackupsKept">Ile kopii trzymać; jedna z <see cref="AppConfig.BackupChoices"/>.</param>
 public sealed record AppConfig(
     string Person,
@@ -33,7 +34,8 @@ public sealed record AppConfig(
     bool Notify = true,
     int RefreshMinutes = AppConfig.DefaultRefreshMinutes,
     string? BackupFolder = null,
-    int BackupsKept = AppConfig.DefaultBackupsKept)
+    int BackupsKept = AppConfig.DefaultBackupsKept,
+    bool CheckUpdates = true)
 {
     public const double DefaultDetailsShare = 0.4;
     public const int DefaultRefreshMinutes = 5;

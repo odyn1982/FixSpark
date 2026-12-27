@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Robi archiwum dla właściciela: FixSpark.exe, CZYTAJ.md, LICENCJE.txt i cały kod w folderze „kod”.
+# Robi archiwum dla właściciela: FixSpark.exe, CZYTAJ.md, LICENCJE.txt i cały kod w folderze „kod”, a obok SHA256SUMS.txt.
 # Bierze tylko to, co jest zatwierdzone w gicie, a gotowe archiwum rozpakowuje, buduje i testuje.
 # Użycie: ./paczka.sh [folder na archiwum]   (domyślnie „wydanie” obok skryptu)
 set -euo pipefail
@@ -24,6 +24,8 @@ version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
 name=FixSpark-$version
 zip=$target/$name.zip
 [ ! -e "$zip" ] || fail "$zip już istnieje"
+sums=$target/SHA256SUMS.txt
+[ ! -e "$sums" ] || fail "$sums już istnieje"
 
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -89,5 +91,6 @@ scan "$work/proba/$name"
 
 mv "$work/$name.zip" "$zip"
 echo "== Gotowe: $zip"
+# Bez tego pliku FixSpark sprawdza sumę, którą podaje GitHub; gdy są obie, muszą być takie same.
+(cd "$target" && sha256sum "$name.zip" | tee SHA256SUMS.txt)
 cd "$root"
-sha256sum "$zip"
