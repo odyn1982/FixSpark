@@ -1,0 +1,147 @@
+======== build-default ========
+  Trwa określanie projektów do przywrócenia...
+[TEMP]/latest\src\FixSpark\FixSpark.csproj : error NU1510: Ostrzeżenie jako błąd: Element PackageReference System.Security.Cryptography.ProtectedData nie zostanie oczyszczony. Ten pakiet jest automatycznie dostępny i nie musi być jawnie przywoływany. Usuń element PackageReference. [[TEMP]/latest\FixSpark.sln]
+  Przywrócono element [TEMP]/latest\tests\FixSpark.Tests\FixSpark.Tests.csproj (w 209 ms).
+  Przywrócono element [TEMP]/latest\src\FixSpark.Core\FixSpark.Core.csproj (w 208 ms).
+  Nie można przywrócić elementu [TEMP]/latest\src\FixSpark\FixSpark.csproj (w 209 ms).
+Kompilacja NIE POWIODŁA SIĘ.
+[TEMP]/latest\src\FixSpark\FixSpark.csproj : error NU1510: Ostrzeżenie jako błąd: Element PackageReference System.Security.Cryptography.ProtectedData nie zostanie oczyszczony. Ten pakiet jest automatycznie dostępny i nie musi być jawnie przywoływany. Usuń element PackageReference. [[TEMP]/latest\FixSpark.sln]
+    Ostrzeżenia: 0
+    Liczba błędów: 1
+Czas, który upłynął: 00:00:01.81
+
+======== test-default ========
+  Trwa określanie projektów do przywrócenia...
+[TEMP]/latest\src\FixSpark\FixSpark.csproj : error NU1510: Ostrzeżenie jako błąd: Element PackageReference System.Security.Cryptography.ProtectedData nie zostanie oczyszczony. Ten pakiet jest automatycznie dostępny i nie musi być jawnie przywoływany. Usuń element PackageReference. [[TEMP]/latest\FixSpark.sln]
+  Nie można przywrócić elementu [TEMP]/latest\src\FixSpark\FixSpark.csproj (w 252 ms).
+  Projekty aktualne na potrzeby przywrócenia: 2 z 3.
+
+======== build-ok ========
+  Trwa określanie projektów do przywrócenia...
+[TEMP]/latest\src\FixSpark\FixSpark.csproj : warning NU1510: Element PackageReference System.Security.Cryptography.ProtectedData nie zostanie oczyszczony. Ten pakiet jest automatycznie dostępny i nie musi być jawnie przywoływany. Usuń element PackageReference. [[TEMP]/latest\FixSpark.sln]
+  Przywrócono element [TEMP]/latest\src\FixSpark.Core\FixSpark.Core.csproj (w 212 ms).
+  Przywrócono element [TEMP]/latest\src\FixSpark\FixSpark.csproj (w 212 ms).
+  Przywrócono element [TEMP]/latest\tests\FixSpark.Tests\FixSpark.Tests.csproj (w 212 ms).
+[TEMP]/latest\src\FixSpark\FixSpark.csproj : warning NU1510: Element PackageReference System.Security.Cryptography.ProtectedData nie zostanie oczyszczony. Ten pakiet jest automatycznie dostępny i nie musi być jawnie przywoływany. Usuń element PackageReference.
+  FixSpark.Core -> [TEMP]/latest\src\FixSpark.Core\bin\Debug\net10.0\FixSpark.Core.dll
+[TEMP]/latest\src\FixSpark\FixSpark_tyyrr2mf_wpftmp.csproj : warning NU1510: Element PackageReference System.Security.Cryptography.ProtectedData nie zostanie oczyszczony. Ten pakiet jest automatycznie dostępny i nie musi być jawnie przywoływany. Usuń element PackageReference.
+  FixSpark.Tests -> [TEMP]/latest\tests\FixSpark.Tests\bin\Debug\net10.0\FixSpark.Tests.dll
+  FixSpark -> [TEMP]/latest\src\FixSpark\bin\Debug\net10.0-windows\FixSpark.dll
+Kompilacja powiodła się.
+[TEMP]/latest\src\FixSpark\FixSpark.csproj : warning NU1510: Element PackageReference System.Security.Cryptography.ProtectedData nie zostanie oczyszczony. Ten pakiet jest automatycznie dostępny i nie musi być jawnie przywoływany. Usuń element PackageReference. [[TEMP]/latest\FixSpark.sln]
+[TEMP]/latest\src\FixSpark\FixSpark.csproj : warning NU1510: Element PackageReference System.Security.Cryptography.ProtectedData nie zostanie oczyszczony. Ten pakiet jest automatycznie dostępny i nie musi być jawnie przywoływany. Usuń element PackageReference.
+[TEMP]/latest\src\FixSpark\FixSpark_tyyrr2mf_wpftmp.csproj : warning NU1510: Element PackageReference System.Security.Cryptography.ProtectedData nie zostanie oczyszczony. Ten pakiet jest automatycznie dostępny i nie musi być jawnie przywoływany. Usuń element PackageReference.
+    Ostrzeżenia: 3
+    Liczba błędów: 0
+Czas, który upłynął: 00:00:12.84
+
+======== probe ========
+  Trwa określanie projektów do przywrócenia...
+  Przywrócono element [TEMP]/latest\tests\FixSpark.Tests\FixSpark.Tests.csproj (w 219 ms).
+  Przywrócono element [TEMP]/latest\src\FixSpark.Core\FixSpark.Core.csproj (w 219 ms).
+  Przywrócono element [TEMP]/latest\src\FixSpark\FixSpark.csproj (w 219 ms).
+  FixSpark.Core -> [TEMP]/latest\src\FixSpark.Core\bin\Debug\net10.0\FixSpark.Core.dll
+  FixSpark.Tests -> [TEMP]/latest\tests\FixSpark.Tests\bin\Debug\net10.0\FixSpark.Tests.dll
+  FixSpark -> [TEMP]/latest\src\FixSpark\bin\Debug\net10.0-windows\FixSpark.dll
+Kompilacja powiodła się.
+    Ostrzeżenia: 0
+    Liczba błędów: 0
+Czas, który upłynął: 00:00:10.22
+
+======== test-all ========
+  Trwa określanie projektów do przywrócenia...
+[TEMP]/latest\src\FixSpark\FixSpark.csproj : warning NU1510: Element PackageReference System.Security.Cryptography.ProtectedData nie zostanie oczyszczony. Ten pakiet jest automatycznie dostępny i nie musi być jawnie przywoływany. Usuń element PackageReference. [[TEMP]/latest\FixSpark.sln]
+  Wszystkie projekty są aktualne na potrzeby przywrócenia.
+  FixSpark.Core -> [TEMP]/latest\src\FixSpark.Core\bin\Debug\net10.0\FixSpark.Core.dll
+  FixSpark.Tests -> [TEMP]/latest\tests\FixSpark.Tests\bin\Debug\net10.0\FixSpark.Tests.dll
+Przebieg testu dla: [TEMP]/latest\tests\FixSpark.Tests\bin\Debug\net10.0\FixSpark.Tests.dll (.NETCoreApp,Version=v10.0)
+Łączna liczba plików testowych dopasowanych do określonego wzorca: 1.
+[xUnit.net 00:00:09.45]     FixSpark.Tests.StartArgumentsTests.Owner_of_a_folder_is_the_same_through_every_path [FAIL]
+  Niepowodzenie FixSpark.Tests.StartArgumentsTests.Owner_of_a_folder_is_the_same_through_every_path [2 ms]
+  Komunikat o błędzie:
+   System.IO.IOException : Klient nie ma wymaganych uprawnień. : '[TEST]/skrot'.
+  Ślad stosu:
+     at Interop.Kernel32.CreateSymbolicLink(String symlinkFileName, String targetFileName, Boolean isDirectory)
+   at System.IO.Directory.CreateSymbolicLink(String path, String pathToTarget)
+   at FixSpark.Tests.StartArgumentsTests.Owner_of_a_folder_is_the_same_through_every_path() in [TEMP]/latest\tests\FixSpark.Tests\StartArgumentsTests.cs:line 452
+   at System.RuntimeMethodHandle.InvokeMethod(ObjectHandleOnStack target, Void** arguments, ObjectHandleOnStack sig, BOOL isConstructor, ObjectHandleOnStack result)
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.RuntimeMethodInfo.Invoke(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[xUnit.net 00:00:13.60]     FixSpark.Tests.StartArgumentsTests.Data_file_is_deleted_only_from_the_temporary_folder [FAIL]
+  Niepowodzenie FixSpark.Tests.StartArgumentsTests.Data_file_is_deleted_only_from_the_temporary_folder [10 ms]
+  Komunikat o błędzie:
+   System.IO.IOException : Klient nie ma wymaganych uprawnień. : '[TEST]/temp\link.json'.
+  Ślad stosu:
+     at Interop.Kernel32.CreateSymbolicLink(String symlinkFileName, String targetFileName, Boolean isDirectory)
+   at System.IO.File.CreateSymbolicLink(String path, String pathToTarget)
+   at FixSpark.Tests.StartArgumentsTests.Data_file_is_deleted_only_from_the_temporary_folder() in [TEMP]/latest\tests\FixSpark.Tests\StartArgumentsTests.cs:line 130
+   at System.RuntimeMethodHandle.InvokeMethod(ObjectHandleOnStack target, Void** arguments, ObjectHandleOnStack sig, BOOL isConstructor, ObjectHandleOnStack result)
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.RuntimeMethodInfo.Invoke(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[xUnit.net 00:00:14.49]     FixSpark.Tests.StartArgumentsTests.Other_folder_errors_are_not_taken_for_another_FixSpark [FAIL]
+  Niepowodzenie FixSpark.Tests.StartArgumentsTests.Other_folder_errors_are_not_taken_for_another_FixSpark [2 ms]
+  Komunikat o błędzie:
+   System.IO.IOException : Klient nie ma wymaganych uprawnień. : '[TEST]/fixspark.lock'.
+  Ślad stosu:
+     at Interop.Kernel32.CreateSymbolicLink(String symlinkFileName, String targetFileName, Boolean isDirectory)
+   at System.IO.File.CreateSymbolicLink(String path, String pathToTarget)
+   at FixSpark.Tests.StartArgumentsTests.Other_folder_errors_are_not_taken_for_another_FixSpark() in [TEMP]/latest\tests\FixSpark.Tests\StartArgumentsTests.cs:line 243
+   at System.RuntimeMethodHandle.InvokeMethod(ObjectHandleOnStack target, Void** arguments, ObjectHandleOnStack sig, BOOL isConstructor, ObjectHandleOnStack result)
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.RuntimeMethodInfo.Invoke(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[xUnit.net 00:01:14.05]     FixSpark.Tests.IssueListViewModelTests.Prompt_for_two_hundred_issues_is_rebuilt_without_a_pause [FAIL]
+  Niepowodzenie FixSpark.Tests.IssueListViewModelTests.Prompt_for_two_hundred_issues_is_rebuilt_without_a_pause [26 s]
+  Komunikat o błędzie:
+   00:00:00.4550686
+  Ślad stosu:
+     at FixSpark.Tests.IssueListViewModelTests.Prompt_for_two_hundred_issues_is_rebuilt_without_a_pause() in [TEMP]/latest\tests\FixSpark.Tests\IssueListViewModelTests.cs:line 1013
+--- End of stack trace from previous location ---
+Plik wynikowy: [TEMP]/latest.trx
+Niepowodzenie! — niepowodzenie:     4, powodzenie:  1321, pominięto:     0, łącznie:  1325, czas trwania: 2 m 14 s - FixSpark.Tests.dll (net10.0)
+VSTEST_ARTIFACTS_DIRECTORY environment variable was not found, falling back to a user-private temporary directory. This is most likely caused by an outdated Microsoft.NET.Test.Sdk package reference in the test project.
+
+======== last ========
+  Trwa określanie projektów do przywrócenia...
+[TEMP]/latest\src\FixSpark\FixSpark.csproj : warning NU1510: Element PackageReference System.Security.Cryptography.ProtectedData nie zostanie oczyszczony. Ten pakiet jest automatycznie dostępny i nie musi być jawnie przywoływany. Usuń element PackageReference. [[TEMP]/latest\FixSpark.sln]
+  Przywrócono element [TEMP]/latest\tests\FixSpark.Tests\FixSpark.Tests.csproj (w 217 ms).
+  Przywrócono element [TEMP]/latest\src\FixSpark.Core\FixSpark.Core.csproj (w 217 ms).
+  Przywrócono element [TEMP]/latest\src\FixSpark\FixSpark.csproj (w 216 ms).
+  FixSpark.Core -> [TEMP]/latest\src\FixSpark.Core\bin\Debug\net10.0\FixSpark.Core.dll
+  FixSpark.Tests -> [TEMP]/latest\tests\FixSpark.Tests\bin\Debug\net10.0\FixSpark.Tests.dll
+Przebieg testu dla: [TEMP]/latest\tests\FixSpark.Tests\bin\Debug\net10.0\FixSpark.Tests.dll (.NETCoreApp,Version=v10.0)
+Łączna liczba plików testowych dopasowanych do określonego wzorca: 1.
+[xUnit.net 00:00:24.84]     FixSpark.Tests.StartArgumentsTests.Owner_of_a_folder_is_the_same_through_every_path [FAIL]
+  Niepowodzenie FixSpark.Tests.StartArgumentsTests.Owner_of_a_folder_is_the_same_through_every_path [3 ms]
+  Komunikat o błędzie:
+   System.IO.IOException : Klient nie ma wymaganych uprawnień. : '[TEST]/skrot'.
+  Ślad stosu:
+     at Interop.Kernel32.CreateSymbolicLink(String symlinkFileName, String targetFileName, Boolean isDirectory)
+   at System.IO.Directory.CreateSymbolicLink(String path, String pathToTarget)
+   at FixSpark.Tests.StartArgumentsTests.Owner_of_a_folder_is_the_same_through_every_path() in [TEMP]/latest\tests\FixSpark.Tests\StartArgumentsTests.cs:line 452
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.RuntimeMethodInfo.Invoke(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  Niepowodzenie FixSpark.Tests.StartArgumentsTests.Data_file_is_deleted_only_from_the_temporary_folder [19 ms]
+  Komunikat o błędzie:
+   System.IO.IOException : Klient nie ma wymaganych uprawnień. : '[TEST]/temp\link.json'.
+  Ślad stosu:
+     at Interop.Kernel32.CreateSymbolicLink(String symlinkFileName, String targetFileName, Boolean isDirectory)
+   at System.IO.File.CreateSymbolicLink(String path, String pathToTarget)
+   at FixSpark.Tests.StartArgumentsTests.Data_file_is_deleted_only_from_the_temporary_folder() in [TEMP]/latest\tests\FixSpark.Tests\StartArgumentsTests.cs:line 130
+   at System.RuntimeMethodHandle.InvokeMethod(ObjectHandleOnStack target, Void** arguments, ObjectHandleOnStack sig, BOOL isConstructor, ObjectHandleOnStack result)
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.RuntimeMethodInfo.Invoke(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[xUnit.net 00:00:32.07]     FixSpark.Tests.StartArgumentsTests.Data_file_is_deleted_only_from_the_temporary_folder [FAIL]
+[xUnit.net 00:00:33.19]     FixSpark.Tests.StartArgumentsTests.Other_folder_errors_are_not_taken_for_another_FixSpark [FAIL]
+  Niepowodzenie FixSpark.Tests.StartArgumentsTests.Other_folder_errors_are_not_taken_for_another_FixSpark [1 ms]
+  Komunikat o błędzie:
+   System.IO.IOException : Klient nie ma wymaganych uprawnień. : '[TEST]/fixspark.lock'.
+  Ślad stosu:
+     at Interop.Kernel32.CreateSymbolicLink(String symlinkFileName, String targetFileName, Boolean isDirectory)
+   at System.IO.File.CreateSymbolicLink(String path, String pathToTarget)
+   at FixSpark.Tests.StartArgumentsTests.Other_folder_errors_are_not_taken_for_another_FixSpark() in [TEMP]/latest\tests\FixSpark.Tests\StartArgumentsTests.cs:line 243
+   at System.RuntimeMethodHandle.InvokeMethod(ObjectHandleOnStack target, Void** arguments, ObjectHandleOnStack sig, BOOL isConstructor, ObjectHandleOnStack result)
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.RuntimeMethodInfo.Invoke(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+Plik wynikowy: [TEMP]/last.trx
+Niepowodzenie! — niepowodzenie:     3, powodzenie:  1322, pominięto:     0, łącznie:  1325, czas trwania: 2 m 9 s - FixSpark.Tests.dll (net10.0)
+VSTEST_ARTIFACTS_DIRECTORY environment variable was not found, falling back to a user-private temporary directory. This is most likely caused by an outdated Microsoft.NET.Test.Sdk package reference in the test project.

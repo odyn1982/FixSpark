@@ -102,7 +102,7 @@ public static partial class AiPrompt
 
     /// <param name="template">Z <see cref="Template"/>.</param>
     /// <param name="prepared">Z <see cref="Prepare"/>.</param>
-    public static string Text(string template, AiPromptIssues prepared, AiPromptOptions options)
+    public static string Text(string template, AiPromptIssues prepared, AiPromptOptions options, CancellationToken cancellationToken = default)
     {
         var (program, issues, data) = (prepared.Program, prepared.Issues, prepared.Data);
         var lines = Lines(template).Split('\n').ToList();
@@ -126,6 +126,7 @@ public static partial class AiPrompt
             extraAt = extraAt < 0 ? output.Lines.FindLastIndex(line => line.StartsWith(Heading, StringComparison.Ordinal)) : extraAt;
             foreach (var values in data)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (values != data[0])
                 {
                     output.Lines.Add("");
@@ -155,6 +156,7 @@ public static partial class AiPrompt
             Insert(output.Lines, extraAt, "Dodatkowo", SecretRedactor.Text(Lines(options.Extra.Trim())));
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         return HideTokens(string.Join('\n', output.Lines), program);
 
         // Dane użyte poza oddzielonym blokiem, np. we własnym szablonie. Długie teksty dostają wtedy własne oddzielenie.

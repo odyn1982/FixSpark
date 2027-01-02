@@ -1,0 +1,73 @@
+PERF n=0 rows=3000 reused=3000 GET+=32 total=32 pairedMs=5.28 p95=8.19 heapMiB=17.26 privateMiB=32.70 oldLive=0/0 cache=3000
+REFRESH n=1 ms=69.2 req=33
+REFRESH n=2 ms=30.2 req=34
+REFRESH n=3 ms=26.8 req=35
+REFRESH n=4 ms=23.8 req=36
+PERF n=5 rows=3000 reused=3000 GET+=36 total=68 pairedMs=6.12 p95=9.07 heapMiB=25.14 privateMiB=62.00 oldLive=0/100 cache=3000
+REFRESH n=5 ms=181.2 req=68
+REFRESH n=6 ms=32.6 req=69
+REFRESH n=7 ms=53.8 req=70
+REFRESH n=8 ms=125.4 req=71
+REFRESH n=9 ms=33.6 req=72
+PERF n=10 rows=3000 reused=3000 GET+=36 total=104 pairedMs=4.90 p95=9.36 heapMiB=25.16 privateMiB=67.66 oldLive=0/200 cache=3000
+REFRESH n=10 ms=204.3 req=104
+REFRESH n=11 ms=25.4 req=105
+REFRESH n=12 ms=30.1 req=106
+REFRESH n=13 ms=29.2 req=107
+REFRESH n=14 ms=33.8 req=108
+PERF n=15 rows=3000 reused=3000 GET+=36 total=140 pairedMs=9.51 p95=11.24 heapMiB=25.18 privateMiB=70.03 oldLive=0/300 cache=3000
+REFRESH n=15 ms=201.2 req=140
+REFRESH n=16 ms=26.8 req=141
+REFRESH n=17 ms=31.2 req=142
+REFRESH n=18 ms=81.5 req=143
+REFRESH n=19 ms=37.3 req=144
+PERF n=20 rows=3000 reused=3000 GET+=36 total=176 pairedMs=8.61 p95=9.66 heapMiB=25.19 privateMiB=70.39 oldLive=0/400 cache=3000
+REFRESH n=20 ms=221.0 req=176
+REFRESH n=21 ms=37.1 req=177
+REFRESH n=22 ms=26.6 req=178
+REFRESH n=23 ms=36.3 req=179
+REFRESH n=24 ms=34.4 req=180
+PERF n=25 rows=3000 reused=3000 GET+=36 total=212 pairedMs=8.77 p95=11.02 heapMiB=25.21 privateMiB=72.47 oldLive=0/500 cache=3000
+REFRESH n=25 ms=215.4 req=212
+REFRESH n=26 ms=30.9 req=213
+REFRESH n=27 ms=31.1 req=214
+REFRESH n=28 ms=30.3 req=215
+REFRESH n=29 ms=31.0 req=216
+PERF n=30 rows=3000 reused=3000 GET+=36 total=248 pairedMs=8.76 p95=10.02 heapMiB=25.34 privateMiB=74.11 oldLive=0/600 cache=3000
+REFRESH n=30 ms=174.4 req=248
+REFRESH n=31 ms=33.1 req=249
+REFRESH n=32 ms=37.5 req=250
+REFRESH n=33 ms=31.7 req=251
+REFRESH n=34 ms=36.0 req=252
+PERF n=35 rows=3000 reused=3000 GET+=36 total=284 pairedMs=9.19 p95=10.68 heapMiB=29.23 privateMiB=68.74 oldLive=0/700 cache=3000
+REFRESH n=35 ms=155.4 req=284
+REFRESH n=36 ms=26.3 req=285
+REFRESH n=37 ms=36.2 req=286
+REFRESH n=38 ms=41.1 req=287
+REFRESH n=39 ms=31.2 req=288
+PERF n=40 rows=3000 reused=3000 GET+=36 total=320 pairedMs=5.67 p95=8.97 heapMiB=29.24 privateMiB=71.25 oldLive=0/800 cache=3000
+REFRESH n=40 ms=153.0 req=320
+REFRESH n=41 ms=50.3 req=321
+REFRESH n=42 ms=32.1 req=322
+REFRESH n=43 ms=30.6 req=323
+REFRESH n=44 ms=32.8 req=324
+PERF n=45 rows=3000 reused=3000 GET+=36 total=356 pairedMs=4.14 p95=6.07 heapMiB=29.26 privateMiB=71.00 oldLive=0/900 cache=3000
+REFRESH n=45 ms=153.7 req=356
+REFRESH n=46 ms=43.9 req=357
+REFRESH n=47 ms=29.4 req=358
+REFRESH n=48 ms=31.3 req=359
+REFRESH n=49 ms=29.6 req=360
+PERF n=50 rows=3000 reused=3000 GET+=36 total=392 pairedMs=3.57 p95=9.99 heapMiB=29.28 privateMiB=70.51 oldLive=0/1000 cache=3000
+REFRESH n=50 ms=145.0 req=392
+REFRESH n=51 ms=36.2 req=393
+REFRESH n=52 ms=23.4 req=394
+REFRESH n=53 ms=27.9 req=395
+REFRESH n=54 ms=27.7 req=396
+PERF n=55 rows=3000 reused=3000 GET+=36 total=428 pairedMs=3.66 p95=5.24 heapMiB=29.30 privateMiB=70.00 oldLive=0/1100 cache=3000
+REFRESH n=55 ms=151.1 req=428
+REFRESH n=56 ms=24.0 req=429
+REFRESH n=57 ms=22.1 req=430
+REFRESH n=58 ms=27.5 req=431
+REFRESH n=59 ms=21.3 req=432
+PERF n=60 rows=3000 reused=3000 GET+=36 total=464 pairedMs=3.83 p95=4.77 heapMiB=29.31 privateMiB=71.45 oldLive=0/1200 cache=3000
+REFRESH n=60 ms=123.2 req=464

@@ -82,6 +82,46 @@ public sealed class IssueCache(string folder)
         }
     }
 
+
+    private string PendingReply(IssueItem issue) => Path.Combine(_folder, "odpowiedzi",
+        $"{Path.GetFileNameWithoutExtension(FilePath(issue.Repository))}-{issue.Number}.txt");
+
+    internal string? PreviousReply(IssueItem issue)
+    {
+        var path = PendingReply(issue);
+        return File.Exists(path) ? File.ReadAllText(path) : null;
+    }
+
+    internal void RememberReply(IssueItem issue, string? id)
+    {
+        var path = PendingReply(issue);
+        if (id is null)
+        {
+            SafeFile.TryDelete(path);
+            return;
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        SafeFile.WriteText(path, id);
+    }
+
+    internal void RememberEdit(IssueSource source, string? title, string? description)
+    {
+        var path = Path.Combine(_folder, "edycje");
+        var issue = source.Data;
+        var name = Path.GetFileNameWithoutExtension(FilePath(issue.Repository));
+        var entry = new
+        {
+            issue.Repository, issue.Number, issue.UpdatedAt,
+            Before = new { Title = SecretRedactor.Text(source.RawTitle), Body = SecretRedactor.Data(source.RawBody) },
+            Proposed = new { Title = title is null ? null : SecretRedactor.Text(title),
+                Description = description is null ? null : SecretRedactor.Data(description) },
+        };
+        lock (_writing)
+        {
+            Directory.CreateDirectory(path);
+            SafeFile.WriteText(Path.Combine(path, $"{name}-{issue.Number}.json"), JsonSerializer.Serialize(entry, Json));
+        }
+    }
     // Nazwa repozytorium ma tylko litery, cyfry, „.”, „_” i „-”, więc nadaje się na nazwę pliku.
     private string FilePath(string repository) => Path.Combine(_folder, repository.ToLowerInvariant().Replace("/", "__") + ".json");
 }

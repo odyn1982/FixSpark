@@ -27,6 +27,7 @@ internal static class AttachmentFiles
     /// <summary>Sama nazwa pliku, bez folderu i bez znaków, których nie przyjmuje Windows.</summary>
     public static string SafeName(string name)
     {
+        name = SecretRedactor.Text(name).Replace("***", "ukryto", StringComparison.Ordinal);
         name = Clean(name[(name.LastIndexOfAny(['/', '\\']) + 1)..]);
         if (name.Length == 0)
         {

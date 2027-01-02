@@ -54,14 +54,20 @@ Repozytorium, którego nie ma na liście, dodasz przyciskiem „Dodaj ręcznie�
 4. „Pokaż, co wyślę” pokazuje całe zgłoszenie, zanim wyjdzie.
 5. Naciśnij „Wyślij zgłoszenie”.
 
-- Bez internetu zgłoszenie czeka i wychodzi samo, gdy internet wróci, a FixSpark jest włączony.
+- Bez internetu zgłoszenie czeka i wychodzi samo po odzyskaniu połączenia, jeśli cel i zakres zgody się zgadzają.
+- Przy zmianie odbiorcy, zmianie profilu lub starszym wpisie bez potwierdzonego miejsca sprawdź oba repozytoria przed zatwierdzeniem. Wcześniejsze pliki mogą pozostać w poprzednim miejscu.
+- Po utracie odpowiedzi lub przywróceniu kopii FixSpark szuka już wysłanego wpisu. Jeśli go nie znajdzie, sprawdź GitHub przed wybraniem „Wyślij mimo to”. Ponowienie może utworzyć drugi wpis.
+- Publikacja pełnego opisu, linków lub danych programu w publicznych plikach wymaga osobnego potwierdzenia.
 - „Zapisz do pliku…” robi archiwum zip i niczego nie wysyła.
+- FixSpark zapisuje szkic z zamaskowanymi rozpoznanymi sekretami. Sprawdź treść po ponownym otwarciu. Zakończenie sesji Windows może wymagać ponowienia po zapisaniu szkicu.
 - Niedokończone zgłoszenie zapisuje się samo i wraca po ponownym otwarciu, także z danymi z innego programu.
 - Każde zgłoszenie ma Twoje imię i wersję Windows, a w prywatnym repozytorium także nazwę komputera. Imię zmienisz w Ustawieniach w polu „Twoje imię w zgłoszeniach”. Pod nim możesz wyłączyć „Dodawaj nazwę komputera”.
 - Przy publicznym repozytorium zgłoszenie z Twoim imieniem, zdjęcia, dziennik i dane z innego programu, na przykład ceny i koszty, zobaczy każdy w internecie. FixSpark pyta wtedy o zgodę przed każdą wysyłką. Gdy publiczne jest tylko osobne repozytorium na pliki, każdy zobaczy same pliki. Zgoda dotyczy tylko tego, o co było pytanie: gdy przed wysłaniem publiczne okaże się coś jeszcze, FixSpark zapyta jeszcze raz. Zgłoszenie bez zgody czeka i samo nie wyjdzie.
 - FixSpark ukrywa w tekście rozpoznane hasła, tokeny i klucze, a w dzienniku i danych z innego programu także adresy e-mail i nazwę konta Windows w ścieżkach. Nie rozpozna jednak wszystkiego. Na zdjęciach nie ukrywa niczego. Sprawdź je przed wysłaniem.
 
 ## Lista zgłoszeń
+
+Przy edycji tekstu możesz wybrać propozycję w komentarzu. Pozostawia ona tytuł, opis i pozostałe pola bez zmian. Przy bezpośrednim zapisie ktoś może zmienić tekst po ostatnim sprawdzeniu. Poprzedni tekst i proponowane zmiany po zamaskowaniu rozpoznanych sekretów znajdziesz w `zgloszenia\edycje` w folderze danych. Przechowywana jest ostatnia próba dla danego numeru. Folder `zgloszenia\odpowiedzi` przechowuje identyfikatory niepotwierdzonych komentarzy.
 
 Główne okno pokazuje zgłoszenia ze wszystkich programów, także te dodane wprost na GitHubie.
 
@@ -144,7 +150,7 @@ W rejestrze Windows zostaje jeden wpis `HKEY_CURRENT_USER\Software\FixSpark`. Mo
 Ta część jest dla programisty. Inny program może otworzyć FixSpark z gotowymi danymi:
 
 ```
-FixSpark.exe --program "Mój program" --dane "C:\Users\…\AppData\Local\Temp\zgloszenie.json"
+FixSpark.exe --program "Mój program" --dane "%TEMP%\zgloszenie.json"
 ```
 
 - `--program` to nazwa z listy w FixSparku albo nazwa repozytorium. Wielkość liter, spacje, kropki i znaki „-” i „_” nie mają znaczenia, więc „Moj Program” pasuje do „Moj-Program”.

@@ -1,0 +1,1 @@
+<Project><ItemGroup Condition="'$(MSBuildProjectName)' == 'FixSpark'"><PackageReference Remove="System.Security.Cryptography.ProtectedData"/></ItemGroup></Project>

@@ -364,6 +364,15 @@ public sealed partial class IssueDetailsViewModel : ObservableObject
                 {
                     comment = await SendAsync(options);
                 }
+                catch (RepeatReplyException ex)
+                {
+                    if (_dialogs.Ask("Ponowić odpowiedź?", ex.Message, "Wyślij mimo to", "Nie wysyłaj") != 0)
+                    {
+                        SayUncertain(ex.Message);
+                        return;
+                    }
+                    options = options with { AllowRepeat = true };
+                }
                 catch (PublicRepositoryException ex)
                 {
                     if (_dialogs.Ask(PublicParts.Heading(ex.Part), $"{ex.Message} {Who(ex.Part)}", "Wyślij publicznie", "Nie wysyłaj") != 0)

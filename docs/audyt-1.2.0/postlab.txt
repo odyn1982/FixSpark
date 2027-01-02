@@ -1,0 +1,208 @@
+CUT-A 1- GET repo D1 Q1+3 C0 0/0/0/0 HTTP=1 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=15 PUT=3/3 POST=1/1 OK=True
+CUT-A 1+ GET repo D1 Q1+3 C0 0/0/0/0 HTTP=1 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=15 PUT=3/3 POST=1/1 OK=True
+CUT-A 2- GET zgloszenia-pliki D1 Q1+3 C0 0/0/0/0 HTTP=2 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=16 PUT=3/3 POST=1/1 OK=True
+CUT-A 2+ GET zgloszenia-pliki D1 Q1+3 C0 0/0/0/0 HTTP=2 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=16 PUT=3/3 POST=1/1 OK=True
+CUT-A 3- POST trees D1 Q1+3 C0 0/0/0/0 HTTP=3 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=17 PUT=3/3 POST=1/1 OK=True
+CUT-A 3+ POST trees D1 Q1+3 C0 0/0/0/0 HTTP=3 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=17 PUT=3/3 POST=1/1 OK=True
+CUT-A 4- POST commits D1 Q1+3 C0 0/0/0/0 HTTP=4 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=18 PUT=3/3 POST=1/1 OK=True
+CUT-A 4+ POST commits D1 Q1+3 C0 0/0/0/0 HTTP=4 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=18 PUT=3/3 POST=1/1 OK=True
+CUT-A 5- POST refs D1 Q1+3 C0 0/0/0/0 HTTP=5 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=19 PUT=3/3 POST=1/1 OK=True
+CUT-A 5+ POST refs D1 Q1+3 C0 0/0/0/0 HTTP=5 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=16 PUT=3/3 POST=1/1 OK=True
+CUT-A 6- GET repo D1 Q1+3 C0 0/0/0/0 HTTP=6 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=17 PUT=3/3 POST=1/1 OK=True
+CUT-A 6+ GET repo D1 Q1+3 C0 0/0/0/0 HTTP=6 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=17 PUT=3/3 POST=1/1 OK=True
+CUT-A 7- PUT a.png D1 Q1+3 C0 0/0/0/0 HTTP=7 PUT=1/0 POST=0/0 => D0 Q0+0 C0 - HTTP=18 PUT=4/3 POST=1/1 OK=True
+CUT-A 7+ PUT a.png D1 Q1+3 C0 0/0/0/0 HTTP=7 PUT=1/1 POST=0/0 => D0 Q0+0 C0 - HTTP=20 PUT=4/3 POST=1/1 OK=True
+CUT-A 8- GET repo D1 Q1+3 C0 1/0/0/0 HTTP=8 PUT=1/1 POST=0/0 => D0 Q0+0 C0 - HTTP=17 PUT=3/3 POST=1/1 OK=True
+CUT-A 8+ GET repo D1 Q1+3 C0 1/0/0/0 HTTP=8 PUT=1/1 POST=0/0 => D0 Q0+0 C0 - HTTP=17 PUT=3/3 POST=1/1 OK=True
+CUT-A 9- PUT b.txt D1 Q1+3 C0 1/0/0/0 HTTP=9 PUT=2/1 POST=0/0 => D0 Q0+0 C0 - HTTP=18 PUT=4/3 POST=1/1 OK=True
+CUT-A 9+ PUT b.txt D1 Q1+3 C0 1/0/0/0 HTTP=9 PUT=2/2 POST=0/0 => D0 Q0+0 C0 - HTTP=20 PUT=4/3 POST=1/1 OK=True
+CUT-A 10- GET repo D1 Q1+3 C0 2/0/0/0 HTTP=10 PUT=2/2 POST=0/0 => D0 Q0+0 C0 - HTTP=17 PUT=3/3 POST=1/1 OK=True
+CUT-A 10+ GET repo D1 Q1+3 C0 2/0/0/0 HTTP=10 PUT=2/2 POST=0/0 => D0 Q0+0 C0 - HTTP=17 PUT=3/3 POST=1/1 OK=True
+CUT-A 11- PUT dziennik.txt D1 Q1+3 C0 2/0/0/0 HTTP=11 PUT=3/2 POST=0/0 => D0 Q0+0 C0 - HTTP=18 PUT=4/3 POST=1/1 OK=True
+CUT-A 11+ PUT dziennik.txt D1 Q1+3 C0 2/0/0/0 HTTP=11 PUT=3/3 POST=0/0 => D0 Q0+0 C0 - HTTP=20 PUT=4/3 POST=1/1 OK=True
+CUT-A 12- GET issue-types D1 Q1+3 C0 3/0/0/0 HTTP=12 PUT=3/3 POST=0/0 => D0 Q0+0 C0 - HTTP=16 PUT=3/3 POST=1/1 OK=True
+CUT-A 12+ GET issue-types D1 Q1+3 C0 3/0/0/0 HTTP=12 PUT=3/3 POST=0/0 => D0 Q0+0 C0 - HTTP=16 PUT=3/3 POST=1/1 OK=True
+CUT-A 13- GET repo D1 Q1+3 C0 3/0/0/0 HTTP=13 PUT=3/3 POST=0/0 => D0 Q0+0 C0 - HTTP=17 PUT=3/3 POST=1/1 OK=True
+CUT-A 13+ GET repo D1 Q1+3 C0 3/0/0/0 HTTP=13 PUT=3/3 POST=0/0 => D0 Q0+0 C0 - HTTP=17 PUT=3/3 POST=1/1 OK=True
+CUT-A 14- POST issues D1 Q1+3 C0 3/1/0/0 HTTP=14 PUT=3/3 POST=1/0 => D0 Q0+0 C0 - HTTP=21 PUT=3/3 POST=2/1 OK=True
+CUT-A 14+ POST issues D1 Q1+3 C0 3/1/0/0 HTTP=14 PUT=3/3 POST=1/1 => D0 Q0+0 C0 - HTTP=16 PUT=3/3 POST=1/1 OK=True
+CUT-S 1- GET repo D1 Q1+3 C0 0/0/0/0 HTTP=1 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=16 PUT=3/3 POST=1/1 OK=True
+CUT-S 1+ GET repo D1 Q1+3 C0 0/0/0/0 HTTP=1 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=16 PUT=3/3 POST=1/1 OK=True
+CUT-S 2- GET pliki D1 Q1+3 C0 0/0/0/0 HTTP=2 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=17 PUT=3/3 POST=1/1 OK=True
+CUT-S 2+ GET pliki D1 Q1+3 C0 0/0/0/0 HTTP=2 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=17 PUT=3/3 POST=1/1 OK=True
+CUT-S 3- GET repo D1 Q1+3 C0 0/0/0/0 HTTP=3 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=18 PUT=3/3 POST=1/1 OK=True
+CUT-S 3+ GET repo D1 Q1+3 C0 0/0/0/0 HTTP=3 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=18 PUT=3/3 POST=1/1 OK=True
+CUT-S 4- GET pliki D1 Q1+3 C0 0/0/0/0 HTTP=4 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=19 PUT=3/3 POST=1/1 OK=True
+CUT-S 4+ GET pliki D1 Q1+3 C0 0/0/0/0 HTTP=4 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=19 PUT=3/3 POST=1/1 OK=True
+CUT-S 5- PUT a.png D1 Q1+3 C0 0/0/0/0 HTTP=5 PUT=1/0 POST=0/0 => D0 Q0+0 C0 - HTTP=20 PUT=4/3 POST=1/1 OK=True
+CUT-S 5+ PUT a.png D1 Q1+3 C0 0/0/0/0 HTTP=5 PUT=1/1 POST=0/0 => D0 Q0+0 C0 - HTTP=22 PUT=4/3 POST=1/1 OK=True
+CUT-S 6- GET repo D1 Q1+3 C0 1/0/0/0 HTTP=6 PUT=1/1 POST=0/0 => D0 Q0+0 C0 - HTTP=18 PUT=3/3 POST=1/1 OK=True
+CUT-S 6+ GET repo D1 Q1+3 C0 1/0/0/0 HTTP=6 PUT=1/1 POST=0/0 => D0 Q0+0 C0 - HTTP=18 PUT=3/3 POST=1/1 OK=True
+CUT-S 7- GET pliki D1 Q1+3 C0 1/0/0/0 HTTP=7 PUT=1/1 POST=0/0 => D0 Q0+0 C0 - HTTP=19 PUT=3/3 POST=1/1 OK=True
+CUT-S 7+ GET pliki D1 Q1+3 C0 1/0/0/0 HTTP=7 PUT=1/1 POST=0/0 => D0 Q0+0 C0 - HTTP=19 PUT=3/3 POST=1/1 OK=True
+CUT-S 8- PUT b.txt D1 Q1+3 C0 1/0/0/0 HTTP=8 PUT=2/1 POST=0/0 => D0 Q0+0 C0 - HTTP=20 PUT=4/3 POST=1/1 OK=True
+CUT-S 8+ PUT b.txt D1 Q1+3 C0 1/0/0/0 HTTP=8 PUT=2/2 POST=0/0 => D0 Q0+0 C0 - HTTP=22 PUT=4/3 POST=1/1 OK=True
+CUT-S 9- GET repo D1 Q1+3 C0 2/0/0/0 HTTP=9 PUT=2/2 POST=0/0 => D0 Q0+0 C0 - HTTP=18 PUT=3/3 POST=1/1 OK=True
+CUT-S 9+ GET repo D1 Q1+3 C0 2/0/0/0 HTTP=9 PUT=2/2 POST=0/0 => D0 Q0+0 C0 - HTTP=18 PUT=3/3 POST=1/1 OK=True
+CUT-S 10- GET pliki D1 Q1+3 C0 2/0/0/0 HTTP=10 PUT=2/2 POST=0/0 => D0 Q0+0 C0 - HTTP=19 PUT=3/3 POST=1/1 OK=True
+CUT-S 10+ GET pliki D1 Q1+3 C0 2/0/0/0 HTTP=10 PUT=2/2 POST=0/0 => D0 Q0+0 C0 - HTTP=19 PUT=3/3 POST=1/1 OK=True
+CUT-S 11- PUT dziennik.txt D1 Q1+3 C0 2/0/0/0 HTTP=11 PUT=3/2 POST=0/0 => D0 Q0+0 C0 - HTTP=20 PUT=4/3 POST=1/1 OK=True
+CUT-S 11+ PUT dziennik.txt D1 Q1+3 C0 2/0/0/0 HTTP=11 PUT=3/3 POST=0/0 => D0 Q0+0 C0 - HTTP=22 PUT=4/3 POST=1/1 OK=True
+CUT-S 12- GET issue-types D1 Q1+3 C0 3/0/0/0 HTTP=12 PUT=3/3 POST=0/0 => D0 Q0+0 C0 - HTTP=18 PUT=3/3 POST=1/1 OK=True
+CUT-S 12+ GET issue-types D1 Q1+3 C0 3/0/0/0 HTTP=12 PUT=3/3 POST=0/0 => D0 Q0+0 C0 - HTTP=18 PUT=3/3 POST=1/1 OK=True
+CUT-S 13- GET pliki D1 Q1+3 C0 3/0/0/0 HTTP=13 PUT=3/3 POST=0/0 => D0 Q0+0 C0 - HTTP=19 PUT=3/3 POST=1/1 OK=True
+CUT-S 13+ GET pliki D1 Q1+3 C0 3/0/0/0 HTTP=13 PUT=3/3 POST=0/0 => D0 Q0+0 C0 - HTTP=19 PUT=3/3 POST=1/1 OK=True
+CUT-S 14- GET repo D1 Q1+3 C0 3/0/0/0 HTTP=14 PUT=3/3 POST=0/0 => D0 Q0+0 C0 - HTTP=20 PUT=3/3 POST=1/1 OK=True
+CUT-S 14+ GET repo D1 Q1+3 C0 3/0/0/0 HTTP=14 PUT=3/3 POST=0/0 => D0 Q0+0 C0 - HTTP=20 PUT=3/3 POST=1/1 OK=True
+CUT-S 15- POST issues D1 Q1+3 C0 3/1/0/0 HTTP=15 PUT=3/3 POST=1/0 => D0 Q0+0 C0 - HTTP=24 PUT=3/3 POST=2/1 OK=True
+CUT-S 15+ POST issues D1 Q1+3 C0 3/1/0/0 HTTP=15 PUT=3/3 POST=1/1 => D0 Q0+0 C0 - HTTP=17 PUT=3/3 POST=1/1 OK=True
+L59 draft D1 Q0+0 C0 - HTTP=0 PUT=0/0 POST=0/0
+L59 lost D0 Q1+0 C0 0/1/0/0 HTTP=4 PUT=0/0 POST=1/1
+L59 hidden D0 Q1+0 C0 0/1/0/0 HTTP=6 PUT=0/0 POST=1/1
+L59 visible D0 Q0+0 C0 - HTTP=8 PUT=0/0 POST=1/1
+L61 draft D1 Q0+0 C0 - HTTP=0 PUT=0/0 POST=0/0
+L61 lost D0 Q1+0 C0 0/1/0/0 HTTP=4 PUT=0/0 POST=1/1
+L61 hidden D0 Q1+0 C0 0/1/1/0 HTTP=6 PUT=0/0 POST=1/1
+L61 visible D0 Q0+0 C0 - HTTP=8 PUT=0/0 POST=1/1
+L301 draft D1 Q0+0 C0 - HTTP=0 PUT=0/0 POST=0/0
+L301 lost D0 Q1+0 C0 0/1/0/0 HTTP=4 PUT=0/0 POST=1/1
+L301 hidden D0 Q1+0 C0 0/1/1/0 HTTP=6 PUT=0/0 POST=1/1
+L301 visible D0 Q0+0 C0 - HTTP=8 PUT=0/0 POST=1/1
+H403 response D0 Q1+0 C0 0/0/0/0 HTTP=4 PUT=0/0 POST=1/0
+H403 retry D0 Q0+0 C0 - HTTP=8 PUT=0/0 POST=2/1
+H429 response D0 Q1+0 C0 0/0/0/0 HTTP=4 PUT=0/0 POST=1/0
+H429 +29s D0 Q1+0 C0 0/0/0/0 HTTP=4 PUT=0/0 POST=1/0
+H429 retry D0 Q0+0 C0 - HTTP=8 PUT=0/0 POST=2/1
+H500 response D0 Q1+0 C0 0/1/0/0 HTTP=4 PUT=0/0 POST=1/0
+H500 retry D0 Q1+0 C0 0/1/1/0 HTTP=6 PUT=0/0 POST=1/0
+H422 response D0 Q0+0 C0 - HTTP=6 PUT=0/0 POST=2/1
+H422 created=True warning=True finalLabels=False
+H422 retry D0 Q0+0 C0 - HTTP=6 PUT=0/0 POST=2/1
+LOCK-PUT lock success=False D0 Q1+1 C0 0/0/0/0 HTTP=5 PUT=1/1 POST=0/0
+LOCK-PUT restart D0 Q0+0 C0 - HTTP=16 PUT=2/1 POST=1/1
+LOCK-POST lock success=True D0 Q1+1 C0 1/1/0/0 HTTP=9 PUT=1/1 POST=1/1
+LOCK-POST restart D0 Q0+0 C0 - HTTP=11 PUT=1/1 POST=1/1
+OFF offline D0 Q1+2 C0 0/0/0/0 HTTP=1 PUT=0/0 POST=0/0
+OFF partial D0 Q1+2 C0 1/0/0/0 HTTP=9 PUT=2/1 POST=0/0
+OFF concurrent delayed=True result=1 D0 Q0+0 C0 - HTTP=18 PUT=3/2 POST=1/1
+BAK sent D0 Q0+0 C0 - HTTP=4 PUT=0/0 POST=1/1
+BAK restore D0 Q1+0 C0 0/0/0/1 HTTP=4 PUT=0/0 POST=1/1
+BAK found=1 D0 Q0+0 C0 - HTTP=6 PUT=0/0 POST=1/1
+BAK-OLD same session done=True D0 Q1+0 C0 0/0/0/1 HTTP=4 PUT=0/0 POST=1/1
+BAK-OLD tick D0 Q0+0 C0 - HTTP=4 PUT=0/0 POST=1/1
+ROUTE pre=ktos/repo saved=ktos/repo post= prompts=0 n=1
+ROUTE D0 Q1+0 C0 0/0/1/0 HTTP=8 PUT=0/0 POST=0/0
+VISIBLE asks=Files D0 Q1+1 C0 0/0/1/0 HTTP=2 PUT=0/0 POST=0/0
+VISIBLE asks=All D0 Q1+1 C0 0/0/1/0 HTTP=4 PUT=0/0 POST=0/0
+VISIBLE granted D0 Q0+0 C0 - HTTP=13 PUT=1/1 POST=1/1
+TURN publicPUT=0 asks=True D0 Q1+2 C0 1/0/1/0 HTTP=7 PUT=1/1 POST=0/0
+TYPE computerInBody=False asks=True D0 Q1+0 C0 0/0/1/0 HTTP=3 PUT=0/0 POST=0/0
+LONG consent=Repozytorium na pliki jest publiczne Pliki ze zgłoszenia „LONG” zobaczy każdy w internecie. Dotyczy to: plik „opis.txt”. Samo Issue jest w prywatnym repozytorium. Pliki mogą zawierać pełny opis, linki i dane z programu. Wyślij publicznie|Nie wysyłaj | Pełna treść w publicznych plikach Każdy w internecie zobaczy w repozytorium „ktos/pliki” również pełny opis (opis.txt). Opublikuj pełną treść|Nie wysyłaj previewTXT=1 publicFull=False
+REDACT draftRaw=False previewBody=False previewName=False
+REDACT blocked=True
+REDACT inPutPath=False inBodyUrl=False inLabels=False
+BYTES success=False linkedOther=False D0 Q1+1 C0 0/0/0/0 HTTP=12 PUT=2/1 POST=0/0
+CFG p1 ktos/repo missing=0
+CFG p2 ktos/pliki missing=0
+FLOW Bug target=ktos/pliki prev=a.txt (3 B)|zrzut-1.png (68 B) ZIP=a.txt:3|zrzut-1.png:68 HTTPexport=0
+FLOW draft D1 Q0+0 C0 - HTTP=12 PUT=0/0 POST=0/0
+FLOW reloaded=Bug target=p2 ctx=True version=True bytes=3,68 text=True
+FLOW body=True kind=True sent=/repos/ktos/pliki/issues bytesOK=True
+FLOW sent D0 Q0+0 C0 - HTTP=33 PUT=2/2 POST=1/1
+FLOW Idea target=ktos/pliki prev=a.txt (3 B)|zrzut-1.png (68 B) ZIP=a.txt:3|zrzut-1.png:68 HTTPexport=0
+FLOW draft D1 Q0+0 C0 - HTTP=36 PUT=2/2 POST=1/1
+FLOW reloaded=Idea target=p2 ctx=True version=True bytes=3,68 text=True
+FLOW body=True kind=True sent=/repos/ktos/pliki/issues bytesOK=True
+FLOW sent D0 Q0+0 C0 - HTTP=54 PUT=4/4 POST=2/2
+BULK cancel writes=0
+BULK server=status: w trakcie|status: w trakcie| list=match B:W trakcie|match A:W trakcie|other:Nowe writes=/repos/ktos/pliki/issues/7/labels|/repos/ktos/repo/issues/7/labels
+BULK refresh D0 Q0+0 C2 - HTTP=15 PUT=0/0 POST=0/3
+EDIT decline=True patches=0
+EDIT accept=True rest=True comments=1
+EDIT reply comments=2
+EDIT race mine=False newFile=True prompts=1 comments=2
+AI GPT copied=True containsTitle=True writes=0 opened=https://chatgpt.com/codex
+AI persist=status: w trakcie,model: GPT opened=1
+BULK offline rows=3 errors=1
+CONSENT decline hasTitle=True D1 Q0+0 C0 - HTTP=6 PUT=0/0 POST=0/0
+RESTART ask D0 Q1+0 C0 0/0/1/0 HTTP=7 PUT=0/0 POST=0/0
+RESTART offline canAgree=False canRetry=True status=Nie można połączyć się z GitHubem. Sprawdź internet. Czeka na Twoją zgodę.
+DRAFT lock closed=False prompts=1 hasOld=True
+DRAFT unlocked closed=True recovered=True
+EDIT-public firstError=True prompts=2 V2=False
+REPLY stale POST=1 created=1
+LARGE accepted=26214400 draft=26214400 ms=225
+PERF n=0 rows=3000 reused=3000 GET+=32 total=32 pairedMs=4.26 p95=5.90 heapMiB=18.73 privateMiB=139.04 oldLive=0/0 cache=3000
+REFRESH n=1 ms=32.2 req=33
+REFRESH n=2 ms=34.4 req=34
+REFRESH n=3 ms=146.5 req=35
+REFRESH n=4 ms=40.9 req=36
+PERF n=5 rows=3000 reused=3000 GET+=36 total=68 pairedMs=5.26 p95=7.31 heapMiB=26.35 privateMiB=51.84 oldLive=0/100 cache=3000
+REFRESH n=5 ms=233.8 req=68
+REFRESH n=6 ms=38.6 req=69
+REFRESH n=7 ms=31.5 req=70
+REFRESH n=8 ms=33.5 req=71
+REFRESH n=9 ms=33.2 req=72
+PERF n=10 rows=3000 reused=3000 GET+=36 total=104 pairedMs=4.44 p95=7.71 heapMiB=30.34 privateMiB=74.37 oldLive=0/200 cache=3000
+REFRESH n=10 ms=219.9 req=104
+REFRESH n=11 ms=72.7 req=105
+REFRESH n=12 ms=39.3 req=106
+REFRESH n=13 ms=30.2 req=107
+REFRESH n=14 ms=30.7 req=108
+PERF n=15 rows=3000 reused=3000 GET+=36 total=140 pairedMs=4.63 p95=5.89 heapMiB=30.35 privateMiB=74.13 oldLive=0/300 cache=3000
+REFRESH n=15 ms=262.0 req=140
+REFRESH n=16 ms=29.9 req=141
+REFRESH n=17 ms=31.2 req=142
+REFRESH n=18 ms=30.7 req=143
+REFRESH n=19 ms=31.1 req=144
+PERF n=20 rows=3000 reused=3000 GET+=36 total=176 pairedMs=5.39 p95=7.35 heapMiB=30.36 privateMiB=77.88 oldLive=0/400 cache=3000
+REFRESH n=20 ms=208.8 req=176
+REFRESH n=21 ms=60.8 req=177
+REFRESH n=22 ms=30.6 req=178
+REFRESH n=23 ms=27.6 req=179
+REFRESH n=24 ms=27.8 req=180
+PERF n=25 rows=3000 reused=3000 GET+=36 total=212 pairedMs=5.10 p95=6.62 heapMiB=30.38 privateMiB=75.03 oldLive=0/500 cache=3000
+REFRESH n=25 ms=195.7 req=212
+REFRESH n=26 ms=29.8 req=213
+REFRESH n=27 ms=36.8 req=214
+REFRESH n=28 ms=59.8 req=215
+REFRESH n=29 ms=40.9 req=216
+PERF n=30 rows=3000 reused=3000 GET+=36 total=248 pairedMs=6.18 p95=11.71 heapMiB=30.40 privateMiB=77.84 oldLive=0/600 cache=3000
+REFRESH n=30 ms=195.8 req=248
+REFRESH n=31 ms=67.5 req=249
+REFRESH n=32 ms=39.8 req=250
+REFRESH n=33 ms=27.3 req=251
+REFRESH n=34 ms=924.1 req=252
+PERF n=35 rows=3000 reused=3000 GET+=36 total=284 pairedMs=11.06 p95=18.12 heapMiB=30.25 privateMiB=77.08 oldLive=0/700 cache=3000
+REFRESH n=35 ms=423.6 req=284
+REFRESH n=36 ms=396.3 req=285
+REFRESH n=37 ms=464.8 req=286
+REFRESH n=38 ms=866.1 req=287
+REFRESH n=39 ms=619.0 req=288
+PERF n=40 rows=3000 reused=3000 GET+=36 total=320 pairedMs=16.91 p95=112.05 heapMiB=30.26 privateMiB=77.14 oldLive=0/800 cache=3000
+REFRESH n=40 ms=629.3 req=320
+REFRESH n=41 ms=300.0 req=321
+REFRESH n=42 ms=47.6 req=322
+REFRESH n=43 ms=48.2 req=323
+REFRESH n=44 ms=47.4 req=324
+PERF n=45 rows=3000 reused=3000 GET+=36 total=356 pairedMs=4.74 p95=79.76 heapMiB=30.28 privateMiB=76.74 oldLive=0/900 cache=3000
+REFRESH n=45 ms=704.8 req=356
+REFRESH n=46 ms=191.2 req=357
+REFRESH n=47 ms=95.0 req=358
+REFRESH n=48 ms=171.8 req=359
+REFRESH n=49 ms=595.1 req=360
+PERF n=50 rows=3000 reused=3000 GET+=36 total=392 pairedMs=1.79 p95=8.72 heapMiB=34.14 privateMiB=84.62 oldLive=0/1000 cache=3000
+REFRESH n=50 ms=405.5 req=392
+REFRESH n=51 ms=60.6 req=393
+REFRESH n=52 ms=50.4 req=394
+REFRESH n=53 ms=52.3 req=395
+REFRESH n=54 ms=65.8 req=396
+PERF n=55 rows=3000 reused=3000 GET+=36 total=428 pairedMs=2.15 p95=6.50 heapMiB=34.17 privateMiB=85.33 oldLive=0/1100 cache=3000
+REFRESH n=55 ms=131.9 req=428
+REFRESH n=56 ms=109.6 req=429
+REFRESH n=57 ms=123.4 req=430
+REFRESH n=58 ms=112.7 req=431
+REFRESH n=59 ms=65.6 req=432
+PERF n=60 rows=3000 reused=3000 GET+=36 total=464 pairedMs=1.52 p95=4.60 heapMiB=34.03 privateMiB=88.84 oldLive=0/1200 cache=3000
+REFRESH n=60 ms=168.5 req=464
+AI valid=100/100 p95=0.06ms chars=1280288

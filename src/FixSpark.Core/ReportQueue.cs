@@ -12,7 +12,38 @@ namespace FixSpark.Core;
 /// <param name="NeedsConsent">Czeka na zgodę osoby, więc samo nie wyjdzie.</param>
 /// <param name="IsRestored">Wróciło z kopii zapasowej, więc mogło już kiedyś wyjść. Wysyłka najpierw szuka go na GitHubie.</param>
 /// <param name="Repository">Dokąd miało iść w chwili wysłania; program może mieć potem inne. Null, gdy nie wiadomo.</param>
-public sealed record QueuedReport(Report Report, IReadOnlyList<SentAttachment> Sent, UncertainIssue? Uncertain, string? LastError, bool NeedsConsent = false, bool IsRestored = false, string? Repository = null);
+public sealed record QueuedReport(Report Report, IReadOnlyList<SentAttachment> Sent, UncertainIssue? Uncertain, string? LastError, bool NeedsConsent = false, bool IsRestored = false, string? Repository = null)
+{
+    public ReportDestination? Destination { get; init; }
+    public UncertainIssue? ApprovedAttempt { get; init; }
+}
+
+/// <summary>Plan zapisu bez tokenów. Numery GitHub mogą być nieznane przy pracy offline.</summary>
+public sealed record ReportDestination(string? Issues, string? Files, long? IssuesId = null, long? FilesId = null, bool? OwnBranch = null, string? Branch = null, string? Profile = null)
+{
+    internal static ReportDestination For(AppConfig config, ProgramProfile program, RepositoryCheck? check)
+    {
+        var issues = ProgramProfile.ParseRepository(program.IssuesRepository);
+        var files = program.SeparateFiles ? ProgramProfile.ParseRepository(program.FilesRepository) : issues;
+        var own = files is not null && (string.Equals(issues, files, StringComparison.OrdinalIgnoreCase)
+            || config.Programs.Any(other => ReportSender.IsRepository(other, files)));
+        return new(issues ?? "", files ?? "", check?.IssuesId, check?.FilesId, own, own ? ReportSender.FilesBranch : check?.FilesBranch, program.Id);
+    }
+
+    internal bool Matches(ReportDestination actual, bool withFiles) =>
+        (Profile is null || Profile == actual.Profile) && Same(Issues, IssuesId, actual.Issues, actual.IssuesId)
+        && (!withFiles || (Same(Files, FilesId, actual.Files, actual.FilesId)
+            && (Branch is null || Branch == actual.Branch)
+            && (OwnBranch is null || OwnBranch == actual.OwnBranch)));
+
+    private static bool Same(string? name, long? id, string? current, long? number) =>
+        id.HasValue ? id == number : name is null || string.Equals(name, current, StringComparison.OrdinalIgnoreCase);
+
+    internal string Describe() => $"Issues „{Issues ?? "?"}” (ID {IssuesId?.ToString() ?? "?"}), pliki „{Files ?? "?"}” (ID {FilesId?.ToString() ?? "?"})"
+        + (Branch is null ? "" : $" na gałęzi {Branch}");
+}
+
+public sealed record DestinationChange(ReportDestination? Previous, ReportDestination Next);
 
 /// <summary>Gdzie i kiedy mogło powstać Issue, którego numeru nie znamy.</summary>
 /// <param name="RepositoryId">Zero, gdy zgłoszenie wróciło z kopii zapasowej, a w niej jest tylko nazwa.</param>
@@ -52,7 +83,7 @@ public sealed partial class ReportQueue
     private readonly SemaphoreSlim _adding = new(1);
     private readonly Lock _marking = new();
     private readonly Lock _drafting = new();
-    private readonly Dictionary<AttachmentSource, string> _draftFiles = [];
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<AttachmentSource, string> _draftFiles = new();
 
     /// <summary>Otwiera kolejkę i usuwa resztki przerwanych zapisów starsze niż doba.</summary>
     public ReportQueue(string folder)
@@ -78,7 +109,7 @@ public sealed partial class ReportQueue
     /// <exception cref="AttachmentUnreadableException">Nie da się odczytać załącznika.</exception>
     /// <exception cref="AttachmentLimitException">Plików jest ponad 10 albo któryś ma ponad 25 MB.</exception>
     /// <exception cref="InvalidOperationException">To zgłoszenie już jest w kolejce.</exception>
-    public async Task AddAsync(Report report, IReadOnlyList<AttachmentSource> files, CancellationToken cancellationToken, string? repository = null)
+    public async Task AddAsync(Report report, IReadOnlyList<AttachmentSource> files, CancellationToken cancellationToken, string? repository = null, ReportDestination? destination = null)
     {
         var target = ReportFolder(report.Id);
         if (files.Count > ReportText.MaxAttachments)
@@ -106,16 +137,25 @@ public sealed partial class ReportQueue
                 foreach (var file in AttachmentFiles.Prepare(report, files))
                 {
                     await using var stream = new FileStream(
-                        Path.Combine(target, "pliki", file.FileName), FileMode.CreateNew, FileAccess.Write);
+                        Path.Combine(target, "pliki", file.FileName), FileMode.CreateNew, FileAccess.ReadWrite);
                     var size = await AttachmentFiles
                         .CopyAsync(file, stream, cancellationToken, ReportText.MaxAttachmentBytes)
                         .ConfigureAwait(false);
                     stream.Flush(flushToDisk: true);
-                    attachments.Add(new ReportAttachment(file.FileName, size, file.IsImage));
+                    stream.Position = 0;
+                    var hash = await System.Security.Cryptography.SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
+                    attachments.Add(new ReportAttachment(file.FileName, size, file.IsImage)
+                    {
+                        Sha256 = Convert.ToHexString(hash),
+                        CopyOf = attachments.Count < files.Count ? null : file.FileName,
+                    });
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
-                Write(new QueuedReport(WithoutSecrets(report) with { Attachments = attachments }, [], null, null, Repository: repository));
+                Write(new QueuedReport(WithoutSecrets(report) with { Attachments = attachments }, [], null, null, Repository: repository)
+                {
+                    Destination = destination ?? new ReportDestination(repository, null),
+                });
             }
             catch
             {
@@ -160,7 +200,7 @@ public sealed partial class ReportQueue
 
     /// <summary>Zapamiętuje, że Issue mogło już powstać, i gdzie. Wywołaj przed każdym wysłaniem Issue.</summary>
     /// <returns>Fałsz = nic nie zostało zapisane i Issue nie wolno wysłać, bo mogłoby powstać dwa razy.</returns>
-    public bool MarkUncertain(string id, UncertainIssue attempt) => Change(id, queued => queued with { Uncertain = attempt });
+    public bool MarkUncertain(string id, UncertainIssue attempt) => Change(id, queued => queued with { Uncertain = attempt, ApprovedAttempt = null });
 
     /// <summary>Zapamiętuje, że ostatnia próba na pewno nie utworzyła Issue, bo GitHub odmówił.</summary>
     /// <returns>Fałsz, gdy zgłoszenia nie ma w kolejce albo nie da się go odczytać; nic nie zostało zapisane.</returns>
@@ -172,7 +212,18 @@ public sealed partial class ReportQueue
     /// <param name="seen">Próba, którą widziała osoba: <see cref="ReportResult.UncertainAttempt"/>. Nowszej zgoda nie dotyczy.</param>
     /// <returns>Fałsz, gdy zgłoszenia nie ma w kolejce, nie da się go odczytać albo była już inna próba; nic nie zostało zapisane.</returns>
     public bool AllowResend(string id, UncertainIssue seen) =>
-        Change(id, queued => queued.Uncertain == seen ? queued with { Uncertain = null, NeedsConsent = false, Repository = null } : null);
+        Change(id, queued => queued.Uncertain == seen ? queued with { Uncertain = null, ApprovedAttempt = seen, NeedsConsent = false, IsRestored = false } : null);
+
+    internal bool Bind(string id, ReportDestination? previous, ReportDestination next, bool confirmed) =>
+        Change(id, queued => queued.Uncertain is not null || queued.Destination != previous ? null : queued with
+        {
+            Destination = next,
+            Repository = next.Issues,
+            Sent = confirmed ? [] : queued.Sent,
+            Report = confirmed ? queued.Report with { PublicAllowed = PublicPart.None, CopiesAllowed = false } : queued.Report,
+            NeedsConsent = !confirmed && queued.NeedsConsent,
+            IsRestored = !confirmed && queued.IsRestored,
+        });
 
     /// <summary>Zapamiętuje powód, dla którego zgłoszenie dalej czeka.</summary>
     /// <param name="needsConsent">Brakuje zgody osoby. Inny powód później, np. brak internetu, tego nie zmienia.</param>
@@ -183,10 +234,10 @@ public sealed partial class ReportQueue
     /// <summary>Zapamiętuje zgodę osoby na wysłanie tego zgłoszenia do publicznego repozytorium. Nazwa komputera wtedy znika.</summary>
     /// <param name="part">To, o co zapytało okno: <see cref="ReportResult.Public"/>. Dochodzi do wcześniejszej zgody.</param>
     /// <returns>Fałsz, gdy zgłoszenia nie ma w kolejce albo nie da się go odczytać; nic nie zostało zapisane.</returns>
-    public bool AllowPublic(string id, PublicPart part) =>
-        Change(id, queued => queued with
+    public bool AllowPublic(string id, PublicPart part, ReportDestination? seen = null) =>
+        Change(id, queued => seen is not null && seen != queued.Destination ? null : queued with
         {
-            Report = queued.Report with { PublicAllowed = queued.Report.PublicAllowed | part, Computer = "" },
+            Report = queued.Report with { PublicAllowed = queued.Report.PublicAllowed | part, CopiesAllowed = queued.Report.CopiesAllowed || part.HasFlag(PublicPart.Files), Computer = "" },
             NeedsConsent = false,
         });
 
@@ -225,7 +276,7 @@ public sealed partial class ReportQueue
         lock (_drafting)
         {
             Directory.CreateDirectory(DraftFilesFolder);
-            var entries = files.Select(file => new DraftEntry(file.FileName, file.IsImage, StoreInDraft(file))).ToList();
+            var entries = files.Select(file => new DraftEntry(SecretRedactor.Text(file.FileName), file.IsImage, StoreInDraft(file))).ToList();
             SafeFile.WriteText(DraftJson, JsonSerializer.Serialize(new DraftFile(WithoutSecrets(report), entries), Json));
 
             // Zbędne pliki znikają dopiero po zapisie, więc przerwany zapis zostawia cały poprzedni szkic.
@@ -282,7 +333,7 @@ public sealed partial class ReportQueue
                 }
 
                 var source = new AttachmentSource(entry.FileName, entry.IsImage, () => File.OpenRead(stored.FullName));
-                _draftFiles[source] = stored.Name;
+                _draftFiles.Add(source, stored.Name);
                 files.Add(source);
                 attachments.Add(new ReportAttachment(entry.FileName, stored.Length, entry.IsImage));
             }
@@ -323,7 +374,7 @@ public sealed partial class ReportQueue
                 stream.Flush(flushToDisk: true);
             }
 
-            _draftFiles[file] = name;
+            _draftFiles.AddOrUpdate(file, name);
             return name;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -466,8 +517,11 @@ public sealed partial class ReportQueue
             ? Directory.GetDirectories(_queue).Where(path => File.Exists(Path.Combine(path, ReportName))).Select(path => Path.GetFileName(path))
             : [];
 
-    private QueuedReport? TryRead(string id)
+    internal int Reads { get; private set; }
+
+    internal QueuedReport? TryRead(string id)
     {
+        Reads++;
         try
         {
             // Folder o innej nazwie, np. „kopia”, nie jest zgłoszeniem z tej kolejki; zostaje na dysku.
@@ -530,6 +584,17 @@ public sealed partial class ReportQueue
     /// <summary>Dane i dziennik trafiają na dysk już bez haseł. Tekst wpisany przez osobę zostaje bez zmian.</summary>
     private static Report WithoutSecrets(Report report) => report with
     {
+        ProgramName = SecretRedactor.Text(report.ProgramName),
+        Area = SecretRedactor.Text(report.Area),
+        Service = report.Service is null ? null : SecretRedactor.Text(report.Service),
+        AiModel = report.AiModel is null ? null : SecretRedactor.Text(report.AiModel),
+        Person = SecretRedactor.Text(report.Person),
+        Computer = SecretRedactor.Text(report.Computer),
+        ProgramVersion = report.ProgramVersion is null ? null : SecretRedactor.Text(report.ProgramVersion),
+        Title = SecretRedactor.Text(report.Title),
+        Description = SecretRedactor.Text(report.Description),
+        Links = [.. report.Links.Select(SecretRedactor.Text)],
+        Attachments = [.. report.Attachments.Select(file => file with { FileName = SecretRedactor.Text(file.FileName) })],
         Context = report.Context is null ? null : SecretRedactor.Data(report.Context),
         Log = report.Log is null ? null : SecretRedactor.Data(report.Log),
     };

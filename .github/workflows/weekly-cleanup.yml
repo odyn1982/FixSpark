@@ -80,7 +80,8 @@ jobs:
                           old_runs.add(item["id"])
                       elif item["conclusion"] == "failure":
                           failed_recent.add(item["id"])
-              published = [i for i in releases.values() if not i["draft"] and i["published_at"]]
+              # Stabilne wydania są źródłem aktualizacji. Retencja dotyczy tylko wersji próbnych.
+              published = [i for i in releases.values() if i.get("prerelease") is True and not i["draft"] and i["published_at"]]
               published.sort(key=lambda i: (i["published_at"], i["id"]), reverse=True)
               return old_runs, failed_recent, {i["id"] for i in published[3:]}
 
@@ -127,10 +128,12 @@ jobs:
                   if (item["status"] == "completed" and item["conclusion"] == "failure"
                           and item["run_attempt"] == runs[key]["run_attempt"]):
                       deleted_runs += remove(path)
+              if old_releases:
+                  old_releases &= plan({}, collect("releases"))[2]
               for key in sorted(old_releases):
                   path = f"releases/{key}"
                   entry = api(path)
-                  if not entry["draft"] and entry["published_at"] == releases[key]["published_at"]:
+                  if entry.get("prerelease") is True and not entry["draft"] and entry["published_at"] == releases[key]["published_at"]:
                       deleted_releases += remove(path)
               message += f" Usunięto {deleted_runs} uruchomień i {deleted_releases} wydań."
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:

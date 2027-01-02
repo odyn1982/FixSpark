@@ -1,0 +1,118 @@
+ROUTE pre=ktos/repo saved=ktos/repo post=/repos/ktos/pliki/issues prompts=0 n=1
+ROUTE D0 Q0+0 C0 - HTTP=10 PUT=0/0 POST=1/1
+VISIBLE asks=Files D0 Q1+1 C0 0/0/1/0 HTTP=2 PUT=0/0 POST=0/0
+VISIBLE asks=All D0 Q1+1 C0 0/0/1/0 HTTP=4 PUT=0/0 POST=0/0
+VISIBLE granted D0 Q0+0 C0 - HTTP=10 PUT=1/1 POST=1/1
+TURN publicPUT=1 asks=False D0 Q0+0 C0 - HTTP=7 PUT=2/2 POST=1/1
+TYPE computerInBody=True asks=False D0 Q0+0 C0 - HTTP=3 PUT=0/0 POST=1/1
+LONG consent=Repozytorium na pliki jest publiczne Pliki ze zgłoszenia „LONG” zobaczy każdy w internecie. Dotyczy to: plik „opis.txt”. Treść zgłoszenia zostaje w prywatnym repozytorium. Wyślij publicznie|Nie wysyłaj previewTXT=1 publicFull=True
+REDACT draftRaw=True previewBody=False previewName=True
+REDACT inPutPath=True inBodyUrl=True inLabels=True
+BYTES success=True linkedOther=True D0 Q0+0 C0 - HTTP=10 PUT=2/1 POST=1/1
+CFG p1 ktos/repo missing=0
+CFG p2 ktos/pliki missing=0
+FLOW Bug target=ktos/pliki prev=a.txt (3 B)|zrzut-1.png (68 B) ZIP=a.txt:3|zrzut-1.png:68 HTTPexport=0
+FLOW draft D1 Q0+0 C0 - HTTP=12 PUT=0/0 POST=0/0
+FLOW reloaded=Bug target=p2 ctx=True version=True bytes=3,68 text=True
+FLOW body=True kind=True sent=/repos/ktos/pliki/issues bytesOK=True
+FLOW sent D0 Q0+0 C0 - HTTP=31 PUT=2/2 POST=1/1
+FLOW Idea target=ktos/pliki prev=a.txt (3 B)|zrzut-1.png (68 B) ZIP=a.txt:3|zrzut-1.png:68 HTTPexport=0
+FLOW draft D1 Q0+0 C0 - HTTP=34 PUT=2/2 POST=1/1
+FLOW reloaded=Idea target=p2 ctx=True version=True bytes=3,68 text=True
+FLOW body=True kind=True sent=/repos/ktos/pliki/issues bytesOK=True
+FLOW sent D0 Q0+0 C0 - HTTP=50 PUT=4/4 POST=2/2
+BULK cancel writes=0
+BULK server=status: w trakcie|status: w trakcie| list=match B:W trakcie|match A:W trakcie|other:Nowe writes=/repos/ktos/pliki/issues/7/labels|/repos/ktos/repo/issues/7/labels
+BULK refresh D0 Q0+0 C2 - HTTP=15 PUT=0/0 POST=0/3
+EDIT decline=True patches=0
+EDIT accept=True rest=True comments=1
+EDIT reply comments=2
+EDIT race mine=True newFile=False prompts=0 comments=2
+AI GPT copied=True containsTitle=True writes=0 opened=https://chatgpt.com/codex
+AI persist=status: w trakcie,model: GPT opened=1
+BULK offline rows=3 errors=1
+L59 draft D1 Q0+0 C0 - HTTP=0 PUT=0/0 POST=0/0
+L59 lost D0 Q1+0 C0 0/1/0/0 HTTP=3 PUT=0/0 POST=1/1
+L59 hidden D0 Q1+0 C0 0/1/0/0 HTTP=5 PUT=0/0 POST=1/1
+L59 visible D0 Q0+0 C0 - HTTP=7 PUT=0/0 POST=1/1
+L61 draft D1 Q0+0 C0 - HTTP=0 PUT=0/0 POST=0/0
+L61 lost D0 Q1+0 C0 0/1/0/0 HTTP=3 PUT=0/0 POST=1/1
+L61 hidden D0 Q0+0 C0 - HTTP=7 PUT=0/0 POST=2/2
+L61 visible D0 Q0+0 C0 - HTTP=7 PUT=0/0 POST=2/2
+L301 draft D1 Q0+0 C0 - HTTP=0 PUT=0/0 POST=0/0
+L301 lost D0 Q1+0 C0 0/1/0/0 HTTP=3 PUT=0/0 POST=1/1
+L301 hidden D0 Q0+0 C0 - HTTP=7 PUT=0/0 POST=2/2
+L301 visible D0 Q0+0 C0 - HTTP=7 PUT=0/0 POST=2/2
+H403 response D0 Q1+0 C0 0/0/0/0 HTTP=3 PUT=0/0 POST=1/0
+H403 retry D0 Q0+0 C0 - HTTP=6 PUT=0/0 POST=2/1
+H429 response D0 Q1+0 C0 0/0/0/0 HTTP=3 PUT=0/0 POST=1/0
+H429 +29s D0 Q1+0 C0 0/0/0/0 HTTP=3 PUT=0/0 POST=1/0
+H429 retry D0 Q0+0 C0 - HTTP=6 PUT=0/0 POST=2/1
+H500 response D0 Q1+0 C0 0/1/0/0 HTTP=3 PUT=0/0 POST=1/0
+H500 retry D0 Q0+0 C0 - HTTP=7 PUT=0/0 POST=2/1
+H422 response D0 Q0+0 C0 - HTTP=4 PUT=0/0 POST=2/1
+H422 success=True finalLabels=False
+H422 retry D0 Q0+0 C0 - HTTP=4 PUT=0/0 POST=2/1
+LOCK-PUT lock success=False D0 Q1+1 C0 0/0/0/0 HTTP=3 PUT=1/1 POST=0/0
+LOCK-PUT restart D0 Q0+0 C0 - HTTP=10 PUT=2/1 POST=1/1
+LOCK-POST lock success=True D0 Q1+1 C0 1/1/0/0 HTTP=6 PUT=1/1 POST=1/1
+LOCK-POST restart D0 Q0+0 C0 - HTTP=8 PUT=1/1 POST=1/1
+OFF offline D0 Q1+2 C0 0/0/0/0 HTTP=1 PUT=0/0 POST=0/0
+OFF partial D0 Q1+2 C0 1/0/0/0 HTTP=5 PUT=2/1 POST=0/0
+OFF concurrent delayed=True result=1 D0 Q0+0 C0 - HTTP=11 PUT=3/2 POST=1/1
+BAK sent D0 Q0+0 C0 - HTTP=3 PUT=0/0 POST=1/1
+BAK restore D0 Q1+0 C0 0/0/0/1 HTTP=3 PUT=0/0 POST=1/1
+BAK found=1 D0 Q0+0 C0 - HTTP=5 PUT=0/0 POST=1/1
+BAK-OLD same session done=True D0 Q1+0 C0 0/0/0/1 HTTP=3 PUT=0/0 POST=1/1
+BAK-OLD tick D0 Q0+0 C0 - HTTP=3 PUT=0/0 POST=1/1
+CUT-A 1- GET repo D1 Q1+3 C0 0/0/0/0 HTTP=1 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=12 PUT=3/3 POST=1/1 OK=True
+CUT-A 1+ GET repo D1 Q1+3 C0 0/0/0/0 HTTP=1 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=12 PUT=3/3 POST=1/1 OK=True
+CUT-A 2- GET zgloszenia-pliki D1 Q1+3 C0 0/0/0/0 HTTP=2 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=13 PUT=3/3 POST=1/1 OK=True
+CUT-A 2+ GET zgloszenia-pliki D1 Q1+3 C0 0/0/0/0 HTTP=2 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=13 PUT=3/3 POST=1/1 OK=True
+CUT-A 3- POST trees D1 Q1+3 C0 0/0/0/0 HTTP=3 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=14 PUT=3/3 POST=1/1 OK=True
+CUT-A 3+ POST trees D1 Q1+3 C0 0/0/0/0 HTTP=3 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=14 PUT=3/3 POST=1/1 OK=True
+CUT-A 4- POST commits D1 Q1+3 C0 0/0/0/0 HTTP=4 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=15 PUT=3/3 POST=1/1 OK=True
+CUT-A 4+ POST commits D1 Q1+3 C0 0/0/0/0 HTTP=4 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=15 PUT=3/3 POST=1/1 OK=True
+CUT-A 5- POST refs D1 Q1+3 C0 0/0/0/0 HTTP=5 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=16 PUT=3/3 POST=1/1 OK=True
+CUT-A 5+ POST refs D1 Q1+3 C0 0/0/0/0 HTTP=5 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=13 PUT=3/3 POST=1/1 OK=True
+CUT-A 6- PUT a.png D1 Q1+3 C0 0/0/0/0 HTTP=6 PUT=1/0 POST=0/0 => D0 Q0+0 C0 - HTTP=14 PUT=4/3 POST=1/1 OK=True
+CUT-A 6+ PUT a.png D1 Q1+3 C0 0/0/0/0 HTTP=6 PUT=1/1 POST=0/0 => D0 Q0+0 C0 - HTTP=15 PUT=4/3 POST=1/1 OK=True
+CUT-A 7- PUT b.txt D1 Q1+3 C0 1/0/0/0 HTTP=7 PUT=2/1 POST=0/0 => D0 Q0+0 C0 - HTTP=14 PUT=4/3 POST=1/1 OK=True
+CUT-A 7+ PUT b.txt D1 Q1+3 C0 1/0/0/0 HTTP=7 PUT=2/2 POST=0/0 => D0 Q0+0 C0 - HTTP=15 PUT=4/3 POST=1/1 OK=True
+CUT-A 8- PUT dziennik.txt D1 Q1+3 C0 2/0/0/0 HTTP=8 PUT=3/2 POST=0/0 => D0 Q0+0 C0 - HTTP=14 PUT=4/3 POST=1/1 OK=True
+CUT-A 8+ PUT dziennik.txt D1 Q1+3 C0 2/0/0/0 HTTP=8 PUT=3/3 POST=0/0 => D0 Q0+0 C0 - HTTP=15 PUT=4/3 POST=1/1 OK=True
+CUT-A 9- GET repo D1 Q1+3 C0 3/0/0/0 HTTP=9 PUT=3/3 POST=0/0 => D0 Q0+0 C0 - HTTP=12 PUT=3/3 POST=1/1 OK=True
+CUT-A 9+ GET repo D1 Q1+3 C0 3/0/0/0 HTTP=9 PUT=3/3 POST=0/0 => D0 Q0+0 C0 - HTTP=12 PUT=3/3 POST=1/1 OK=True
+CUT-A 10- GET issue-types D1 Q1+3 C0 3/0/0/0 HTTP=10 PUT=3/3 POST=0/0 => D0 Q0+0 C0 - HTTP=13 PUT=3/3 POST=1/1 OK=True
+CUT-A 10+ GET issue-types D1 Q1+3 C0 3/0/0/0 HTTP=10 PUT=3/3 POST=0/0 => D0 Q0+0 C0 - HTTP=13 PUT=3/3 POST=1/1 OK=True
+CUT-A 11- POST issues D1 Q1+3 C0 3/1/0/0 HTTP=11 PUT=3/3 POST=1/0 => D0 Q0+0 C0 - HTTP=15 PUT=3/3 POST=2/1 OK=True
+CUT-A 11+ POST issues D1 Q1+3 C0 3/1/0/0 HTTP=11 PUT=3/3 POST=1/1 => D0 Q0+0 C0 - HTTP=13 PUT=3/3 POST=1/1 OK=True
+CUT-S 1- GET repo D1 Q1+3 C0 0/0/0/0 HTTP=1 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=9 PUT=3/3 POST=1/1 OK=True
+CUT-S 1+ GET repo D1 Q1+3 C0 0/0/0/0 HTTP=1 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=9 PUT=3/3 POST=1/1 OK=True
+CUT-S 2- GET pliki D1 Q1+3 C0 0/0/0/0 HTTP=2 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=10 PUT=3/3 POST=1/1 OK=True
+CUT-S 2+ GET pliki D1 Q1+3 C0 0/0/0/0 HTTP=2 PUT=0/0 POST=0/0 => D0 Q0+0 C0 - HTTP=10 PUT=3/3 POST=1/1 OK=True
+CUT-S 3- PUT a.png D1 Q1+3 C0 0/0/0/0 HTTP=3 PUT=1/0 POST=0/0 => D0 Q0+0 C0 - HTTP=11 PUT=4/3 POST=1/1 OK=True
+CUT-S 3+ PUT a.png D1 Q1+3 C0 0/0/0/0 HTTP=3 PUT=1/1 POST=0/0 => D0 Q0+0 C0 - HTTP=12 PUT=4/3 POST=1/1 OK=True
+CUT-S 4- PUT b.txt D1 Q1+3 C0 1/0/0/0 HTTP=4 PUT=2/1 POST=0/0 => D0 Q0+0 C0 - HTTP=11 PUT=4/3 POST=1/1 OK=True
+CUT-S 4+ PUT b.txt D1 Q1+3 C0 1/0/0/0 HTTP=4 PUT=2/2 POST=0/0 => D0 Q0+0 C0 - HTTP=12 PUT=4/3 POST=1/1 OK=True
+CUT-S 5- PUT dziennik.txt D1 Q1+3 C0 2/0/0/0 HTTP=5 PUT=3/2 POST=0/0 => D0 Q0+0 C0 - HTTP=11 PUT=4/3 POST=1/1 OK=True
+CUT-S 5+ PUT dziennik.txt D1 Q1+3 C0 2/0/0/0 HTTP=5 PUT=3/3 POST=0/0 => D0 Q0+0 C0 - HTTP=12 PUT=4/3 POST=1/1 OK=True
+CUT-S 6- GET repo D1 Q1+3 C0 3/0/0/0 HTTP=6 PUT=3/3 POST=0/0 => D0 Q0+0 C0 - HTTP=9 PUT=3/3 POST=1/1 OK=True
+CUT-S 6+ GET repo D1 Q1+3 C0 3/0/0/0 HTTP=6 PUT=3/3 POST=0/0 => D0 Q0+0 C0 - HTTP=9 PUT=3/3 POST=1/1 OK=True
+CUT-S 7- GET issue-types D1 Q1+3 C0 3/0/0/0 HTTP=7 PUT=3/3 POST=0/0 => D0 Q0+0 C0 - HTTP=10 PUT=3/3 POST=1/1 OK=True
+CUT-S 7+ GET issue-types D1 Q1+3 C0 3/0/0/0 HTTP=7 PUT=3/3 POST=0/0 => D0 Q0+0 C0 - HTTP=10 PUT=3/3 POST=1/1 OK=True
+CUT-S 8- POST issues D1 Q1+3 C0 3/1/0/0 HTTP=8 PUT=3/3 POST=1/0 => D0 Q0+0 C0 - HTTP=12 PUT=3/3 POST=2/1 OK=True
+CUT-S 8+ POST issues D1 Q1+3 C0 3/1/0/0 HTTP=8 PUT=3/3 POST=1/1 => D0 Q0+0 C0 - HTTP=10 PUT=3/3 POST=1/1 OK=True
+CONSENT decline hasTitle=True D1 Q0+0 C0 - HTTP=6 PUT=0/0 POST=0/0
+RESTART ask D0 Q1+0 C0 0/0/1/0 HTTP=7 PUT=0/0 POST=0/0
+RESTART offline canAgree=False canRetry=True status=Nie można połączyć się z GitHubem. Sprawdź internet. Czeka na Twoją zgodę.
+DRAFT lock closed=False prompts=1 hasOld=True
+DRAFT unlocked closed=True recovered=True
+EDIT-public firstError=True prompts=1 V2=True
+REPLY stale POST=2 created=2
+LARGE accepted=26214400 draft=26214400 ms=172
+DRAFT n=0 MiB=2.59 live=0 onDisk=0
+DRAFT n=4 MiB=18.58 live=4 onDisk=0
+DRAFT n=8 MiB=34.58 live=8 onDisk=0
+DRAFT n=12 MiB=50.58 live=12 onDisk=0
+DRAFT clear MiB=2.58 live=0

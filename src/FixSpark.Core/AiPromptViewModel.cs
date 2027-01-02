@@ -37,6 +37,16 @@ public sealed partial class AiPromptViewModel : ObservableObject
     private CancellationTokenSource? _typing;
     private bool _isFilling = true;
     private string? _copied;
+    private CancellationTokenSource? _building;
+    private bool _closed;
+    internal Task Building { get; private set; } = Task.CompletedTask;
+
+    public void Stop()
+    {
+        _closed = true;
+        _typing?.Cancel();
+        _building?.Cancel();
+    }
 
     /// <param name="issues">Z <see cref="AiPrompt.Prepare"/>; przy wielu zgłoszeniach warto je przygotować w tle.</param>
     /// <param name="note">Czego nie udało się dołączyć; null, gdy jest wszystko.</param>
@@ -170,6 +180,7 @@ public sealed partial class AiPromptViewModel : ObservableObject
     {
         if (!_isFilling)
         {
+            _building?.Cancel();
             IsEdited = true;
             Message = null;
         }
@@ -208,11 +219,12 @@ public sealed partial class AiPromptViewModel : ObservableObject
 
     private async void BuildLater()
     {
-        if (_isFilling || IsEdited)
+        if (_closed || _isFilling || IsEdited)
         {
             return;
         }
 
+        _building?.Cancel();
         _typing?.Cancel();
         var typing = _typing = new CancellationTokenSource();
         try
@@ -234,7 +246,7 @@ public sealed partial class AiPromptViewModel : ObservableObject
     {
         _typing?.Cancel();
         _typing = null;
-        if (_isFilling || IsEdited)
+        if (_closed || _isFilling || IsEdited)
         {
             return;
         }
@@ -242,8 +254,28 @@ public sealed partial class AiPromptViewModel : ObservableObject
         var template = AiPrompt.Template(_settings.Current, IsIdea, Brainstorm);
         var options = new AiPromptOptions(
             Model == ReportViewModel.None ? null : Model, Thinking, [.. Skills.Where(skill => skill.IsChecked).Select(skill => skill.Name)], Brainstorm, Extra);
+        _building?.Cancel();
+        _building = new CancellationTokenSource();
+        Building = BuildAsync(template, options, _building.Token);
+    }
+
+    private async Task BuildAsync(string template, AiPromptOptions options, CancellationToken token)
+    {
+        string preview;
+        try
+        {
+            preview = Issues.Count >= 10
+                ? await Task.Run(() => AiPrompt.Text(template, _prepared, options, token), token)
+                : AiPrompt.Text(template, _prepared, options, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (token.IsCancellationRequested || IsEdited || _closed) return;
         _isFilling = true;
-        Preview = AiPrompt.Text(template, _prepared, options);
+        Preview = preview;
         _isFilling = false;
         Message = null;
 
@@ -306,10 +338,16 @@ public sealed partial class AiPromptViewModel : ObservableObject
     /// <param name="chat">Strona do otwarcia po skopiowaniu; null = tylko skopiuj.</param>
     private async Task CopyAsync(string? chat)
     {
-        if (_typing is not null)
+        var selected = Model;
+        Task current;
+        do
         {
-            Build(); // Ostatnie wpisane litery jeszcze czekają.
+            if (_typing is not null) Build();
+            current = Building;
+            await current;
+            if (_closed || selected != Model) return;
         }
+        while (_typing is not null || current != Building);
 
         try
         {
@@ -346,10 +384,10 @@ public sealed partial class AiPromptViewModel : ObservableObject
             Message += $" Nie udało się zapamiętać wyboru: {ex.Message}";
         }
 
-        if (SaveModel && Model != ReportViewModel.None && _saveModel is not null)
+        if (SaveModel && selected != ReportViewModel.None && _saveModel is not null)
         {
             // Drugie naciśnięcie w czasie zapisu czeka, bo inaczej oba zapisywałyby to samo.
-            await (_savingModel = SaveAsync(_savingModel, Model));
+            await (_savingModel = SaveAsync(_savingModel, selected));
         }
     }
 

@@ -323,7 +323,7 @@ public sealed class PublicConsentTests
         await desk.Sending.AgreeCommand.ExecuteAsync(item);
 
         AssertDoesNotSayPrivate(desk.Dialogs.Questions[^1]);
-        Assert.Contains("Repozytorium na zgłoszenia jest publiczne", desk.Dialogs.Questions[^1]);
+        Assert.Contains("Repozytorium jest publiczne", desk.Dialogs.Questions[^1]);
     }
 
     /// <summary>Znak „czeka na zgodę” przetrwa ponowne uruchomienie, a znika razem ze zgodą. Kolejne zgody się dodają.</summary>

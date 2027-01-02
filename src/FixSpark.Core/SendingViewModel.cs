@@ -64,7 +64,7 @@ public sealed partial class SendingItem(Report report) : ObservableObject
             return;
         }
 
-        var asks = result.NeedsConsent || result.NeedsResendConsent;
+        var asks = result.NeedsConsent || result.NeedsResendConsent || result.Change is not null;
         var isDone = result.Number is not null;
         if (asks || isDone || !NeedsAgreement)
         {
@@ -87,7 +87,7 @@ public sealed partial class SendingItem(Report report) : ObservableObject
     internal void Refresh(string? current, string? currentTitle)
     {
         IsWorking = !IsDone && (IsRequested || current == Id);
-        Status = IsDone ? $"Wysłane jako zgłoszenie #{Result!.Number}."
+        Status = IsDone ? $"Wysłane jako zgłoszenie #{Result!.Number}." + (Result.Error is null ? "" : $" {Result.Error}")
             : !IsWorking ? Waiting()
             : current is null || current == Id ? "Wysyłam…"
             : $"Czeka na swoją kolej – najpierw kończy się wysyłanie „{currentTitle}”.";
@@ -247,9 +247,17 @@ public sealed partial class SendingViewModel(ReportQueue queue, ReportSender sen
 
             await ChangeAsync(() => queue.AllowResend(item.Id, attempt));
         }
-        else if (AskPublic(dialogs, item.Report, result.Public, result.Unknown))
+        else if (result.Change is { } change)
         {
-            await ChangeAsync(() => queue.AllowPublic(item.Id, result.Public));
+            if (dialogs.Ask("Zmieniło się miejsce wysyłki",
+                $"Poprzednio: {change.Previous?.Describe() ?? "brak pełnych danych"}. Teraz: {change.Next.Describe()}. "
+                + "Przesłane wcześniej pliki mogą zostać w dawnym miejscu. Zgody na publikację zostaną wyzerowane.",
+                "Zmień miejsce wysyłki", "Nie wysyłaj") != 0) return;
+            await ChangeAsync(() => queue.Bind(item.Id, change.Previous, change.Next, confirmed: true));
+        }
+        else if (AskPublic(dialogs, item.Report, result.Public, result.Unknown, result.Destination?.Files))
+        {
+            await ChangeAsync(() => queue.AllowPublic(item.Id, result.Public, result.Destination));
         }
         else
         {
@@ -334,7 +342,7 @@ public sealed partial class SendingViewModel(ReportQueue queue, ReportSender sen
 
     /// <summary>Pytanie o wysłanie do publicznego repozytorium; prawda = osoba się zgadza.</summary>
     /// <param name="unknown">Repozytorium, którego nie udało się sprawdzić.</param>
-    internal static bool AskPublic(IDialogs dialogs, Report report, PublicPart part, PublicPart unknown)
+    internal static bool AskPublic(IDialogs dialogs, Report report, PublicPart part, PublicPart unknown, string? filesRepository = null)
     {
         // Nazwy komputera tu nie ma, bo do publicznego repozytorium nie idzie nigdy.
         List<string?> files =
@@ -361,7 +369,9 @@ public sealed partial class SendingViewModel(ReportQueue queue, ReportSender sen
                 + (HasFiles(report) ? $" {PublicParts.FilesElsewhere(unknown)}. Ich nazwy będą widoczne." : ""),
             _ => $"Zgłoszenie „{title}” zobaczy każdy w internecie. Dotyczy to: {List([.. content[..3], .. files, .. content[3..]])}.",
         };
-        return dialogs.Ask(PublicParts.Heading(part), text, "Wyślij publicznie", "Nie wysyłaj") == 0;
+        if (dialogs.Ask(PublicParts.Heading(part), text, "Wyślij publicznie", "Nie wysyłaj") != 0) return false;
+        return !part.HasFlag(PublicPart.Files) || ReportText.Copies(report, filesRepository) is not { } copies
+            || dialogs.Ask("Pełna treść w publicznych plikach", copies, "Opublikuj pełną treść", "Nie wysyłaj") == 0;
 
         static string List(IEnumerable<string?> parts) => string.Join(", ", parts.OfType<string>());
     }

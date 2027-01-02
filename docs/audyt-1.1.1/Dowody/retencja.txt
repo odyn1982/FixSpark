@@ -1,0 +1,4 @@
+prereleases 0 planned releases [] stable 1 retained True old [1] failed [8]
+prereleases 1 planned releases [] stable 1 retained True old [1] failed [8]
+prereleases 2 planned releases [] stable 1 retained True old [1] failed [8]
+prereleases 3 planned releases [1] stable 1 retained False old [1] failed [8]

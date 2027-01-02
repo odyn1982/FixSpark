@@ -198,7 +198,9 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     public bool IsPublic => Public != PublicPart.None;
 
     /// <summary>Czerwone ostrzeżenie; null, gdy nic nie jest publiczne.</summary>
-    public string? PublicWarning => PublicParts.Warning(Public, Unknown);
+    public string? PublicWarning => PublicParts.Warning(Public, Unknown, Report(null, null), FilesRepository);
+
+    private string? FilesRepository => Program?.SeparateFiles == true ? Program.FilesRepository : Program?.IssuesRepository;
 
     public string? PublicNote => PublicParts.Note(Public);
 
@@ -242,6 +244,20 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
         !HasContent && _files.Adding.IsCompleted && Kind == _emptyKind
         && Chosen(Area) is null && Chosen(Service) is null;
 
+    private RepositoryCheck? _checked;
+    public bool CanEndSession => _isStarted && !IsBusy && !_isAsking && _receiving.IsCompleted
+        && _files.Adding.IsCompleted && _savedChange == _change;
+
+    public async Task<bool> FlushDraftAsync()
+    {
+        if (IsBusy || !_files.Adding.IsCompleted) return false;
+        if (await SaveDraftAsync() is { } problem)
+        {
+            Say(problem, isError: true);
+            return false;
+        }
+        return _change == _savedChange;
+    }
     internal Task DraftSaving { get; private set; } = Task.CompletedTask;
 
     internal Task Checking { get; private set; } = Task.CompletedTask;
@@ -322,6 +338,8 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
         }
         else
         {
+            Program = null;
+            SayLost("", "", "Wybierz program dla przekazanych danych.");
             SayUnknown(prefill);
         }
 
@@ -336,9 +354,9 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
     /// Przyjmuje dane z innego programu. Czeka, aż okno będzie gotowe, i pyta, zanim zastąpi inną treść.
     /// </summary>
     /// <returns>Fałsz, gdy okno zamknięto, zanim przyszła kolej na dane; trzeba otworzyć nowe.</returns>
-    public Task<bool> ReceiveAsync(StartData data)
+    public Task<bool> ReceiveAsync(StartData data, Action? onSaved = null)
     {
-        var receiving = ReceiveAfterAsync(_receiving, data);
+        var receiving = ReceiveAfterAsync(_receiving, data, onSaved);
         _receiving = receiving;
         return receiving;
     }
@@ -418,10 +436,11 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
         if (DraftProperties.Contains(e.PropertyName ?? ""))
         {
             Touch();
+            if (Public.HasFlag(PublicPart.Files)) OnPropertyChanged(nameof(PublicWarning));
         }
     }
 
-    private async Task<bool> ReceiveAfterAsync(Task previous, StartData data)
+    private async Task<bool> ReceiveAfterAsync(Task previous, StartData data, Action? onSaved)
     {
         // O tamtym błędzie wie już ten, kto podał tamte dane.
         await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
@@ -474,12 +493,16 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
             Say(isApplied && IsError && Message is { } message ? $"{message}\n{problem}" : problem, isError: true);
         }
 
+        if (data.File is not null && isApplied && data.Problem is null && await FlushDraftAsync() && onSaved is not null)
+            await Task.Run(onSaved);
         return true;
     }
 
     /// <summary>Sama nazwa programu, który jest wybrany, albo te same dane drugi raz. Własne słowa osoby niczego tu nie zmieniają.</summary>
     private bool IsAlreadyHere(ReportPrefill prefill)
     {
+        if (Text(prefill.Program) is not null && ProgramOf(prefill) is null)
+            return prefill with { Program = null, ProgramVersion = null } == new ReportPrefill(null, null, null, null, null, null, null);
         if (ProgramOf(prefill) is { } program && program.Id != Program?.Id)
         {
             return false;
@@ -612,27 +635,42 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
             return;
         }
 
+        foreach (var value in new[] { Program!.Name, Chosen(Area), Chosen(Service) }.OfType<string>())
+        {
+            if (SecretRedactor.Text(Clean(value)) != value)
+            {
+                Say("Popraw nazwę programu, obszar lub serwis. Pole zawiera dane przypominające sekret.", isError: true);
+                return;
+            }
+        }
+
         await CheckBeforeSendAsync();
         if (await BuildAsync() is not { } report)
         {
             return;
         }
 
+        var destination = ReportDestination.For(_settings.Current, Program!, _checked);
         if (SendingViewModel.PublicPartOf(report, Public) is not PublicPart.None and var part)
         {
-            if (!SendingViewModel.AskPublic(_dialogs, report, part, Unknown))
+            if (!SendingViewModel.AskPublic(_dialogs, report, part, Unknown, FilesRepository))
             {
                 return;
             }
 
-            report = report with { PublicAllowed = part };
+            report = report with { PublicAllowed = part, CopiesAllowed = part.HasFlag(PublicPart.Files) };
         }
 
+        if (Program is null || destination != ReportDestination.For(_settings.Current, Program, _checked))
+        {
+            Say("Cel zmienił się podczas przygotowania zgłoszenia. Sprawdź podgląd i spróbuj ponownie.", isError: true);
+            return;
+        }
         var files = Sources();
         await _drafts.WaitAsync();
         try
         {
-            await Task.Run(() => _queue.AddAsync(report, files, CancellationToken.None, ProgramProfile.ParseRepository(Program!.IssuesRepository)));
+            await Task.Run(() => _queue.AddAsync(report, files, CancellationToken.None, destination.Issues, destination));
 
             // Od tej chwili zgłoszenie jest bezpieczne w kolejce, a okno jest gotowe na następne.
             Clear();
@@ -850,6 +888,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
 
         if (!isSame || Repositories(previous!) != Repositories(Program!))
         {
+            _checked = null;
             (Public, Unknown) = (PublicPart.None, PublicPart.None);
         }
 
@@ -907,6 +946,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
             return;
         }
 
+        _checked = check;
         Missing = check.Missing.Count == 0 ? null : $"Do wysłania brakuje: {string.Join("; ", check.Missing)}.";
 
         // Czego teraz nie udało się sprawdzić, zostaje takie, jak było wiadomo wcześniej.
@@ -1112,28 +1152,31 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
         }
     }
 
+    private string Clean(string value) => Program is null ? value : AiPrompt.HideTokens(value, Program);
+
     private Report Report(string? version, string? log) => new(
         _id,
         Program?.Id ?? _lost?.Id ?? "",
-        Program?.Name ?? _lost?.Name ?? "",
+        Clean(Program?.Name ?? _lost?.Name ?? ""),
         Kind,
-        Chosen(Area) ?? "",
-        Chosen(Service),
+        Clean(Chosen(Area) ?? ""),
+        Chosen(Service) is { } service ? Clean(service) : null,
         null, // Model ustawia programista na liście zgłoszeń.
-        Title.Trim(),
-        Description,
-        Links.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries),
-        _settings.Current.Person,
+        Clean(Title.Trim()),
+        Clean(Description),
+        [.. Links.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(Clean)],
+        Clean(_settings.Current.Person),
         _settings.Current.AddComputer && !IsPublic ? Environment.MachineName : "",
         _version is { } known && known.ProgramId == Program?.Id ? known.Version : version,
         SystemInfo.Windows,
         _time.GetLocalNow(),
         PublicPart.None,
-        Context,
-        log,
-        [.. Attachments.Select(item => new ReportAttachment(item.FileName, item.Size, item.Source.IsImage))]);
+        Context is null ? null : Clean(Context),
+        log is null ? null : Clean(log),
+        [.. Attachments.Select(item => new ReportAttachment(Clean(item.FileName), item.Size, item.Source.IsImage))]);
 
-    private IReadOnlyList<AttachmentSource> Sources() => [.. Attachments.Select(item => item.Source)];
+    private IReadOnlyList<AttachmentSource> Sources() => [.. Attachments.Select(item =>
+        Clean(item.FileName) is var name && name != item.FileName ? item.Source with { FileName = name } : item.Source)];
 
     private void OnSendingChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
@@ -1222,7 +1265,7 @@ public sealed partial class ReportViewModel : ObservableObject, IDisposable
                 return [];
             });
             _hasDraft = hasContent;
-            _savedChange = change;
+            if (missing.Count == 0) _savedChange = change;
             return missing.Count == 0 ? null : $"W szkicu nie udało się zapisać plików: {string.Join(", ", missing)}. Tekst jest zapisany.";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

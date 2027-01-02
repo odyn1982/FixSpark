@@ -1,0 +1,9 @@
+repo passed=1322/1325
+latest passed=1321/1325
+last passed=1322/1325
+links passed=0/3
+ai1 passed=1/1
+ai2 passed=1/1
+ai3 passed=1/1
+red passed=1/16
+red2 passed=1/16

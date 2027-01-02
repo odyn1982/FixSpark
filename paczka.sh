@@ -48,7 +48,7 @@ licenses() {
   echo
   echo "FixSpark.exe zawiera części innych autorów. Poniżej są ich licencje, przepisane bez zmian z pakietów."
   echo "Ten plik nie jest licencją samego programu FixSpark."
-  for name in Microsoft.NETCore.App.Runtime.win-x64 Microsoft.WindowsDesktop.App.Runtime.win-x64 CommunityToolkit.Mvvm System.Security.Cryptography.ProtectedData; do
+  for name in Microsoft.NETCore.App.Runtime.win-x64 Microsoft.WindowsDesktop.App.Runtime.win-x64 CommunityToolkit.Mvvm; do
     version=$(tr -d ' \r\n' < "$assets" | grep -oP "\"name\":\"$name\",\"version\":\"\[\K[0-9.]+|\"$name/\K[0-9.]+(?=\")" | sort -u) || true
     [[ $version =~ ^[0-9.]+$ ]] || fail "nie wiadomo, w jakiej wersji jest $name"
     package=$packages/${name,,}/$version

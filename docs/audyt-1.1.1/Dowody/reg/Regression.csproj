@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsTestProject>true</IsTestProject>
+    <TargetFramework>net10.0</TargetFramework>
+
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>FixSpark.Tests</AssemblyName>
+    <Repo Condition="'$(Repo)'==''">../source</Repo>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System.IO" /><Using Include="System.Net.Http" /><Using Include="Xunit" />
+    <ProjectReference Include="$(Repo)/src/FixSpark.Core/FixSpark.Core.csproj" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <Compile Include="$(Repo)/tests/FixSpark.Tests/FakeGitHub.cs;$(Repo)/tests/FixSpark.Tests/Desk.cs;$(Repo)/tests/FixSpark.Tests/TestData.cs;$(Repo)/tests/FixSpark.Tests/UiThread.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,29 @@
+DPAPI roundtrip=True plain=False
+WPF MainWindow loaded=True buttons=24 bound=16
+WPF select=Two detail=Two F2=True F5=True CtrlN=True
+WPF EditIssueWindow loaded=True buttons=2 bound=1
+WPF edit=Two reports=1
+WPF F5 rows=3 notifications=1
+WPF NotificationWindow loaded=True buttons=5 bound=5
+WPF note selected=Three
+WPF AiPromptWindow loaded=True buttons=5 bound=4
+WPF prompt copied=True
+WPF ReportWindow loaded=True buttons=11 bound=11
+WPF PreviewWindow loaded=True buttons=1 bound=0
+WPF preview title=WINDOW body=True posts=0
+WPF preview closed=True
+WPF queued D0 Q1+0 C2 0/0/0/0 HTTP=19 PUT=0/0 POST=0/3
+WPF offline problem=1 queue=1 retry=True
+WPF tray hidden=True queue=1
+WPF resume visible=True done=True list=4 D0 Q0+0 C2 - HTTP=29 PUT=0/0 POST=1/4
+WPF SettingsWindow loaded=True buttons=11 bound=11
+WPF AddRepositoriesWindow loaded=True buttons=6 bound=5
+WPF repo rows=2 select=2
+WPF RestoreWindow loaded=True buttons=3 bound=2
+WPF backup count=1 settings=True queued=False
+WPF MessageWindow loaded=True buttons=2 bound=0
+WPF message=1
+WPF UpdatingWindow loaded=True buttons=0 bound=0
+WPF holds=True
+WPF ReportWindow loaded=True buttons=15 bound=15
+WPF simulatedSession closed=True saved=False pending=True

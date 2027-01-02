@@ -725,7 +725,7 @@ public sealed class ReportViewModelTests
     }
 
     [Fact]
-    public async Task Unknown_program_leaves_the_choice_and_says_so()
+    public async Task Unknown_program_requires_a_choice()
     {
         using var desk = new Desk(Desk.Program());
         await desk.Ui;
@@ -733,7 +733,7 @@ public sealed class ReportViewModelTests
 
         Assert.True(desk.Report.Prefill(new("Nieznany", null, null, null, "Tytuł", null, "3.0")));
 
-        Assert.Equal("p1", desk.Report.Program?.Id);
+        Assert.Null(desk.Report.Program);
         Assert.Contains("Nieznany", desk.Report.Message);
         await desk.Report.PreviewCommand.ExecuteAsync(null);
         Assert.DoesNotContain("3.0", desk.Dialogs.Preview!.Body);

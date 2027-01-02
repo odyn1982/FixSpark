@@ -32,6 +32,7 @@ internal sealed class FakeGitHub : HttpMessageHandler
 
     /// <summary>Pliki z „{repozytorium}:{gałąź}:{ścieżka}”.</summary>
     public Dictionary<string, string> Files { get; } = [];
+    private readonly Dictionary<string, byte[]> _originals = [];
 
     public List<JsonObject> Issues { get; } = [];
 
@@ -164,7 +165,8 @@ internal sealed class FakeGitHub : HttpMessageHandler
             if (request.Method == "GET" && request.Accept.Contains("raw", StringComparison.Ordinal))
             {
                 return Files.TryGetValue(key, out var content)
-                    ? new HttpResponseMessage { Content = new ByteArrayContent(Encoding.UTF8.GetBytes(content)) }
+                    ? new HttpResponseMessage { Content = new ByteArrayContent(_originals.TryGetValue(key, out var raw)
+                        && Encoding.UTF8.GetString(raw) == content ? raw : Encoding.UTF8.GetBytes(content)) }
                     : Reply(404, "Not Found");
             }
 
@@ -178,9 +180,10 @@ internal sealed class FakeGitHub : HttpMessageHandler
                 return Reply(404, $"Branch {branch} not found");
             }
 
-            return Files.TryAdd(key, Encoding.UTF8.GetString(Convert.FromBase64String((string)request.Json["content"]!)))
-                ? Json(201, new JsonObject { ["content"] = file })
-                : Reply(422, "Invalid request.\n\n\"sha\" wasn't supplied.");
+            var bytes = Convert.FromBase64String((string)request.Json["content"]!);
+            if (!Files.TryAdd(key, Encoding.UTF8.GetString(bytes))) return Reply(422, "Invalid request. Missing sha");
+            _originals[key] = bytes;
+            return Json(201, new JsonObject { ["content"] = file });
         }
 
         if (rest.StartsWith(reference, StringComparison.Ordinal))
@@ -217,7 +220,11 @@ internal sealed class FakeGitHub : HttpMessageHandler
             case ("GET", "/labels"):
                 return Json(200, Labels.DeepClone());
             case ("POST", "/issues"):
-                return Json(201, AddIssue((string)request.Json["body"]!, repository: name).DeepClone());
+                var added = AddIssue((string)request.Json["body"]!, repository: name);
+                if (request.Json["labels"] is JsonArray labels)
+                    added["labels"] = new JsonArray([.. labels.Select(label => new JsonObject { ["name"] = label?.ToString() })]);
+                if (request.Json["type"] is { } type) added["type"] = new JsonObject { ["name"] = type.ToString() };
+                return Json(201, added.DeepClone());
             default:
                 return Reply(404, "Not Found");
         }

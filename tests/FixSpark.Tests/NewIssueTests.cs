@@ -367,6 +367,7 @@ public sealed class NewIssueTests : IDisposable
             var isWhole = minute % 5 == 0;
             Assert.Equal(!isWhole, _desk.GitHub.Requests.Count == 1 && _desk.GitHub.Requests[0].Query.Contains("&since="));
         }
+        await list.CacheSaving;
     }
 
     private string StateFile => _desk.Folder.File("powiadomienia.json");

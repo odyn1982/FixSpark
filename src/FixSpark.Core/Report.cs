@@ -8,10 +8,17 @@ public enum ReportKind
 }
 
 /// <summary>Załącznik zgłoszenia: nazwa, rozmiar w bajtach i czy jest zdjęciem.</summary>
-public sealed record ReportAttachment(string FileName, long Size, bool IsImage);
+public sealed record ReportAttachment(string FileName, long Size, bool IsImage)
+{
+    public string? Sha256 { get; init; }
+    public string? CopyOf { get; init; }
+}
 
 /// <summary>Załącznik, który jest już w repozytorium. <paramref name="Url"/> trafia do treści bez zmian.</summary>
-public sealed record SentAttachment(string FileName, string Url, bool IsImage);
+public sealed record SentAttachment(string FileName, string Url, bool IsImage)
+{
+    public string? Sha256 { get; init; }
+}
 
 /// <summary>Jedno zgłoszenie, dokładnie tak, jak wpisała je osoba.</summary>
 /// <param name="Id">Litery, cyfry i myślniki, najwyżej 64 znaki. To także nazwa folderu w kolejce.</param>
@@ -37,4 +44,7 @@ public sealed record Report(
     PublicPart PublicAllowed,
     string? Context,
     string? Log,
-    IReadOnlyList<ReportAttachment> Attachments);
+    IReadOnlyList<ReportAttachment> Attachments)
+{
+    public bool CopiesAllowed { get; init; }
+}

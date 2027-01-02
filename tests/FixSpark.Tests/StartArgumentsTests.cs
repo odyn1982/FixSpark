@@ -36,7 +36,8 @@ public sealed class StartArgumentsTests
 
         Assert.Null(data.Problem);
         Assert.True(await desk.Report.ReceiveAsync(data));
-        Assert.True(File.Exists(file)); // Dopóki danych nie ma w oknie, plik jest jedyną kopią.
+        Assert.True(File.Exists(file)); // Usunięcie należy do wywołującego.
+        Assert.Equal("Oferta 12", desk.Queue.LoadDraft()!.Report.Title);
         data.DeleteFile();
         Assert.False(File.Exists(file));
         Assert.Equal(
@@ -46,7 +47,7 @@ public sealed class StartArgumentsTests
     }
 
     [Fact]
-    public async Task Unknown_program_leaves_the_choice_and_says_so()
+    public async Task Unknown_program_requires_a_choice()
     {
         using var desk = new Desk(Desk.Program());
         await desk.Ui;
@@ -54,7 +55,7 @@ public sealed class StartArgumentsTests
 
         await desk.Report.ReceiveAsync(new StartArguments("Nieznany", null).Read(desk.Folder.Path));
 
-        Assert.Equal("p1", desk.Report.Program?.Id);
+        Assert.Null(desk.Report.Program);
         Assert.Contains("„Nieznany”", desk.Report.Message);
         Assert.True(desk.Report.IsError);
     }

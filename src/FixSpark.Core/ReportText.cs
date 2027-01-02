@@ -77,7 +77,7 @@ public static partial class ReportText
     public static string Title(Report report) => Cut(OneLine(SecretRedactor.Text(report.Title)), MaxTitle);
 
     /// <summary>Etykieta „przedrostek: wartość”, skrócona do limitu GitHuba.</summary>
-    public static string Label(string prefix, string value) => Cut($"{prefix}: {OneLine(value)}", MaxLabel).TrimEnd();
+    public static string Label(string prefix, string value) => Cut($"{prefix}: {OneLine(SecretRedactor.Text(value))}", MaxLabel).TrimEnd();
 
     /// <param name="sharedRepository">Czy to repozytorium ma kilka programów; wtedy dochodzi etykieta z nazwą programu.</param>
     /// <param name="kindAsLabel">Czy rodzaj ma być etykietą, bo repozytorium nie ma typów zgłoszeń.</param>
@@ -213,6 +213,28 @@ public static partial class ReportText
 
     /// <summary>Niewidoczny znacznik, po którym FixSpark poznaje, że zgłoszenie już jest na GitHubie.</summary>
     public static string Marker(string id) => $"<!-- zgloszenie:{id} -->";
+
+    internal static bool EndsWithMarker(string? body, string marker)
+    {
+        if (body is null) return false;
+        var text = body.AsSpan().TrimEnd();
+        return text[(text.LastIndexOf('\n') + 1)..].SequenceEqual(marker);
+    }
+
+    internal static string? Copies(Report report, string? repository)
+    {
+        var parts = TextFiles(report).Select(file => file.FileName switch
+        {
+            DescriptionFile => "pełny opis (opis.txt)",
+            ContextFile => "pełne dane z programu (dane.txt)",
+            LinksFile => "wszystkie linki (linki.txt)",
+            _ => null,
+        }).OfType<string>().ToList();
+        return parts.Count == 0 ? null
+            : $"Każdy w internecie zobaczy w repozytorium „{repository}” również {string.Join(", ", parts)}.";
+    }
+
+    internal static bool HasCopies(Report report) => Copies(report, null) is not null;
 
     internal static string TooMany => $"Można dodać najwyżej {MaxAttachments} zdjęć i plików.";
 

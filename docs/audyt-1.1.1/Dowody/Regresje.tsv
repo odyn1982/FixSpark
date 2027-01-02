@@ -1,0 +1,33 @@
+Seria	Klasa	Lp. w grupie	Metoda	Wynik	Czas	Rozpoznanie
+red	AuditRegressionTests	1	AConflictingFileIsNotSuccess	Failed	00:00:00.0692192	asercja w dodatkowym teście
+red	AuditRegressionTests	2	ChangedTextNeedsNewPublicConsent	Failed	00:00:00.0936421	asercja w dodatkowym teście
+red	AuditRegressionTests	3	ChangingSettingsDoesNotRetargetAnApprovedReport	Failed	00:00:00.0385263	asercja w dodatkowym teście
+red	AuditRegressionTests	4	CheckFilesBeforeEachUpload	Failed	00:00:00.0587753	asercja w dodatkowym teście
+red	AuditRegressionTests	5	CheckVisibilityAfterTypeLookup	Failed	00:00:00.0986453	asercja w dodatkowym teście
+red	AuditRegressionTests	6	DraftDoesNotHoldRemovedBytes	Failed	00:00:00.1836789	asercja w dodatkowym teście
+red	AuditRegressionTests	7	MetadataFailureCannotSilentlyRemoveAllLabels	Failed	00:00:00.2915600	asercja w dodatkowym teście
+red	AuditRegressionTests	8	MissingProgramDoesNotSelectThePreviousTargetForIncomingData	Failed	00:00:00.1371928	asercja w dodatkowym teście
+red	AuditRegressionTests	9	NoPrivateBodyAssuranceForPublicOverflowFile	Failed	00:00:00.2361943	asercja w dodatkowym teście
+red	AuditRegressionTests	10	NoRecognizedCredentialInTransportMetadata	Failed	00:00:00.2231265	asercja w dodatkowym teście
+red	AuditRegressionTests	11	NoSecondReplyWithStaleComments	Failed	00:00:00.0510328	asercja w dodatkowym teście
+red	AuditRegressionTests	12	QuotedMarkerIsNotProofOfSuccess	Failed	00:00:00.2496579	asercja w dodatkowym teście
+red	AuditRegressionTests	13	SingleIssueAfterLostResponse(seconds: 301)	Failed	00:00:00.1934124	asercja w dodatkowym teście
+red	AuditRegressionTests	14	SingleIssueAfterLostResponse(seconds: 59)	Passed	00:00:00.3918248
+red	AuditRegressionTests	15	SingleIssueAfterLostResponse(seconds: 61)	Failed	00:00:00.2221698	asercja w dodatkowym teście
+red	AuditRegressionTests	16	TenDeletedDoNotProveThatAllAreGone	Failed	00:00:00.6354977	asercja w dodatkowym teście
+red2	AuditRegressionTests	1	AConflictingFileIsNotSuccess	Failed	00:00:01.0417489	asercja w dodatkowym teście
+red2	AuditRegressionTests	2	ChangedTextNeedsNewPublicConsent	Failed	00:00:00.2413985	asercja w dodatkowym teście
+red2	AuditRegressionTests	3	ChangingSettingsDoesNotRetargetAnApprovedReport	Failed	00:00:00.4389919	asercja w dodatkowym teście
+red2	AuditRegressionTests	4	CheckFilesBeforeEachUpload	Failed	00:00:00.1511726	asercja w dodatkowym teście
+red2	AuditRegressionTests	5	CheckVisibilityAfterTypeLookup	Failed	00:00:00.0624696	asercja w dodatkowym teście
+red2	AuditRegressionTests	6	DraftDoesNotHoldRemovedBytes	Failed	00:00:01.0138093	asercja w dodatkowym teście
+red2	AuditRegressionTests	7	MetadataFailureCannotSilentlyRemoveAllLabels	Failed	00:00:00.0819537	asercja w dodatkowym teście
+red2	AuditRegressionTests	8	MissingProgramDoesNotSelectThePreviousTargetForIncomingData	Failed	00:00:00.3525295	asercja w dodatkowym teście
+red2	AuditRegressionTests	9	NoPrivateBodyAssuranceForPublicOverflowFile	Failed	00:00:00.2968238	asercja w dodatkowym teście
+red2	AuditRegressionTests	10	NoRecognizedCredentialInTransportMetadata	Failed	00:00:00.3635100	asercja w dodatkowym teście
+red2	AuditRegressionTests	11	NoSecondReplyWithStaleComments	Failed	00:00:00.1042629	asercja w dodatkowym teście
+red2	AuditRegressionTests	12	QuotedMarkerIsNotProofOfSuccess	Failed	00:00:00.4873838	asercja w dodatkowym teście
+red2	AuditRegressionTests	13	SingleIssueAfterLostResponse(seconds: 301)	Failed	00:00:00.3533510	asercja w dodatkowym teście
+red2	AuditRegressionTests	14	SingleIssueAfterLostResponse(seconds: 59)	Passed	00:00:00.4580431
+red2	AuditRegressionTests	15	SingleIssueAfterLostResponse(seconds: 61)	Failed	00:00:00.2546815	asercja w dodatkowym teście
+red2	AuditRegressionTests	16	TenDeletedDoNotProveThatAllAreGone	Failed	00:00:00.3814608	asercja w dodatkowym teście

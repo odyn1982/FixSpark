@@ -28,6 +28,8 @@ internal sealed class FakeDialogs : IDialogs
 
     public List<string> Opened { get; } = [];
 
+    public bool? Proposal { get; set; } = false;
+    public bool? ProposeInstead() => Proposal;
     public int Ask(string title, string text, params string[] buttons)
     {
         Questions.Add($"{title}\n{text}\n{string.Join('|', buttons)}");
@@ -209,7 +211,7 @@ internal sealed class Desk : IDisposable
     {
         var gitHub = new GitHubClient(handler is null ? Http : new HttpClient(handler), Time);
         return new(
-            Settings, new GitHubIssues(gitHub, () => Settings.Current, Time), new IssueCache(Folder.Path), Watch, Sending, Clipboard, Clipboard, Dialogs,
+            Settings, new GitHubIssues(gitHub, () => Settings.Current, Time, new IssueCache(Folder.Path)), new IssueCache(Folder.Path), Watch, Sending, Clipboard, Clipboard, Dialogs,
             bytes => "obraz " + System.Text.Encoding.UTF8.GetString(bytes), Time)
         {
             NoticeHidden = noticeHidden,

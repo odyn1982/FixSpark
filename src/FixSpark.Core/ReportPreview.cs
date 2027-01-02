@@ -38,7 +38,7 @@ public sealed record ReportPreview(
         return new ReportPreview(
             repository,
             prepared.Count == 0 ? null : filesRepository + (ownBranch ? $", gałąź „{ReportSender.FilesBranch}”" : ""),
-            PublicParts.Warning(SendingViewModel.PublicPartOf(report, repositories), unknown),
+            PublicParts.Warning(SendingViewModel.PublicPartOf(report, repositories), unknown, report, filesRepository),
             PublicParts.Note(SendingViewModel.PublicPartOf(report, repositories)),
             ReportText.Title(report),
             report.Kind == ReportKind.Bug

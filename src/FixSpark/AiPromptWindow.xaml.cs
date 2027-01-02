@@ -16,6 +16,7 @@ public partial class AiPromptWindow : Window
         this.FitToScreen();
         DataContext = _prompt = prompt;
         Loaded += (_, _) => ModelBox.Focus();
+        Closed += (_, _) => _prompt.Stop();
     }
 
     protected override void OnClosing(CancelEventArgs e)

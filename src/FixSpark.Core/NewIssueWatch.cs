@@ -78,7 +78,7 @@ public sealed class NewIssueWatch(string folder)
         return true;
     }
 
-    private bool IsOwn(IssueData issue) => Saved.Own.Any(id => issue.Body.Contains(ReportText.Marker(id), StringComparison.Ordinal));
+    private bool IsOwn(IssueData issue) => Saved.Own.Any(id => ReportText.EndsWithMarker(issue.Body, ReportText.Marker(id)));
 
     /// <summary>Osoba już o nim wie.</summary>
     public void MarkShown(string repository, int number) => All.GetValueOrDefault(repository)?.Waiting.Remove(number);

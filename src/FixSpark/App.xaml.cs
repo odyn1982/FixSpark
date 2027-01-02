@@ -221,7 +221,7 @@ public partial class App : Application
     {
         var place = _place;
         var list = new IssueListViewModel(
-            _settings!, new GitHubIssues(_gitHub!, () => _settings!.Current), new IssueCache(Folder), _watch!, _sending!,
+            _settings!, new GitHubIssues(_gitHub!, () => _settings!.Current, cache: new IssueCache(Folder)), new IssueCache(Folder), _watch!, _sending!,
             new WpfClipboardFiles(), new WpfClipboardText(), _dialogs!, Thumbnails.Picture)
         {
             Notice = _updateNote is null || place.Notice is null ? _updateNote ?? place.Notice : $"{_updateNote}\n{place.Notice}",
@@ -454,8 +454,7 @@ public partial class App : Application
                     await _dialogs!.WaitForSettingsAsync(atLeastOnce: _settings!.Current.Programs.Count == 0);
                     ShowReport();
                 }
-                while (!await _reportContent!.ReceiveAsync(data));
-                await Task.Run(data.DeleteFile);
+                while (!await _reportContent!.ReceiveAsync(data, data.DeleteFile));
             });
         }
         finally

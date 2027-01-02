@@ -14,7 +14,9 @@ public sealed record IssueBatch(IReadOnlyList<IssueData> Issues, IReadOnlyList<s
 /// <param name="Id">Ten sam przy ponownej próbie. Litery, cyfry i myślniki.</param>
 /// <param name="PublicAllowed">Co z odpowiedzi może zobaczyć każdy w internecie, bo osoba się zgodziła.</param>
 /// <param name="Earlier">Poprzednie próby, które mogły się udać. Najpierw trzeba ich poszukać.</param>
-public sealed record ReplyOptions(string Id, PublicPart PublicAllowed = PublicPart.None, IReadOnlyList<ReplyAttempt>? Earlier = null);
+public sealed record ReplyOptions(string Id, PublicPart PublicAllowed = PublicPart.None, IReadOnlyList<ReplyAttempt>? Earlier = null, bool AllowRepeat = false);
+
+internal sealed class RepeatReplyException() : Exception("Nie znaleziono poprzedniej odpowiedzi. Jeżeli GitHub jej jeszcze nie wyświetla, może powstać duplikat.");
 
 /// <summary>Próba wysłania odpowiedzi, po której nie wiadomo, czy dotarła.</summary>
 /// <param name="At">Kiedy, według <see cref="TimeProvider.GetTimestamp"/>, więc zmiana godziny w komputerze nie przeszkadza.</param>
@@ -88,7 +90,7 @@ public sealed class IssueConflictException(IssueSource current) : Exception("Kto
 /// </summary>
 /// <param name="gitHub">Jeden na cały program.</param>
 /// <param name="config">Aktualne ustawienia; stąd są tokeny.</param>
-public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, TimeProvider? time = null)
+public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, TimeProvider? time = null, IssueCache? cache = null)
 {
     private const int PageSize = 100;
 
@@ -99,6 +101,7 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
     private static readonly TimeSpan UncertainPause = TimeSpan.FromMinutes(1);
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
+    internal long Timestamp => _time.GetTimestamp();
     private readonly GitHubFiles _files = new(gitHub, time);
 
     /// <summary>Wczytuje zgłoszenia z repozytorium programu, także innych programów, które mają to samo repozytorium.</summary>
@@ -154,12 +157,17 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
     /// <exception cref="PublicRepositoryException">Brakuje zgody na publiczne repozytorium.</exception>
     /// <exception cref="IssueChangeException">Nie udało się.</exception>
     public async Task<IssueSource> SetTextAsync(
-        IssueItem issue, IssueSource opened, string? title, string? description, bool publicAllowed, CancellationToken cancellationToken)
+        IssueItem issue, IssueSource opened, string? title, string? description, bool publicAllowed, CancellationToken cancellationToken, Action<IssueSource>? remember = null)
     {
         IssueSource? current = null;
         try
         {
             var repository = Access(issue).Access;
+            remember?.Invoke(opened);
+            if (!publicAllowed && (await gitHub.GetRepositoryAsync(repository, cancellationToken).ConfigureAwait(false)).IsPublic)
+            {
+                throw new PublicRepositoryException($"Repozytorium „{repository}” jest publiczne.", PublicPart.Issues);
+            }
             current = await SourceAsync(repository, issue, cancellationToken).ConfigureAwait(false);
             var (newTitle, newBody) = current.ToSave(title, description);
             if (newTitle is null && newBody is null)
@@ -177,11 +185,6 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
                 throw new GitHubException(newTitle?.Length > ReportText.MaxTitle
                     ? $"Tytuł jest za długi. Może mieć najwyżej {ReportText.MaxTitle} znaków."
                     : "Opis jest za długi. Skróć go.");
-            }
-
-            if (!publicAllowed && (await gitHub.GetRepositoryAsync(repository, cancellationToken).ConfigureAwait(false)).IsPublic)
-            {
-                throw new PublicRepositoryException($"Repozytorium „{repository}” jest publiczne.", PublicPart.Issues);
             }
 
             var fields = new Dictionary<string, string>();
@@ -237,8 +240,14 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
 
         var (repository, program) = Access(issue);
         await FreshAsync(repository, issue, cancellationToken).ConfigureAwait(false);
+        var previous = cache?.PreviousReply(issue);
+        if (previous is not null && options.Earlier?.Any(item => item.Id == previous) != true)
+        {
+            options = options with { Earlier = [.. options.Earlier ?? [], new ReplyAttempt(previous, _time.GetTimestamp() - _time.TimestampFrequency * 60)] };
+        }
         if (options.Earlier is { Count: > 0 } && await FindEarlierAsync().ConfigureAwait(false) is { } existing)
         {
+            cache?.RememberReply(issue, null);
             return existing;
         }
 
@@ -247,21 +256,42 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
         var targetInfo = target == repository ? info : await gitHub.GetRepositoryAsync(target, cancellationToken).ConfigureAwait(false);
         CheckConsent(info);
         var sent = await SendFilesAsync().ConfigureAwait(false);
-        if (sent.Count > 0)
+        var payload = Json(new { body = ReportText.Comment(AiPrompt.HideTokens(text, program), sent, options.Id) });
+        await VerifyAsync(forFile: false).ConfigureAwait(false);
+        cache?.RememberReply(issue, options.Id);
+
+        async Task VerifyAsync(bool forFile)
         {
-            // Ktoś mógł zmienić je w czasie wysyłania plików.
-            CheckConsent(await gitHub.GetRepositoryAsync(repository, cancellationToken).ConfigureAwait(false));
+            async Task<RepositoryInfo> Fresh(RepositoryAccess access, long id)
+            {
+                var current = await gitHub.GetRepositoryAsync(access, cancellationToken).ConfigureAwait(false);
+                if (current.Id != id || current.IsArchived) throw new GitHubException($"Repozytorium „{access}” zmieniło się podczas wysyłki.");
+                return current;
+            }
+
+            if (!forFile && target != repository) targetInfo = await Fresh(target, targetInfo.Id).ConfigureAwait(false);
+            info = await Fresh(repository, info.Id).ConfigureAwait(false);
+            if (forFile && target != repository) targetInfo = await Fresh(target, targetInfo.Id).ConfigureAwait(false);
+            CheckConsent(info);
         }
 
         try
         {
             var reply = await gitHub.SendAsync(
-                HttpMethod.Post, repository, $"{Path(issue)}/comments", Json(new { body = ReportText.Comment(text, sent, options.Id) }), cancellationToken).ConfigureAwait(false);
-            return reply.Status == HttpStatusCode.Created ? ReadComment(reply.Body) : throw Refused(reply, repository);
+                HttpMethod.Post, repository, $"{Path(issue)}/comments", payload, cancellationToken).ConfigureAwait(false);
+            if (reply.Status != HttpStatusCode.Created) throw Refused(reply, repository);
+            var comment = ReadComment(reply.Body);
+            cache?.RememberReply(issue, null);
+            return comment;
         }
         catch (GitHubException ex) when (IsUncertain(ex))
         {
             throw new UncertainReplyException(ex.Message, isSent: true);
+        }
+        catch (GitHubException)
+        {
+            cache?.RememberReply(issue, previous);
+            throw;
         }
 
         async Task<IssueComment?> FindEarlierAsync()
@@ -285,9 +315,20 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
                 }
             }
 
-            return found.Count == 0 ? null : throw new EarlierReplyException(found);
+            if (found.Count != 0)
+            {
+                cache?.RememberReply(issue, null);
+                throw new EarlierReplyException(found);
+            }
+            if (!options.AllowRepeat) throw new RepeatReplyException();
+            return null;
 
-            IssueComment? Find(string id) => comments.FirstOrDefault(comment => comment.Body.Contains(ReportText.CommentMarker(id), StringComparison.Ordinal));
+            IssueComment? Find(string id)
+            {
+                var matches = comments.Where(comment => ReportText.EndsWithMarker(comment.Body, ReportText.CommentMarker(id))).Take(2).ToList();
+                if (matches.Count > 1) throw new GitHubException("Kilka odpowiedzi ma ten sam identyfikator. Sprawdź komentarze.");
+                return matches.SingleOrDefault();
+            }
         }
 
         void CheckConsent(RepositoryInfo current)
@@ -322,14 +363,14 @@ public sealed class GitHubIssues(GitHubClient gitHub, Func<AppConfig> config, Ti
 
                 // Skrót zawartości w ścieżce: przy ponownej próbie ten sam plik jest już na miejscu, a zmieniony trafia obok.
                 var hash = Convert.ToHexStringLower(SHA256.HashData(content.ToArray()))[..12];
-                var name = AttachmentFiles.Unique(AttachmentFiles.SafeName(file.FileName), used);
+                var name = AttachmentFiles.Unique(AttachmentFiles.SafeName(AiPrompt.HideTokens(file.FileName, program)), used);
                 var url = await _files.PutAsync(
                     target,
                     ownBranch,
-                    $"{GitHubFiles.Folder(program.Name, issue.CreatedAt)}/odpowiedz-{options.Id}-{hash}/{name}",
+                    $"{GitHubFiles.Folder(AiPrompt.HideTokens(program.Name, program), issue.CreatedAt)}/odpowiedz-{options.Id}-{hash}/{name}",
                     $"Odpowiedź {options.Id}",
                     content.ToArray(),
-                    cancellationToken).ConfigureAwait(false);
+                    cancellationToken, () => VerifyAsync(forFile: true)).ConfigureAwait(false);
                 result.Add(new SentAttachment(name, file.IsImage ? GitHubFiles.PictureAddress(url) : url, file.IsImage));
             }
 

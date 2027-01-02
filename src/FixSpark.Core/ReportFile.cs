@@ -11,7 +11,7 @@ public static class ReportFile
     /// <summary>Proponowana nazwa: program, tytuł i data.</summary>
     public static string DefaultName(Report report)
     {
-        var program = Part(ReportText.OneLine(report.ProgramName), 30, "FixSpark");
+        var program = Part(ReportText.OneLine(SecretRedactor.Text(report.ProgramName)), 30, "FixSpark");
         var title = Part(ReportText.Title(report), 60, "zgłoszenie");
         var date = report.CreatedAt.ToString("yyyy-MM-dd HHmm", CultureInfo.InvariantCulture);
         return $"{program} - {title} - {date}.zip";

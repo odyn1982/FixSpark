@@ -14,7 +14,7 @@ internal sealed class GitHubFiles(GitHubClient gitHub, TimeProvider? time = null
     /// <summary>Folder programu i miesiąca.</summary>
     public static string Folder(string programName, DateTimeOffset at)
     {
-        var program = ReportText.Cut(AttachmentFiles.Clean(programName).TrimStart('.', ' '), 50).TrimEnd('.', ' ');
+        var program = ReportText.Cut(AttachmentFiles.Clean(SecretRedactor.Text(programName)).TrimStart('.', ' '), 50).TrimEnd('.', ' ');
         return $"{(program.Length == 0 ? "program" : program)}/{at.ToString("yyyy/MM", CultureInfo.InvariantCulture)}";
     }
 
@@ -80,7 +80,7 @@ internal sealed class GitHubFiles(GitHubClient gitHub, TimeProvider? time = null
     /// <param name="message">Opis zmiany. Bez nazwy pliku: „fixes #3.png” zamknęłoby cudze zgłoszenie.</param>
     /// <returns>Adres strony pliku. Adresu „download_url” nie używamy, bo może mieć w sobie tymczasowy token.</returns>
     public async Task<string> PutAsync(
-        RepositoryAccess repository, bool ownBranch, string filePath, string message, byte[] content, CancellationToken cancellationToken)
+        RepositoryAccess repository, bool ownBranch, string filePath, string message, byte[] content, CancellationToken cancellationToken, Func<Task> check)
     {
         var path = "/contents/" + GitHubClient.Escape(filePath);
         var body = new Dictionary<string, object> { ["message"] = message, ["content"] = content };
@@ -92,6 +92,7 @@ internal sealed class GitHubFiles(GitHubClient gitHub, TimeProvider? time = null
         var json = JsonSerializer.SerializeToUtf8Bytes(body);
         for (var conflicts = 0; ; conflicts++)
         {
+            await check().ConfigureAwait(false);
             var reply = await gitHub.SendAsync(HttpMethod.Put, repository, path, json, cancellationToken).ConfigureAwait(false);
             if (reply.Status is HttpStatusCode.Created or HttpStatusCode.OK
                 && GitHubClient.Text(GitHubClient.Property(reply.Body, "content"), "html_url") is { } url)
@@ -113,6 +114,12 @@ internal sealed class GitHubFiles(GitHubClient gitHub, TimeProvider? time = null
                     .ConfigureAwait(false);
                 if (existing.Status == HttpStatusCode.OK && GitHubClient.Text(existing.Body, "html_url") is { } existingUrl)
                 {
+                    var raw = await gitHub.SendAsync(HttpMethod.Get, repository,
+                        path + (ownBranch ? "?ref=" + ReportSender.FilesBranch : ""), null, cancellationToken, raw: true).ConfigureAwait(false);
+                    if (raw.Status != HttpStatusCode.OK || !content.AsSpan().SequenceEqual(raw.Content))
+                    {
+                        throw new GitHubException("Nie potwierdzono zgodności pliku na GitHubie z lokalną kopią. Sprawdź zawartość przed wznowieniem.");
+                    }
                     return existingUrl;
                 }
             }

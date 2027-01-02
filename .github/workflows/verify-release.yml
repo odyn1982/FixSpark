@@ -1,0 +1,62 @@
+name: Testy i wydanie FixSpark
+
+on:
+  push:
+    branches: [main]
+    tags: ['v1.2.0']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet build FixSpark.sln -c Release
+      - run: dotnet test FixSpark.sln -c Release --no-build
+      - run: python tests/cleanup_plan.py
+      - name: Sprawdź pojedynczy EXE dla Windows x64
+        shell: pwsh
+        run: |
+          dotnet publish src/FixSpark -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DebugType=none -o "$env:RUNNER_TEMP/exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exe = Get-Item "$env:RUNNER_TEMP/exe/FixSpark.exe"
+          $version = ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup.Version
+          if ($exe.VersionInfo.FileVersion -ne "$version.0" -or (Get-ChildItem $exe.Directory -File).Count -ne 1) {
+            throw "Nieprawidłowa wersja lub zestaw plików"
+          }
+
+  release:
+    if: github.repository == 'odyn1982/FixSpark' && github.event_name == 'push' && github.ref == 'refs/tags/v1.2.0'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Zbuduj, rozpakuj i przetestuj wydanie
+        run: |
+          bash paczka.sh
+          cd wydanie
+          sha256sum --check SHA256SUMS.txt
+          test -s FixSpark-1.2.0.zip
+      - name: Opublikuj sprawdzone pliki
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "FixSpark 1.2.0" \
+            --notes-file docs/WYDANIE_1.2.0.md wydanie/FixSpark-1.2.0.zip wydanie/SHA256SUMS.txt

@@ -25,7 +25,11 @@ public sealed class ReportQueueTests : IDisposable
 
         var waiting = Assert.Single(Queue().Waiting());
 
-        Assert.Equivalent(report with { Attachments = [new("zrzut-1.png", 5, true), new("ż.txt", 4, false)] }, waiting.Report, strict: true);
+        static string Hash(string value) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value)));
+        Assert.Equivalent(report with
+        {
+            Attachments = [new("zrzut-1.png", 5, true) { Sha256 = Hash("obraz") }, new("ż.txt", 4, false) { Sha256 = Hash("plik") }],
+        }, waiting.Report, strict: true);
         Assert.Equal([new("zrzut-1.png", "https://github.com/x", true)], waiting.Sent);
         Assert.Equal(Attempt, waiting.Uncertain);
         Assert.Equal("Brak internetu", waiting.LastError);

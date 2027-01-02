@@ -81,7 +81,12 @@ public partial class ReportWindow : Window
     /// <summary>Windows się zamyka i nie będzie czekać; szkic jest na dysku najdalej sekundę po ostatnim znaku.</summary>
     private void OnSessionEnding(object sender, SessionEndingCancelEventArgs e)
     {
-        // Zamykanie może jeszcze odwołać coś innego. Prawdziwe zamknie okno, zanim przyjdzie kolej na to polecenie.
+        if (!_report.CanEndSession)
+        {
+            e.Cancel = true;
+            _ = _report.FlushDraftAsync();
+            return;
+        }
         _canClose = true;
         Dispatcher.BeginInvoke(() => _canClose = false, DispatcherPriority.ContextIdle);
     }

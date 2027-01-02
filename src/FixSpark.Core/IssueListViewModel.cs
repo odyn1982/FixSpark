@@ -65,6 +65,7 @@ public sealed partial class IssueListViewModel : ObservableObject
     private readonly Func<byte[], object?> _picture;
     private readonly TimeProvider _time;
     private readonly CancellationTokenSource _stop = new();
+    private readonly Dictionary<string, int> _nextCheck = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Loaded> _loaded = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<IssueDetailsViewModel> _replies = [];
     private readonly HashSet<SendingItem> _watched = [];
@@ -763,18 +764,20 @@ public sealed partial class IssueListViewModel : ObservableObject
         var listed = batch.Issues.Select(issue => issue.Number).ToHashSet();
         var missing = _loaded.GetValueOrDefault(repository)?.Rows.Values.Select(row => row.Data).Where(issue => !listed.Contains(issue.Number))
             .OrderByDescending(issue => issue.Number).ToList() ?? [];
+        if (_nextCheck.Remove(repository, out var from))
+        {
+            var start = missing.FindIndex(issue => issue.Number <= from);
+            if (start > 0) missing = [.. missing.Skip(start), .. missing.Take(start)];
+        }
+
         var (kept, inTen) = (new List<IssueData>(), 0);
         for (var i = 0; i < missing.Count; i++)
         {
             if (i > 0 && i % MaxChecks == 0)
             {
-                if (kept.Count == 0)
-                {
-                    return kept; // Lista jest pełna, więc pozostałych też nie ma.
-                }
-
                 if (inTen == MaxChecks || i == MaxChecks * MaxTens)
                 {
+                    _nextCheck[repository] = missing[i].Number;
                     return [.. kept, .. missing.Skip(i)]; // Lista jest niepełna; o pozostałe zapytają następne odświeżenia.
                 }
             }
@@ -1506,8 +1509,9 @@ public sealed partial class IssueListViewModel : ObservableObject
             return;
         }
 
-        _editing = new EditIssueViewModel(row.Issue, source, _issues, _settings, _dialogs, data => OnEdited(row, data), () => _ = RefreshAsync(whole: true));
-        _editing.CloseRequested += () => Say($"Zmienione: {row.Number}.{(Rows.Contains(row) ? "" : " Ukrywają je teraz filtry albo wybrana zakładka.")}");
+        _editing = new EditIssueViewModel(row.Issue, source, _issues, _cache, _settings, _dialogs, data => OnEdited(row, data), () => _ = RefreshAsync(whole: true));
+        var editing = _editing;
+        _editing.CloseRequested += () => Say(editing.IsProposal ? $"Propozycja zmian w komentarzu do {row.Number}." : $"Zmienione: {row.Number}.{(Rows.Contains(row) ? "" : " Ukrywają je teraz filtry albo wybrana zakładka.")}");
         try
         {
             _dialogs.ShowEditIssue(_editing);

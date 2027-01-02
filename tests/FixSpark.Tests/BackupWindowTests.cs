@@ -354,6 +354,11 @@ public sealed class BackupWindowTests : IDisposable
 
         await _desk.Sending.SendRestoredAsync();
 
+        var pending = Assert.Single(_desk.Sending.Items);
+        Assert.True(pending.CanAgree);
+        Assert.Empty(_desk.GitHub.Writes);
+        _desk.Dialogs.Answers.Enqueue("Wyślij mimo to");
+        await _desk.Sending.AgreeCommand.ExecuteAsync(pending);
         Assert.True(Assert.Single(_desk.Sending.Items).IsDone);
         Assert.Single(_desk.GitHub.Issues);
         await _desk.Sending.SendRestoredAsync();

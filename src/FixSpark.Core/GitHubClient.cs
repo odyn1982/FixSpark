@@ -23,6 +23,9 @@ public sealed record RepositoryCheck(IReadOnlyList<string> Missing, PublicPart P
 {
     /// <summary>Czego nie udało się sprawdzić, np. przez wygasły token. To nie znaczy, że jest prywatne.</summary>
     public PublicPart Unknown { get; init; }
+    internal long? IssuesId { get; init; }
+    internal long? FilesId { get; init; }
+    internal string? FilesBranch { get; init; }
 }
 
 /// <summary>Repozytorium razem z tokenem, który do niego służy.</summary>
@@ -116,6 +119,9 @@ public sealed partial class GitHubClient(HttpClient http, TimeProvider? time = n
 
         return new RepositoryCheck([.. missing.Distinct()], PublicParts.Of(issues?.Info.IsPublic == true, files?.Info.IsPublic == true))
         {
+            IssuesId = issues?.Info.Id,
+            FilesId = files?.Info.Id,
+            FilesBranch = files?.Info.DefaultBranch,
             Unknown = PublicParts.Of(issues is null, files is null),
         };
 
@@ -314,7 +320,9 @@ public sealed partial class GitHubClient(HttpClient http, TimeProvider? time = n
         HttpResponseMessage? response = null;
         try
         {
-            response = await http.SendAsync(request, limit.Token).ConfigureAwait(false);
+            response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token).ConfigureAwait(false);
+            if (raw)
+                await response.Content.LoadIntoBufferAsync(ReportText.MaxAttachmentBytes, limit.Token).ConfigureAwait(false);
             return (response, await response.Content.ReadAsByteArrayAsync(limit.Token).ConfigureAwait(false));
         }
         catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or IOException)

@@ -60,7 +60,14 @@ public sealed class InterruptionTests
                 var next = new ReportQueue(copy);
                 Assert.Null(next.LoadDraft());
 
-                var result = await new ReportSender(new HttpClient(gitHub), next, () => config, time).SendAsync("abc123", default);
+                var sender = new ReportSender(new HttpClient(gitHub), next, () => config, time);
+                var result = await sender.SendAsync("abc123", default);
+                if (result.UncertainAttempt is { } uncertain)
+                {
+                    Assert.Empty(gitHub.Issues);
+                    Assert.True(next.AllowResend("abc123", uncertain));
+                    result = await sender.SendAsync("abc123", default);
+                }
 
                 Assert.True(result.Number is not null, $"{stopAt}, {isAfter}: {result.Error}");
                 Assert.Single(gitHub.Issues);
@@ -132,7 +139,9 @@ public sealed class InterruptionTests
             for (var attempt = 0; attempt < 60 && queue.Waiting().Count > 0; attempt++)
             {
                 isCalm = attempt > 40;
-                await sender.SendAsync("abc123", default);
+                var result = await sender.SendAsync("abc123", default);
+                if (result.UncertainAttempt is { } uncertain && gitHub.Issues.Count == 0)
+                    Assert.True(queue.AllowResend("abc123", uncertain));
                 time.Now = time.Now.AddMinutes(random.Next(3) == 0 ? 0.2 : 5);
                 if (random.Next(4) == 0)
                 {

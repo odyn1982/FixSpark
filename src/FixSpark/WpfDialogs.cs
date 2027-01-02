@@ -26,6 +26,15 @@ public sealed class WpfDialogs(Func<SettingsViewModel> settings, Action showRepo
         window.ShowDialog();
         return window.Answer;
     }
+    public bool? ProposeInstead() => Ask("Jak zapisać zmiany?",
+        "GitHub nie blokuje równoległych zmian. Zapis może nadpisać tekst zmieniony w ostatniej chwili. "
+        + "Propozycja wysyła tylko tekst w komentarzu. Pozostałe pola zostaną bez zmian.",
+        "Zapisz zmiany", "Zaproponuj w komentarzu", "Wróć do edycji") switch
+    {
+        0 => false,
+        1 => true,
+        _ => null,
+    };
 
     public object? Place => (App.OpenWindows.FirstOrDefault(window => window.IsActive), Keyboard.FocusedElement as TextBoxBase);
 

@@ -252,6 +252,9 @@ public sealed class BackupTests : IDisposable
         _desk.Queue.Remove("a1");
         await _backups.RestoreAsync(path, new(Settings: false, Waiting: true));
 
+        var result = await _desk.Sender.SendAsync("a1", default);
+        Assert.Empty(_desk.GitHub.Writes);
+        Assert.True(_desk.Queue.AllowResend("a1", Assert.IsType<UncertainIssue>(result.UncertainAttempt)));
         Assert.Null((await _desk.Sender.SendAsync("a1", default)).Error);
         Assert.Single(_desk.GitHub.Issues);
     }
@@ -287,6 +290,8 @@ public sealed class BackupTests : IDisposable
         Assert.Contains("ktos/repo", result.Error);
         Assert.True((await sender.SendAsync("a1", default)).NeedsResendConsent);
         Assert.True(_desk.Queue.AllowResend("a1", result.UncertainAttempt!));
+        var change = Assert.IsType<DestinationChange>((await sender.SendAsync("a1", default)).Change);
+        Assert.True(_desk.Queue.Bind("a1", change.Previous, change.Next, confirmed: true));
         Assert.Null((await sender.SendAsync("a1", default)).Error);
         Assert.Equal(2, _desk.GitHub.Issues.Count);
     }
@@ -297,6 +302,8 @@ public sealed class BackupTests : IDisposable
     {
         await _desk.Queue.AddAsync(Sample.Report("a1") with { ProgramId = "p1" }, [], default, "ktos/dawne");
         var path = Make();
+        var change = Assert.IsType<DestinationChange>((await _desk.Sender.SendAsync("a1", default)).Change);
+        Assert.True(_desk.Queue.Bind("a1", change.Previous, change.Next, confirmed: true));
         Assert.Null((await _desk.Sender.SendAsync("a1", default)).Error);
         var sender = new ReportSender(_desk.Http, _desk.Queue, () => _desk.Settings.Current, _desk.Time);
         await _backups.RestoreAsync(path, new(Settings: false, Waiting: true));

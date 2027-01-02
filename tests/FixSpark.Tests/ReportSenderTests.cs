@@ -255,7 +255,14 @@ public sealed class ReportSenderTests : IDisposable
         MarkUncertain("abc123");
         _gitHub.AddIssue(ReportText.Marker("abc123"))["pull_request"] = isPullRequest ? new JsonObject() : null;
 
-        Assert.Equal(number, (await Send()).Number);
+        var result = await Send();
+        if (isPullRequest)
+        {
+            Assert.True(result.NeedsResendConsent);
+            Assert.True(_queue.AllowResend("abc123", result.UncertainAttempt!));
+            result = await Send();
+        }
+        Assert.Equal(number, result.Number);
     }
 
     [Fact]
@@ -295,6 +302,7 @@ public sealed class ReportSenderTests : IDisposable
         Assert.Single(_gitHub.Writes);
 
         _time.Now += TimeSpan.FromMinutes(1);
+        Assert.True(_queue.AllowResend("abc123", Assert.IsType<UncertainIssue>((await Send()).UncertainAttempt)));
         Assert.Equal(1, (await Send()).Number);
     }
 
@@ -363,7 +371,10 @@ public sealed class ReportSenderTests : IDisposable
         Assert.Equal(1, (await Send()).Number);
 
         Assert.Contains("/blob/zgloszenia-pliki/", (string)_gitHub.Issues[0]["body"]!);
-        Assert.Equal("?ref=zgloszenia-pliki", Assert.Single(_gitHub.Sent("GET", "a.png")).Query);
+        var checks = _gitHub.Sent("GET", "a.png").ToList();
+        Assert.Equal(2, checks.Count);
+        Assert.All(checks, request => Assert.Equal("?ref=zgloszenia-pliki", request.Query));
+        Assert.Contains("raw", checks.Last().Accept);
     }
 
     [Theory]
@@ -821,6 +832,7 @@ public sealed class ReportSenderTests : IDisposable
         _time.Now += TimeSpan.FromSeconds(59);
         AssertWaits(await Send(), "minut");
         _time.Now += TimeSpan.FromSeconds(1);
+        Assert.True(_queue.AllowResend("abc123", Assert.IsType<UncertainIssue>((await Send()).UncertainAttempt)));
         Assert.Equal(1, (await Send()).Number);
     }
 
@@ -860,16 +872,24 @@ public sealed class ReportSenderTests : IDisposable
     }
 
     [Fact]
-    public async Task Nothing_in_the_old_repository_sends_to_the_new_one()
+    public async Task Nothing_in_the_old_repository_still_requires_both_confirmations()
     {
         await ChangeRepositoryAfterALostAnswer(Same() with { IssuesRepository = "ktos/nowe" });
         _gitHub.Issues.Clear();
         AssertWaits(await Send(), "minut");
         _time.Now += TimeSpan.FromMinutes(1);
 
+        Assert.True(_queue.AllowResend("abc123", Assert.IsType<UncertainIssue>((await Send()).UncertainAttempt)));
+        await ConfirmDestination(_sender);
         Assert.Equal("https://github.com/ktos/nowe/issues/1", (await Send()).Url);
     }
 
+    private async Task ConfirmDestination(ReportSender sender)
+    {
+        var change = Assert.IsType<DestinationChange>((await sender.SendAsync("abc123", default)).Change);
+        Assert.Empty(_gitHub.Sent("POST", "/issues"));
+        Assert.True(_queue.Bind("abc123", change.Previous, change.Next, confirmed: true));
+    }
     [Theory]
     [InlineData("inny token")]
     [InlineData("inny właściciel")]
@@ -911,6 +931,7 @@ public sealed class ReportSenderTests : IDisposable
 
         Assert.False(_queue.AllowResend("brak", result.UncertainAttempt!));
         Assert.True(_queue.AllowResend("abc123", result.UncertainAttempt!));
+        await ConfirmDestination(sender);
         Assert.Contains("/nowe/issues/2", (await sender.SendAsync("abc123", default)).Url);
         Assert.Single(_gitHub.Sent("POST", "/issues"));
     }
@@ -923,6 +944,7 @@ public sealed class ReportSenderTests : IDisposable
         var seen = (await Send()).UncertainAttempt!;
         Assert.Equal("ktos/repo", seen.Repository);
         Assert.True(_queue.AllowResend("abc123", seen));
+        await ConfirmDestination(_sender);
         LoseTheAnswerOnce("POST", "/issues");
         Assert.NotNull((await Send()).Error);
 
@@ -967,7 +989,7 @@ public sealed class ReportSenderTests : IDisposable
     }
 
     [Fact]
-    public async Task Files_repository_is_needed_only_for_files_still_to_send()
+    public async Task Publishing_links_requires_checking_the_files_repository()
     {
         _config = _config with { Programs = [Sample.Profile() with { FilesToken = null }] };
         await Add();
@@ -980,7 +1002,8 @@ public sealed class ReportSenderTests : IDisposable
 
         await Add(Sample.Report("trzecie"), Sample.File("a.txt", "a"));
         _queue.MarkSent("trzecie", new("a.txt", "https://github.com/x", false));
-        Assert.Equal(3, (await _sender.SendAsync("trzecie", default)).Number);
+        Assert.Contains("token", (await _sender.SendAsync("trzecie", default)).Error);
+        Assert.Equal(2, _gitHub.Issues.Count);
     }
 
     [Fact]

@@ -816,7 +816,7 @@ public sealed class IssueListViewModelTests
         desk.GitHub.Before = null;
         details.ReplyText = "Druga wersja";
         desk.Time.Now += TimeSpan.FromMinutes(1);
-
+        desk.Dialogs.Answers.Enqueue("Wyślij mimo to");
         await details.SendReplyCommand.ExecuteAsync(null);
 
         Assert.StartsWith("Druga wersja", (string)Assert.Single(desk.GitHub.Comments["ktos/repo#1"])!["body"]!);
@@ -1001,16 +1001,21 @@ public sealed class IssueListViewModelTests
             $"https://github.com/ktos/repo/issues/{number}", []), (IReadOnlyList<string>)[text])).ToList();
         var prompt = new AiPromptViewModel(desk.Settings, AiPrompt.Prepare(desk.Settings.Current.Programs[0], issues), desk.Clipboard, desk.Dialogs);
 
-        var best = TimeSpan.MaxValue;
-        for (var i = 0; i < 40 && best >= TimeSpan.FromMilliseconds(400); i++)
-        {
-            var started = System.Diagnostics.Stopwatch.StartNew();
-            prompt.Skills[0].IsChecked = !prompt.Skills[0].IsChecked;
-            best = started.Elapsed < best ? started.Elapsed : best;
-        }
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        var skill = prompt.Skills[0];
+        skill.IsChecked = !skill.IsChecked;
+        var elapsed = started.Elapsed;
+        await prompt.Building;
+        Assert.True(prompt.Preview.Length > 500_000);
+        Assert.True(elapsed < TimeSpan.FromMilliseconds(400), $"{elapsed}");
 
-        Console.WriteLine($"200 zgłoszeń, złożenie promptu: {best.TotalMilliseconds:0} ms, {prompt.Preview.Length} znaków");
-        Assert.True(best < TimeSpan.FromMilliseconds(400), $"{best}");
+        skill.IsChecked = !skill.IsChecked;
+        prompt.Preview = "Moja poprawka";
+        await prompt.Building;
+        Assert.Equal("Moja poprawka", prompt.Preview);
+        prompt.RebuildCommand.Execute(null);
+        await prompt.CopyCommand.ExecuteAsync(null);
+        Assert.True(prompt.Preview.Length > 500_000);
     }
 
     [Fact]

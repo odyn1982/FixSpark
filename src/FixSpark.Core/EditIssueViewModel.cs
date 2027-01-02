@@ -11,6 +11,9 @@ public sealed partial class EditIssueViewModel : ObservableObject
 
     private readonly GitHubIssues _issues;
     private readonly AppSettings _settings;
+    private readonly IssueCache _cache;
+    private (string Text, ReplyAttempt Attempt)? _proposal;
+    internal bool IsProposal { get; private set; }
     private readonly IDialogs _dialogs;
     private readonly Action<IssueData> _changed;
     private readonly Action _gone;
@@ -20,15 +23,15 @@ public sealed partial class EditIssueViewModel : ObservableObject
     private IssueItem _issue;
     private IssueSource _source;
     private readonly bool _isCut;
-    private bool _publicAllowed;
 
     /// <param name="source">Zgłoszenie wczytane przed chwilą.</param>
     /// <param name="changed">Zgłoszenie po każdym zapisie.</param>
     /// <param name="gone">Przy zapisie okazało się, że zgłoszenia już nie ma.</param>
     internal EditIssueViewModel(
-        IssueItem issue, IssueSource source, GitHubIssues issues, AppSettings settings, IDialogs dialogs, Action<IssueData> changed, Action gone)
+        IssueItem issue, IssueSource source, GitHubIssues issues, IssueCache cache, AppSettings settings, IDialogs dialogs, Action<IssueData> changed, Action gone)
     {
         (_issue, _source, _issues, _settings, _dialogs, _changed, _gone) = (issue, source, issues, settings, dialogs, changed, gone);
+        _cache = cache;
         var config = settings.Current;
         var programs = config.Programs.Where(program => ReportSender.IsRepository(program, issue.Repository)).ToList();
         var owners = programs.Where(program => program.Id == issue.ProgramId).ToList();
@@ -157,11 +160,21 @@ public sealed partial class EditIssueViewModel : ObservableObject
         var saved = new List<string>();
         try
         {
-            if (await AgreeAsync() && await SaveTextAsync(saved))
+            var propose = IsTitleChanged || IsDescriptionChanged ? _dialogs.ProposeInstead() : false;
+            if (propose is null) return;
+            if (propose.Value)
+            {
+                IsSaved = IsProposal = await ProposeAsync();
+            }
+            else if (await AgreeAsync() && await SaveTextAsync(saved))
             {
                 Problem = await SaveFieldsAsync(saved);
                 IsSaved = Problem is null;
             }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Problem = $"Nie udało się zachować kopii edycji. {SecretRedactor.Text(ex.Message)}";
         }
         catch (IssueChangeException ex)
         {
@@ -241,15 +254,56 @@ public sealed partial class EditIssueViewModel : ObservableObject
     private bool IsOverwriting(Field field) => IsChanged(field) && !IssueItem.IsSame(field.Current, _opened[field.Name]);
 
     /// <returns>Fałsz = osoba wróciła do edycji i nic się nie zapisało.</returns>
+    private async Task<bool> ProposeAsync()
+    {
+        var text = "Propozycja zmian" + (IsTitleChanged ? $"\n\nTytuł: {Title}" : "")
+            + (IsDescriptionChanged ? $"\n\nOpis:\n{Description}" : "");
+        var id = _proposal is { } prior && prior.Text == text ? prior.Attempt.Id : Guid.NewGuid().ToString("N");
+        var options = new ReplyOptions(id, Earlier: _proposal is { } last ? [last.Attempt] : []);
+        while (true)
+        {
+            try
+            {
+                await _issues.AddCommentAsync(_issue, text, [], CancellationToken.None, options);
+                return true;
+            }
+            catch (PublicRepositoryException ex)
+            {
+                if (_dialogs.Ask("Propozycja publiczna", $"{ex.Message} Komentarz zobaczy każdy w internecie.",
+                    "Wyślij publicznie", "Nie wysyłaj") != 0) return false;
+                options = options with { PublicAllowed = ex.Part };
+            }
+            catch (RepeatReplyException ex)
+            {
+                if (_dialogs.Ask("Ponowić propozycję?", ex.Message, "Wyślij mimo to", "Nie wysyłaj") != 0) return false;
+                options = options with { AllowRepeat = true };
+            }
+            catch (UncertainReplyException ex)
+            {
+                if (ex.IsSent) _proposal = (text, new ReplyAttempt(id, _issues.Timestamp));
+                Problem = $"Nie wiadomo, czy propozycja dotarła. {ex.Message}";
+                return false;
+            }
+            catch (EarlierReplyException ex)
+            {
+                _proposal = null;
+                Problem = ex.Message;
+                return false;
+            }
+        }
+    }
+
     private async Task<bool> SaveTextAsync(List<string> saved)
     {
         var (title, description, opened) = (IsTitleChanged ? Title : null, IsDescriptionChanged ? Description : null, _source);
+        var publicAllowed = false;
         while (title is not null || description is not null)
         {
             try
             {
-                var (issue, seen, allowed) = (_issue, opened, _publicAllowed);
-                var result = await Task.Run(() => _issues.SetTextAsync(issue, seen, title, description, allowed, CancellationToken.None));
+                var (issue, seen, allowed) = (_issue, opened, publicAllowed);
+                var result = await Task.Run(() => _issues.SetTextAsync(issue, seen, title, description, allowed, CancellationToken.None,
+                    current => _cache.RememberEdit(current, title, description)));
                 saved.AddRange(new[] { title is null ? null : "tytuł", description is null ? null : "opis" }.OfType<string>());
 
                 // GitHub ma tekst z ukrytymi sekretami, więc pola pokazują to, co naprawdę jest zapisane.
@@ -268,6 +322,7 @@ public sealed partial class EditIssueViewModel : ObservableObject
                 }
 
                 opened = _source;
+                publicAllowed = false;
             }
             catch (PublicRepositoryException ex)
             {
@@ -277,7 +332,7 @@ public sealed partial class EditIssueViewModel : ObservableObject
                     return false;
                 }
 
-                _publicAllowed = true;
+                publicAllowed = true;
             }
         }
 

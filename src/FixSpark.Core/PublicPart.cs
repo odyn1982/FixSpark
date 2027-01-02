@@ -44,7 +44,14 @@ internal static class PublicParts
 
     /// <summary>Ostrzeżenie widoczne przed wysłaniem; null, gdy nic nie jest publiczne.</summary>
     /// <param name="unknown">Repozytorium, którego nie udało się sprawdzić, więc nie wolno nazwać go prywatnym.</param>
-    public static string? Warning(PublicPart part, PublicPart unknown = PublicPart.None) => part switch
+    public static string? Warning(PublicPart part, PublicPart unknown = PublicPart.None, Report? report = null, string? filesRepository = null)
+    {
+        var warning = WarningText(part, unknown);
+        return report is not null && part.HasFlag(PublicPart.Files) && ReportText.Copies(report, filesRepository) is { } copies
+            ? $"{warning} {copies}" : warning;
+    }
+
+    private static string? WarningText(PublicPart part, PublicPart unknown) => part switch
     {
         PublicPart.Issues => "Repozytorium na zgłoszenia jest publiczne. Treść zgłoszenia i dane z programu zobaczy każdy w internecie. " + FilesElsewhere(unknown) + ".",
         PublicPart.Files => "Repozytorium na pliki jest publiczne. Zdjęcia, pliki i dziennik zobaczy każdy w internecie. " + TextElsewhere(unknown),
@@ -68,7 +75,7 @@ internal static class PublicParts
     /// <summary>Gdzie jest treść, gdy publiczne są tylko pliki.</summary>
     public static string TextElsewhere(PublicPart unknown) => unknown.HasFlag(PublicPart.Issues)
         ? "Nie wiadomo, czy repozytorium na zgłoszenia jest prywatne."
-        : "Treść zgłoszenia zostaje w prywatnym repozytorium.";
+        : "Samo Issue jest w prywatnym repozytorium. Pliki mogą zawierać pełny opis, linki i dane z programu.";
 }
 
 /// <summary>Zapis zgody w kolejce. Starsza wersja miała tylko „tak” albo „nie”, a pytała wtedy o wszystko naraz.</summary>
