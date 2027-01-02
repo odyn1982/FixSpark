@@ -6,13 +6,15 @@
 
 Zakres obejmuje wszystkie 18 pozycji historycznego raportu. Wygląd XAML, HTML i CSS zachowano. Zmieniło się działanie istniejących poleceń, pytań i komunikatów. Wydanie wymaga pełnej zielonej serii w GitHub Actions, weryfikacji programu Windows oraz ponownego zbudowania i przetestowania źródeł z ZIP. Na stanowisku lokalnym brak prawa do tworzenia dowiązań uniemożliwił dokończenie trzech prób.
 
+**Weryfikacja na niezależnym Windows zakończyła się powodzeniem.** [GitHub Actions dla commitu 5d92e00](https://github.com/odyn1982/FixSpark/actions/runs/53236581864/job/164861897767) na SDK 10.0.405 potwierdził 1359 zaliczonych testów z 1359, w tym trzy próby dowiązań. Brak pominięć, błędów i ostrzeżeń kompilacji. Czas testów wyniósł 4 min 12 s. W tym samym zadaniu przeszła kontrola retencji i pojedynczego EXE dla Windows x64. Wniosek po tych kontrolach jest pozytywny dla publikacji po przejściu sprawdzania archiwum.
+
 **Dla osoby aktualizującej program** zalecana jest kopia danych. Po aktualizacji sprawdź odbiorców starszych zgłoszeń. Gdy stan poprzedniej publikacji jest nieznany, aplikacja szuka znacznika. Ręczne „Wyślij mimo to” może utworzyć duplikat. Przy współdzielonej edycji wybierz propozycję w komentarzu, jeżeli nie możesz dopuścić do nadpisania cudzej zmiany.
 
 ## Co się zmieniło
 
 | ID | Zmiana | Wynik kontroli |
 |---|---|---|
-| TECH-001 | Usunięto zbędną bezpośrednią zależność ProtectedData z projektu i centralnej konfiguracji oraz poprawiono listę licencji. Pozostało TreatWarningsAsErrors. | Build Release bez NU1510. Próba DPAPI na koncie testowym procesu wróciła do tej samej wartości, zapis nie zawierał jawnego tekstu. |
+| TECH-001 | Usunięto zbędną bezpośrednią zależność ProtectedData z projektu i centralnej konfiguracji oraz poprawiono listę licencji. Pozostało TreatWarningsAsErrors. | Build Release bez NU1510. Próba DPAPI na syntetycznych danych w kontekście bieżącego procesu wróciła do tej samej wartości, zapis nie zawierał jawnego tekstu. |
 | TECH-002 | ReportSender uzgadnia wynik przez GET z rosnącą przerwą w tle. Po niepewnym POST wymaga zgody dla konkretnej próby. Przed ponowieniem ponownie sprawdza ten sam cel. Zapisuje identyfikator komentarza przed POST. Po odtworzeniu kopii bez potwierdzenia też pyta. | 59, 60, 61 i 301 s, restart, opóźniona widoczność Issue i komentarzy, wcześniejsza wersja, odtworzenie i ostatni GET. Bez decyzji najwyżej jedna próba POST po utracie odpowiedzi. |
 | TECH-003 | Kontrola tożsamości i widoczności przy każdym PUT, po przygotowaniu gałęzi i przed ponowieniem po konflikcie. Ponowna ocena przed POST po wyszukaniu typu i po 422. Wersja publiczna pomija nazwę komputera. | TURN zatrzymał drugi plik. TYPE nie opublikował treści. Testy 409 i 422 zatrzymały kolejne zapisy po zmianie widoczności. |
 | TECH-004 | Redakcja nazw przed ustaleniem unikalności, ścieżek, pól, etykiet, odpowiedzi i kopii na dysku. Formularz odmawia wysłania podejrzanej klasyfikacji. | REDACT nie znalazł kontrolnego tokenu w szkicu, podglądzie, PUT, URL ani etykietach. Po korekcie obszaru wysyłka działa. Pliki użytkownika pozostają niezmienione. |
